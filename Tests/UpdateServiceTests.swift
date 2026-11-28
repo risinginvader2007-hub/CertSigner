@@ -310,6 +310,7 @@ final class UpdateServiceTests: XCTestCase {
         XCTAssertEqual(UpdateService.settingsStatus(checkState: .idle, dotBuild: nil, skippedBuild: 0, installingBuild: nil), "Check Now")
     }
 
+    @MainActor
     func testSettingsStatusNamesTheBuildBeingInstalled() {
         let skipped = AvailableUpdate(manifest: manifest(build: 107), ipaURL: URL(string: "https://github.com/x")!, pageURL: nil)
         let newer = AvailableUpdate(manifest: manifest(build: 108), ipaURL: URL(string: "https://github.com/x")!, pageURL: nil)
