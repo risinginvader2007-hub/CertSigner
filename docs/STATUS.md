@@ -7,7 +7,7 @@ Last updated: **2026-11-28** (release build 111: updater and install-server revi
 
 | | |
 |---|---|
-| Branches | `main` = `ui-overhaul` = `18c6e2a` (pushed) |
+| Release commit | Build 111 was released from `18c6e2a` (later commits on `main` / `ui-overhaul` are documentation only) |
 | Tags | `latest` (moved by CI to each release; now `18c6e2a`), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24) |
 | Latest release | "CertSigner (build 111)" from `18c6e2a`, published 2026-11-28; `CertSigner.ipa` (5,663,779 bytes) + `update.json` (build 111, SHA-256 matches the IPA) |
 | CI at `18c6e2a` | Build IPA run 111 ✅ (build, web, relay, pages); Signing test run 86 ✅ (104/104 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
@@ -40,19 +40,23 @@ Last updated: **2026-11-28** (release build 111: updater and install-server revi
 
 Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md`):
 
-0. **Build 111 updater and install fixes** (review rounds of 2026-11-28):
-   - In-app update 110 → 111 works.
-   - Cancel during Sign, then Try Again at once: the log says "Waiting for the cancelled attempt
-     to stop…", then it installs once.
-   - A failed update install (prompt dismissed until it times out, or the transfer interrupted with
-     Airplane Mode for ~30 s), with the sheet closed: Settings no longer says "Installing", the
-     indicator returns, Try Again installs once.
-   - Starting an ordinary app install while an update waits for the prompt: the update shows
-     "replaced" with Try Again.
-   - A normal app install and an update both still finish (iOS's real download pattern: one GET or
-     Range requests; completion now needs every byte sent).
-   - Updates row: "Build N skipped" after Skip This Build; "Installing build N" during an install.
-   - Verify stays responsive with a 100 MB+ app (CI: 128 MB hashed off the main actor).
+0. **Build 111 updater and install fixes** (review rounds of 2026-11-28). All pending:
+   - **Now, on build 110:** updating 110 → 111 in the app. This only shows that build 110's
+     (old) updater can install build 111; it doesn't exercise the new updater code.
+   - **Now, on build 111:** a normal app install (sign any app, Install) finishes. This exercises
+     the new Range handling right away (iOS's real download pattern: one GET or Range requests;
+     completion now needs every byte sent).
+   - **Needs a release newer than 111, updating from build 111** (the new updater runs only then):
+     - Cancel during Sign, then Try Again at once: the log says "Waiting for the cancelled
+       attempt to stop…", then it installs once.
+     - A failed update install (prompt dismissed until it times out, or the transfer interrupted
+       with Airplane Mode for ~30 s), with the sheet closed: Settings no longer says
+       "Installing", the indicator returns, Try Again installs once.
+     - Starting an ordinary app install while the update waits for the prompt: the update shows
+       "replaced" with Try Again.
+     - Updates row: "Build N skipped" after Skip This Build; "Installing build N" during the
+       install.
+     - Verify stays responsive with a 100 MB+ app (CI: 128 MB hashed off the main actor).
 0. **Signing identity guards** (build 104, checklist item 13): Compatibility warning for a shared
    App ID, Strict refusal of CertSigner's own bundle ID, per-bundle identity in the log.
 0. **Update sheet never blank** (build 106): loading, details, error with Try Again + Share Log, or
