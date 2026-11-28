@@ -1,67 +1,85 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-11-14** (builds 88–101; in-app update, Sources and light-mode glows verified on iPhone).
+Last updated: **2026-11-28** (release build 111: updater and install-server review fixes; MIT license).
 
 ## Snapshot
 
 | | |
 |---|---|
-| Branches | `main` = `d56ec1b` (build 107); `ui-overhaul` = `main` + update indicator fix (branch build 108, not released) |
-| Tags | `latest` (moved by CI to each release), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24) |
-| Latest release | "CertSigner (build 107)" from `d56ec1b`, published 2026-11-14 (empty commit; app code = build 106) |
-| CI at `35da71d` | Build IPA runs 105, 106, 107 ✅; Signing test run 77 ✅ (78/78 XCTests) |
-| Web installer | https://risinginvader2007-hub.github.io/CertSigner/ — HTTP 200 on 2026-11-13 |
-| Relay | https://get-certsigner.risinginvader2007.workers.dev — HTTP 200 on 2026-11-13 |
-| `api.palera.in/genPlist` | HTTP 200 on 2026-11-13 (Semi-Local available) |
-| backloop.dev certificate | **Expired 2026-10-29** (checked 2026-11-13). Fully Local works only with the owner's own domain certificate; Automatic falls back to Semi-Local |
+| Branches | `main` = `ui-overhaul` = `18c6e2a` (pushed) |
+| Tags | `latest` (moved by CI to each release; now `18c6e2a`), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24) |
+| Latest release | "CertSigner (build 111)" from `18c6e2a`, published 2026-11-28; `CertSigner.ipa` (5,663,779 bytes) + `update.json` (build 111, SHA-256 matches the IPA) |
+| CI at `18c6e2a` | Build IPA run 111 ✅ (build, web, relay, pages); Signing test run 86 ✅ (104/104 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
+| License | MIT (`LICENSE`, `a71664c`); README rewritten from the code (`6120445`) |
+| Web installer | https://risinginvader2007-hub.github.io/CertSigner/ — HTTP 200 on 2026-11-28, serving build 111 |
+| Relay | https://get-certsigner.risinginvader2007.workers.dev — HTTP 200 on 2026-11-28 |
+| `api.palera.in/genPlist` | HTTP 200 on 2026-11-28 (Semi-Local available) |
+| backloop.dev certificate | **Expired 2026-10-29** (still expired on 2026-11-28). Fully Local works only with the owner's own domain certificate; Automatic falls back to Semi-Local |
 
 ## Verified
 
-- **CI:** app builds (only the known warnings); 62/62 XCTests (at `5dcf580`); 8/8 web tests (WASM signing of the
-  real IPA, relay logic, Playwright e2e in Chromium + WebKit incl. "no request contains the p12,
+- **CI (run 86 at `18c6e2a`):** app builds with no compiler warnings; 104/104 XCTests, including the
+  real signing pipeline, the four self-update signing tests on the release IPA (now required, never
+  skipped silently), the update-run tests (cancel/retry, verification, install hand-off failures),
+  and real-loopback install-server Range tests. Web tests pass in every Build IPA run (WASM signing of
+  the real IPA, relay logic, Playwright e2e in Chromium + WebKit incl. "no request contains the p12,
   password or key").
 - **On the owner's iPhone:** the web page signs and installs CertSigner; earlier builds' signing,
   install (Semi-Local via palera), Sources, deletes and the UI in general; Compatibility mode with
-  Husk; **in-app update build 95 → 96** (2026-11-14). Builds ≤ 94 can't self-update (read-only
-  `OpenSSL.framework/OpenSSL` made zsign fail; fixed in `80e5e7f`). **Sources** one row per app,
-  versions newest first (checklist 21), and **light-mode glows**, Glow intensity, light/dark
-  cross-fade (checklist 18–19), both 2026-11-14. **App icon change** without a crash (the system alert
-  still appears on iOS 27.2; accepted) (build 100+, 2026-11-14).
+  Husk; **in-app update build 95 → 96** (2026-11-14; builds ≤ 94 can't self-update, read-only
+  `OpenSSL.framework/OpenSSL` made zsign fail, fixed in `80e5e7f`); **Sources** one row per app,
+  versions newest first (checklist 21) and **light-mode glows**, Glow intensity, light/dark
+  cross-fade (checklist 18–19), both 2026-11-14; **app icon change** without a crash (build 100+;
+  the system alert still appears on iOS 27.2, accepted); **update indicator** with builds 109 → 110
+  (Settings tab badge, Updates row dot, Home card; 2026-11-14).
+- **Dynamic Island / Now Playing opening CertSigner:** explained, not a code bug — sideloaded apps
+  signed with the same explicit App ID profile share that identity (`docs/DECISIONS.md`).
 
 ## Implemented, NOT verified on a device
 
 Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md`):
 
-0. **Update indicator** (branch build 108, checklist item 22): the owner saw no dot on build 106. Now
-   the iOS 26+ Settings tab uses a count badge "1" (an empty badge may not be drawn); the Home card
-   and Updates row follow the same saved-check state at launch; "update dot: …" log lines.
-0. **Update sheet never blank** (released in build 106): opened from the red dot with only the saved
-   check, during or after a background check — must show loading, the details, an error with Try
-   Again + Share Log, or "up to date". The log has "update: sheet opened (…)" and "update: check started (…)".
-0. **Signing identity guards** (released in build 104, checklist item 13): Compatibility warning for a
-   shared App ID, Strict refusal of CertSigner's own bundle ID, per-bundle identity in the log.
-   Known issue, not fixed: every app signed with an explicit profile shares that App ID
-   (`docs/DECISIONS.md`); Keychain items (p12 passwords) are readable by such apps.
-0. **Update dot** (released in build 102, checklist item 22): red dot on the Settings tab and Updates row
-   from the cached check at launch; quiet re-check on launch / foreground (once a minute); skip,
-   install and failed-check behaviour. The iOS 26 native tab bar uses an empty `.badge(Text(""))`,
-   expected to render as a plain dot — not seen on a device yet.
-0. **Updater error cases** (checklist item 20, not yet tested): update sheet's error text,
-   Share Log, certificate picker, retry; Skip This Build; a certificate from another team is
-   refused.
+0. **Build 111 updater and install fixes** (review rounds of 2026-11-28):
+   - In-app update 110 → 111 works.
+   - Cancel during Sign, then Try Again at once: the log says "Waiting for the cancelled attempt
+     to stop…", then it installs once.
+   - A failed update install (prompt dismissed until it times out, or the transfer interrupted with
+     Airplane Mode for ~30 s), with the sheet closed: Settings no longer says "Installing", the
+     indicator returns, Try Again installs once.
+   - Starting an ordinary app install while an update waits for the prompt: the update shows
+     "replaced" with Try Again.
+   - A normal app install and an update both still finish (iOS's real download pattern: one GET or
+     Range requests; completion now needs every byte sent).
+   - Updates row: "Build N skipped" after Skip This Build; "Installing build N" during an install.
+   - Verify stays responsive with a 100 MB+ app (CI: 128 MB hashed off the main actor).
+0. **Signing identity guards** (build 104, checklist item 13): Compatibility warning for a shared
+   App ID, Strict refusal of CertSigner's own bundle ID, per-bundle identity in the log.
+0. **Update sheet never blank** (build 106): loading, details, error with Try Again + Share Log, or
+   "up to date".
+0. **Updater error cases** (checklist item 20): Skip This Build; a certificate from another team is
+   refused (needs a second team's .p12, so far only unit-tested); Share Log after a failed download.
 1. **Web certificate hand-off** (build 87): re-sign on the page → Install → "Import Certificate into
-   CertSigner" → Open → toast "Imported … Ready to sign". Needs installed app ≥ build 87. This was
-   the owner's last bug report ("No certificates yet" after installing from the web).
+   CertSigner" → Open → toast "Imported … Ready to sign". Needs installed app ≥ build 87.
 2. **Install rewrite:** CapCut, delete + reinstall, install twice, dismiss the prompt (stall UI with
    Reopen Prompt / Try Again), already-installed hints, LaunchServices confirmation (private API
    availability on device unknown).
-3. ~~App icon change without the system alert~~ — on iOS 27.2 the alert still appears even with the private API (no crash since build 100); accepted by the owner.
-4. **Accent blends** and the custom-blend UI; iOS 26 sheet concentric corners (only seen in a
+3. **Accent blends** and the custom-blend UI; iOS 26 sheet concentric corners (only seen in a
    simulator screenshot).
-5. **Performance at 120 Hz** on an iPhone 16 Pro Max (Instruments never run — no Mac).
-6. **First-launch "Signed with …, expires …" toast** on a real install.
-7. Whether the relay's Rate Limiting binding actually enforces 5/60 s on the free plan.
+4. **Performance at 120 Hz** on an iPhone 16 Pro Max (Instruments never run — no Mac).
+5. **First-launch "Signed with …, expires …" toast** on a real install.
+6. Whether the relay's Rate Limiting binding actually enforces 5/60 s on the free plan.
+
+## Known issues (not fixed)
+
+- **Shared identity with explicit App ID profiles:** entitlements come from the profile unchanged
+  for every executable, so all apps signed with one explicit profile share its App ID (Keychain,
+  App Groups, system UI such as Now Playing). Per-bundle entitlements are deferred until the owner
+  has a wildcard or second profile (`docs/DECISIONS.md`).
+- **Keychain exposure:** the saved .p12 passwords are readable by apps signed with the same App ID
+  and entitlements. Cheapest mitigation proposed, not implemented: encrypt them with a key kept in
+  CertSigner's own container.
+- **App icon change** shows the iOS alert on iOS 27.2 (accepted).
 
 ## Incomplete
 
@@ -77,21 +95,23 @@ Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md
   entitlements used as-is); Keychain access group after a bundle-ID rewrite not tested; max upload
   25 MB instead of 50 MB; desktop browsers can sign and Download, but Install only works on iOS.
 - **CI can't redeploy the Worker** until the owner adds `CLOUDFLARE_API_TOKEN` (optional).
+- **Docs:** `docs/ARCHITECTURE.md` §4b still describes the updater before builds 102–111 (12 h
+  checks, Strict-only signing) and should be refreshed.
 
 Known failing: nothing.
 
 ## Remaining work (priority)
 
-1. On-device check of the update dot (build 102) and the signing guards (build 103).
-1. On-device check of the updater's error cases (checklist item 20).
-2. On-device confirmation of the build 87 web import.
-3. On-device verification of the install rewrite.
-4. Verify alert-free icon change, accent blends UI and 120 Hz performance.
+1. On-device check of build 111 (list 0 above), then the updater error cases.
+2. On-device confirmation of the build 87 web import and the install rewrite.
+3. Decide on the Keychain mitigation and, once a wildcard or second profile exists, per-bundle
+   entitlements.
+4. Verify accent blends UI and 120 Hz performance.
 5. Decide what to do about backloop.dev's expired certificate (Fully Local / Automatic).
 6. Optional: let CI deploy the Worker (owner adds the secret in GitHub; never via chat).
 7. Updater hardening: rollback copy before updating, signed `update.json`.
 8. Finish the design audit leftovers; animate Glow intensity changes.
-9. Web installer spec gaps (above).
+9. Web installer spec gaps (above); refresh `docs/ARCHITECTURE.md`.
 
 ## Build → commit map (published releases from `main`)
 
@@ -100,7 +120,7 @@ Build number = "Build IPA" run number, which also counts branch and web-only run
 | Build | Commit | Date | Notes |
 |---|---|---|---|
 | 1 | `9e8eb20` | 11-07 | Starter project |
-| 17 | `bc3a717` | 11-08 | Sources (AltStore-style), GET |
+| 17 | `bc3a717` | 11-08 | Sources, GET |
 | 24 | `41316d2` | 11-08 | `pre-ui-overhaul` |
 | 36 | `0f9734f` | 11-08 | UI overhaul stages 1–6 done |
 | 38 | `2b7ea00` | 11-08 | Instant deletes, install auto-close toggle |
@@ -126,6 +146,10 @@ Build number = "Build IPA" run number, which also counts branch and web-only run
 | 104 | `2599c66` | 11-14 | Signing identity guards (Strict self-ID refusal, shared-identity warning, per-bundle log) |
 | 106 | `35da71d` | 11-14 | Update sheet never blank |
 | 107 | `d56ec1b` | 11-14 | Same code as 106 (empty release commit) |
+| 109 | `994f9c1` | 11-14 | Update indicator: iOS 26+ count badge, Home card and Updates row from the saved check |
+| 110 | `ede07e9` | 11-14 | Same code as 109 (empty release commit, to test the indicator) |
+| — | `6120445`, `a71664c` | 11-24/28 | README rewrite, MIT license (`[skip ci]`, no build) |
+| 111 | `18c6e2a` | 11-28 | Review fixes: one update run at a time (cancelled signing never publishes or installs), IPA verified off the main actor, temp download cleaned up on cancel, Settings status from the indicator / build being installed, update install failures end "Installing", install-server progress and completion from unique bytes of the whole IPA (Range), CI requires self-update signing |
 
 Full list: `gh run list -R risinginvader2007-hub/CertSigner -w "Build IPA" -b main`.
 
