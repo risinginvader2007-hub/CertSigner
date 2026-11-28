@@ -1,25 +1,25 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-11-28** (release build 111: updater and install-server review fixes; MIT license).
+Last updated: **2026-11-28** (release build 115: Settings scroll fix verified on iPhone as build 114; build 111 review fixes still to test on device).
 
 ## Snapshot
 
 | | |
 |---|---|
-| Release commit | Build 111 was released from `18c6e2a` (later commits on `main` / `ui-overhaul` are documentation only) |
-| Tags | `latest` (moved by CI to each release; now `18c6e2a`), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24) |
-| Latest release | "CertSigner (build 111)" from `18c6e2a`, published 2026-11-28; `CertSigner.ipa` (5,663,779 bytes) + `update.json` (build 111, SHA-256 matches the IPA) |
-| CI at `18c6e2a` | Build IPA run 111 ✅ (build, web, relay, pages); Signing test run 86 ✅ (104/104 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
+| Release commit | Build 115 was released from `546cdd6` (later commits on `main` / `ui-overhaul` are documentation only) |
+| Tags | `latest` (moved by CI to each release; now `546cdd6`), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24), `settings-scroll-test-546cdd6` (prerelease test build 114, still published) |
+| Latest release | "CertSigner (build 115)" from `546cdd6`, published 2026-11-28; `CertSigner.ipa` (5,670,426 bytes) + `update.json` (build 115, SHA-256 matches the IPA) |
+| CI at `546cdd6` | Build IPA run 115 ✅ (build, web, relay, pages); Signing test run 88 ✅ (107/107 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
 | License | MIT (`LICENSE`, `a71664c`); README rewritten from the code (`6120445`) |
-| Web installer | https://risinginvader2007-hub.github.io/CertSigner/ — HTTP 200 on 2026-11-28, serving build 111 |
+| Web installer | https://risinginvader2007-hub.github.io/CertSigner/ — HTTP 200 on 2026-11-28, serving build 115 |
 | Relay | https://get-certsigner.risinginvader2007.workers.dev — HTTP 200 on 2026-11-28 |
 | `api.palera.in/genPlist` | HTTP 200 on 2026-11-28 (Semi-Local available) |
 | backloop.dev certificate | **Expired 2026-10-29** (still expired on 2026-11-28). Fully Local works only with the owner's own domain certificate; Automatic falls back to Semi-Local |
 
 ## Verified
 
-- **CI (run 86 at `18c6e2a`):** app builds with no compiler warnings; 104/104 XCTests, including the
+- **CI (run 88 at `546cdd6`):** app builds with no new compiler warnings; 107/107 XCTests, including the
   real signing pipeline, the four self-update signing tests on the release IPA (now required, never
   skipped silently), the update-run tests (cancel/retry, verification, install hand-off failures),
   and real-loopback install-server Range tests. Web tests pass in every Build IPA run (WASM signing of
@@ -32,7 +32,10 @@ Last updated: **2026-11-28** (release build 111: updater and install-server revi
   versions newest first (checklist 21) and **light-mode glows**, Glow intensity, light/dark
   cross-fade (checklist 18–19), both 2026-11-14; **app icon change** without a crash (build 100+;
   the system alert still appears on iOS 27.2, accepted); **update indicator** with builds 109 → 110
-  (Settings tab badge, Updates row dot, Home card; 2026-11-14).
+  (Settings tab badge, Updates row dot, Home card; 2026-11-14); **Settings scrolling** when a swipe
+  starts on a sliding segmented control (Signing mode, Appearance, Glow intensity, Accent type) —
+  still stuck in build 113 (`68acf4a`, SwiftUI drag), fixed by the UIKit pan in `546cdd6`, confirmed
+  by the owner on test prerelease build 114 (2026-11-28) and released as build 115.
 - **Dynamic Island / Now Playing opening CertSigner:** explained, not a code bug — sideloaded apps
   signed with the same explicit App ID profile share that identity (`docs/DECISIONS.md`).
 
@@ -40,13 +43,13 @@ Last updated: **2026-11-28** (release build 111: updater and install-server revi
 
 Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md`):
 
-0. **Build 111 updater and install fixes** (review rounds of 2026-11-28). All pending:
-   - **Now, on build 110:** updating 110 → 111 in the app. This only shows that build 110's
-     (old) updater can install build 111; it doesn't exercise the new updater code.
-   - **Now, on build 111:** a normal app install (sign any app, Install) finishes. This exercises
-     the new Range handling right away (iOS's real download pattern: one GET or Range requests;
+0. **Build 111 updater and install fixes** (review rounds of 2026-11-28; also in builds 113–115).
+   All pending:
+   - **Now, on build 114 or later:** a normal app install (sign any app, Install) finishes. This
+     exercises the new Range handling (iOS's real download pattern: one GET or Range requests;
      completion now needs every byte sent).
-   - **Needs a release newer than 111, updating from build 111** (the new updater runs only then):
+   - **Updating from build 111 or later** (the new updater runs only then; the owner's iPhone is
+     on 114, so updating 114 → 115 is the first chance):
      - Cancel during Sign, then Try Again at once: the log says "Waiting for the cancelled
        attempt to stop…", then it installs once.
      - A failed update install (prompt dismissed until it times out, or the transfer interrupted
@@ -106,7 +109,7 @@ Known failing: nothing.
 
 ## Remaining work (priority)
 
-1. On-device check of build 111 (list 0 above), then the updater error cases.
+1. On-device check of the build 111 updater fixes (list 0 above; updating 114 → 115 is the first run of the new updater), then the updater error cases.
 2. On-device confirmation of the build 87 web import and the install rewrite.
 3. Decide on the Keychain mitigation and, once a wildcard or second profile exists, per-bundle
    entitlements.
@@ -154,6 +157,9 @@ Build number = "Build IPA" run number, which also counts branch and web-only run
 | 110 | `ede07e9` | 11-14 | Same code as 109 (empty release commit, to test the indicator) |
 | — | `6120445`, `a71664c` | 11-24/28 | README rewrite, MIT license (`[skip ci]`, no build) |
 | 111 | `18c6e2a` | 11-28 | Review fixes: one update run at a time (cancelled signing never publishes or installs), IPA verified off the main actor, temp download cleaned up on cancel, Settings status from the indicator / build being installed, update install failures end "Installing", install-server progress and completion from unique bytes of the whole IPA (Range), CI requires self-update signing |
+| 113 | `68acf4a` | 11-28 | Settings scroll fix, first attempt (SwiftUI simultaneous drag); still stuck on the owner's iPhone |
+| 114 | `546cdd6` | 11-28 | Prerelease `settings-scroll-test-546cdd6` (branch build): UIKit pan that declines vertical swipes; scroll confirmed on iPhone |
+| 115 | `546cdd6` | 11-28 | Same code as 114, released to `main` |
 
 Full list: `gh run list -R risinginvader2007-hub/CertSigner -w "Build IPA" -b main`.
 
