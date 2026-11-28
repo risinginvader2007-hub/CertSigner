@@ -5,7 +5,8 @@
 #
 # Exit 0 + "required"  : the IPA was downloaded; the tests must sign it.
 # Exit 0 + "bootstrap" : this repository has never published a release (no published release now,
-#                        and no successful "Build IPA" run on main ever): the tests may skip.
+#                        and no Build IPA run on main ever completed its "Publish to Releases"
+#                        step, all runs checked): the tests may skip.
 # Exit 1               : anything else (API or auth error, release without the IPA, download
 #                        failure, or a release that existed but didn't come back in time).
 #
@@ -35,15 +36,37 @@ published_count() {
 
 count=$(published_count) || exit 1
 if [ "$count" -eq 0 ]; then
-  published_before=$("$GH" api "repos/$REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" --jq '.total_count') \
+  # Did any Build IPA run on main ever complete its "Publish to Releases" step? That step runs
+  # before the web, relay and pages jobs, so a run can publish and still fail overall: the run's
+  # conclusion is not evidence either way, the step's is.
+  runs=$("$GH" api "repos/$REPO/actions/workflows/build.yml/runs?branch=main&per_page=100" \
+           --jq '"\(.total_count) \([.workflow_runs[].id] | join(" "))"') \
     || fail "couldn't read the Build IPA run history (API or authentication error)"
-  [[ "$published_before" =~ ^[0-9]+$ ]] || fail "unexpected answer reading the run history: $published_before"
-  if [ "$published_before" -eq 0 ]; then
+  total="${runs%% *}"
+  ids="${runs#"$total"}"
+  [[ "$total" =~ ^[0-9]+$ ]] || fail "unexpected answer reading the run history: $runs"
+  inspected=0
+  published_before=no
+  for id in $ids; do
+    [[ "$id" =~ ^[0-9]+$ ]] || fail "unexpected run id in the history: $id"
+    steps=$("$GH" api "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[].steps[]? | select(.name == "Publish to Releases" and .conclusion == "success")] | length') \
+      || fail "couldn't read the jobs of Build IPA run $id (API or authentication error)"
+    [[ "$steps" =~ ^[0-9]+$ ]] || fail "unexpected answer reading run $id: $steps"
+    inspected=$((inspected + 1))
+    if [ "$steps" -gt 0 ]; then published_before=yes; break; fi
+  done
+  if [ "$published_before" = no ] && [ "$inspected" -ge "$total" ]; then
     echo "bootstrap"
-    echo "No release has ever been published from main: the self-update tests will skip." >&2
+    echo "No Build IPA run on main has ever published a release ($total run(s) checked): the self-update tests will skip." >&2
     exit 0
   fi
-  # main has published before: the release is being re-created right now. Wait for it.
+  if [ "$published_before" = yes ]; then
+    echo "Build IPA run $id published a release before; waiting for the release to be re-created." >&2
+  else
+    echo "Only $inspected of $total Build IPA runs could be checked; treating the history as published." >&2
+  fi
+  # A release existed before (or may have): it is being re-created right now. Wait for it.
   for _ in $(seq 1 "$TRIES"); do
     sleep "$WAIT"
     count=$(published_count) || exit 1

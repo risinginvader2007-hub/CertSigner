@@ -7,7 +7,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Fake gh. Answers come from files in $WORK/case/:
 #   releases      : list answers, one per line, used in order (last one repeats); "ERR" = API error
-#   runs          : successful Build IPA runs on main; "ERR" = API error
+#   runs          : Build IPA runs on main as "TOTAL id id …" (any conclusion); "ERR" = API error
+#   published     : ids of runs whose "Publish to Releases" step succeeded; "ERR" = jobs API error
 #   assets        : asset names of the 'latest' release; missing file = no such tag
 #   download      : "ok" writes a file, anything else fails
 cat > "$WORK/gh" <<'EOF'
@@ -19,7 +20,11 @@ answer() { # file -> next line (the last line repeats)
 }
 case "$1 $2" in
   "api repos/"*"/releases?per_page=100") a=$(answer releases); [ "$a" = ERR ] && { echo "HTTP 401" >&2; exit 1; }; echo "$a" ;;
-  "api repos/"*"/actions/"*) a=$(answer runs); [ "$a" = ERR ] && { echo "HTTP 500" >&2; exit 1; }; echo "$a" ;;
+  "api repos/"*"/actions/workflows/"*) a=$(answer runs); [ "$a" = ERR ] && { echo "HTTP 500" >&2; exit 1; }; echo "$a" ;;
+  "api repos/"*"/actions/runs/"*"/jobs"*)
+    [ "$(cat "$C/published" 2>/dev/null)" = ERR ] && { echo "HTTP 502" >&2; exit 1; }
+    id=$(echo "$2" | sed -E 's|.*/runs/([0-9]+)/jobs.*|\1|')
+    if grep -qw "$id" "$C/published" 2>/dev/null; then echo 1; else echo 0; fi ;;
   "api repos/"*"/releases/tags/latest") [ -f "$C/assets" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }; cat "$C/assets" ;;
   "release download")
     out=""; while [ $# -gt 0 ]; do [ "$1" = "-O" ] && out="$2"; shift; done
@@ -47,14 +52,20 @@ check() { # name, expected exit, expected first stdout line ("" = none), setup..
   fi
 }
 
-check empty-repository          0 bootstrap releases=0 runs=0
+# Genuine bootstrap: no run at all, or runs that never got as far as publishing.
+check empty-repository          0 bootstrap releases=0 runs="0"
+check never-published           0 bootstrap releases=0 runs="2 11 12"
 check success                   0 required  releases=1 assets="CertSigner.ipa,update.json" download=ok
 check missing-tag-other-release 1 ""        releases=1
 check missing-asset             1 ""        releases=1 assets="update.json"
 check releases-api-error        1 ""        releases=ERR
 check runs-api-error            1 ""        releases=0 runs=ERR
+check jobs-api-error            1 ""        releases=0 runs="2 11 12" published=ERR
 check download-failure          1 ""        releases=1 assets="CertSigner.ipa" download=no
-check republish-window          0 required  releases="0\n0\n1" runs=7 assets="CertSigner.ipa" download=ok
-check release-never-returns     1 ""        releases=0 runs=7
+# A run published, the whole workflow then failed (a later job): the release is gone mid-republish.
+check failed-run-published-returns 0 required releases="0\n0\n1" runs="3 31 32 33" published="32" assets="CertSigner.ipa" download=ok
+check failed-run-published-never   1 ""       releases=0 runs="3 31 32 33" published="32"
+# More runs than one page shows, none of those published: ambiguous, so wait and fail.
+check history-ambiguous            1 ""       releases=0 runs="150 41 42"
 
 [ "$failures" -eq 0 ] && echo "all fetch-release-ipa cases passed" || { echo "$failures case(s) failed"; exit 1; }
