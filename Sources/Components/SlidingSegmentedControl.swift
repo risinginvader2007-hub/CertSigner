@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Segmented control: ONE highlight capsule slides between equal-width segments
 /// (matchedGeometryEffect follower), labels cross-fade between selected / secondary colours, a
@@ -6,9 +7,8 @@ import SwiftUI
 /// VoiceOver as an adjustable picker. Reduce Motion: the highlight cross-fades instead of sliding.
 ///
 /// Inside a scrolling form, a vertical (or mostly vertical) swipe that starts on the control
-/// scrolls the form on that same swipe and changes nothing: taps are separate tap gestures, and
-/// the scrub drag runs alongside the scroll view and only acts when its first movement is
-/// horizontal.
+/// scrolls the form on that same swipe and changes nothing: the control's pan recognizer declines
+/// such a pan before it begins (`SegmentGestureLayer`).
 ///
 /// The highlight follows a local copy of the selection, so it animates even when the binding is
 /// backed by @AppStorage (whose writes don't carry the animation transaction).
@@ -34,12 +34,6 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
 
     @State private var shown: Value?
     @State private var width: CGFloat = 0
-    /// How the current drag was classified on its first movement (nil = no drag, or not decided).
-    @State private var intent: ScrubIntent.Direction?
-    /// True while a drag is in progress; resets on its own when the system cancels the drag.
-    @GestureState private var dragging = false
-
-    private var scrubbing: Bool { intent == .horizontal }
 
     private var current: Value { shown ?? selection }
     private var animation: Animation { reduceMotion ? Motion.fade : Motion.selection }
@@ -66,19 +60,16 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
                 .onAppear { width = geo.size.width }
                 .onChange(of: geo.size.width) { width = $0 }
         })
-        // Alongside, not instead of, the surrounding scroll view's own gesture.
-        .simultaneousGesture(scrubGesture)
+        // Taps and scrubbing come from UIKit recognizers, so a vertical pan can be declined before
+        // it begins and the enclosing form scrolls on that same swipe.
+        .overlay(
+            SegmentGestureLayer(onTap: { x in commit(index(at: x)) }, onScrub: scrub)
+                .allowsHitTesting(isEnabled)
+        )
         .opacity(isEnabled ? 1 : 0.5)
         .onChange(of: selection) { newValue in
             guard shown != newValue else { return }
             withAnimation(animation) { shown = newValue }
-        }
-        .onChange(of: dragging) { active in
-            // The drag ended without onEnded (the system cancelled it, e.g. the form took over):
-            // nothing was chosen, so the highlight goes back to the bound selection.
-            guard !active, intent != nil else { return }
-            intent = nil
-            restoreHighlight()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle)
@@ -125,11 +116,6 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
             Color.clear.matchedGeometryEffect(id: option.value, in: namespace, properties: .frame, isSource: true)
         )
         .contentShape(Rectangle())
-        // A tap selects on touch-up; a tap gesture never holds back the form's scrolling.
-        .onTapGesture {
-            guard isEnabled, let index = options.firstIndex(where: { $0.value == option.value }) else { return }
-            commit(index)
-        }
     }
 
     // MARK: Interaction
@@ -140,29 +126,20 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
         return min(max(Int(x / segmentWidth), 0), options.count - 1)
     }
 
-    /// A deliberate horizontal drag scrubs across the segments and commits on release. The
-    /// direction is fixed by the drag's first movement: anything not predominantly horizontal
-    /// is ignored for the rest of that swipe (the form scrolls instead).
-    private var scrubGesture: some Gesture {
-        DragGesture(minimumDistance: ScrubIntent.minimumDistance)
-            .updating($dragging) { _, state, _ in state = true }
-            .onChanged { value in
-                if intent == nil { intent = ScrubIntent.classify(value.translation) }
-                guard scrubbing else { return }
-                let target = options[index(at: value.location.x)].value
-                guard target != current else { return }
-                Haptics.selection()
-                withAnimation(animation) { shown = target }
-            }
-            .onEnded { value in
-                let wasScrubbing = scrubbing
-                intent = nil
-                if wasScrubbing {
-                    commit(index(at: value.location.x))
-                } else {
-                    restoreHighlight() // a scroll: no value change, no haptic
-                }
-            }
+    /// A deliberate horizontal pan (vertical ones never begin) previews the segment under the
+    /// finger, commits where it's released, and restores the highlight if the system cancels it.
+    private func scrub(_ phase: SegmentGestureLayer.Phase, x: CGFloat) {
+        switch phase {
+        case .changed:
+            let target = options[index(at: x)].value
+            guard target != current else { return }
+            Haptics.selection()
+            withAnimation(animation) { shown = target }
+        case .ended:
+            commit(index(at: x))
+        case .cancelled:
+            restoreHighlight()
+        }
     }
 
     private func restoreHighlight() {
@@ -181,17 +158,84 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
     }
 }
 
-/// How a drag that starts on a segmented control is read (pure, unit-tested).
+/// How a pan that starts on a segmented control is read (pure, unit-tested).
 enum ScrubIntent {
     enum Direction: Equatable { case horizontal, vertical }
 
-    /// Movement (points) before a drag counts at all; shorter touches are taps.
-    static let minimumDistance: CGFloat = 10
-    /// Horizontal must beat vertical by this factor to scrub; ties and diagonals scroll.
+    /// Horizontal must beat vertical by this factor to scrub; ties, diagonals and no movement scroll.
     static let horizontalBias: CGFloat = 1.5
 
-    /// Decided once, on the drag's first reported movement.
-    static func classify(_ translation: CGSize) -> Direction {
-        abs(translation.width) > abs(translation.height) * horizontalBias ? .horizontal : .vertical
+    /// Decided once, when the pan would begin.
+    static func classify(_ movement: CGSize) -> Direction {
+        abs(movement.width) > abs(movement.height) * horizontalBias ? .horizontal : .vertical
+    }
+}
+
+/// A transparent UIKit layer over a segmented control. A tap selects; a pan scrubs, but only if it
+/// starts predominantly horizontal: `gestureRecognizerShouldBegin` declines any other pan before it
+/// begins, so the enclosing scroll view (the Settings form) takes that swipe at once. A SwiftUI
+/// DragGesture can't do this: it recognizes first and can only ignore the movement afterwards.
+/// The enclosing scroll view waits for this pan to decline (instantly for a vertical swipe), so a
+/// horizontal scrub doesn't also move the page. Hidden from VoiceOver (the control is adjustable).
+struct SegmentGestureLayer: UIViewRepresentable {
+    enum Phase { case changed, ended, cancelled }
+
+    var onTap: (CGFloat) -> Void
+    var onScrub: (Phase, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.layer = self
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var layer: SegmentGestureLayer
+
+        init(_ layer: SegmentGestureLayer) { self.layer = layer }
+
+        @objc func tap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            layer.onTap(recognizer.location(in: recognizer.view).x)
+        }
+
+        @objc func pan(_ recognizer: UIPanGestureRecognizer) {
+            let x = recognizer.location(in: recognizer.view).x
+            switch recognizer.state {
+            case .began, .changed: layer.onScrub(.changed, x)
+            case .ended: layer.onScrub(.ended, x)
+            case .cancelled, .failed: layer.onScrub(.cancelled, x)
+            default: break
+            }
+        }
+
+        /// Only a predominantly horizontal pan begins (by its movement so far, else its velocity).
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let moved = pan.translation(in: pan.view)
+            let velocity = pan.velocity(in: pan.view)
+            let movement = moved == .zero ? CGSize(width: velocity.x, height: velocity.y) : CGSize(width: moved.x, height: moved.y)
+            return ScrubIntent.classify(movement) == .horizontal
+        }
+
+        /// A scroll view's pan (the form) waits for this pan to begin or decline.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            recognizer is UIPanGestureRecognizer && other.view is UIScrollView && other is UIPanGestureRecognizer
+        }
     }
 }

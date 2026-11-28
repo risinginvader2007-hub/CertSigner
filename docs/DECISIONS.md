@@ -104,12 +104,15 @@ Originally from the Hermes handover (§5, §6), 2026-11-07 → 11-10. Add new en
   was blocked by Turnstile; no API token was created, so CI can't redeploy the Worker.
 
 ## Pitfalls (don't repeat)
-- **No zero-distance drag gestures on controls inside a scrolling form** (Settings stuck-scroll
+- **No SwiftUI drag gestures across controls inside a scrolling form** (Settings stuck-scroll
   report, 2026-11-28): `.gesture(DragGesture(minimumDistance: 0))` claims the touch before the form
-  can scroll. `SlidingSegmentedControl` selects with tap gestures and scrubs with a
-  `.simultaneousGesture(DragGesture(minimumDistance: 10))` whose direction is fixed on its first
-  movement (`ScrubIntent`: horizontal must beat vertical 1.5×); anything else is ignored, and a
-  cancelled drag restores the highlight.
+  can scroll, and build 113's `.simultaneousGesture(DragGesture(minimumDistance: 10))` with a
+  direction check still didn't fix it on the owner's iPhone — a SwiftUI drag recognizes first and
+  can only ignore the movement afterwards. `SlidingSegmentedControl` now uses a UIKit layer
+  (`SegmentGestureLayer`): a tap recognizer, and a pan recognizer whose `gestureRecognizerShouldBegin`
+  declines a pan that isn't predominantly horizontal (`ScrubIntent`, 1.5×) before it begins; the
+  form's scroll-view pan is required to wait for it, so a scrub doesn't also move the page. A
+  cancelled scrub restores the highlight.
 - **No empty tab badges on the system tab bar** (build 102 → owner saw no dot on iOS 27): `.badge(Text(""))`
   is not guaranteed to draw anything on the iOS 26+ tab bar. Use a count badge (`.badge(1)`), the same
   API as the Library count; the custom iOS 16–25 bar draws its own dot.
