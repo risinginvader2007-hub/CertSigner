@@ -122,7 +122,8 @@ final class UpdateRunTests: XCTestCase {
     private func steps(_ fixture: Fixture, recorder: Recorder, holdFirstSign blocker: Blocker? = nil,
                        temps: Temps = Temps(), afterDownload: (@Sendable () async -> Void)? = nil,
                        holdVerify: Blocker? = nil, verifyFinished: Recorder? = nil,
-                       events: InstallEvents = InstallEvents()) -> UpdateService.RunSteps {
+                       events: InstallEvents? = nil) -> UpdateService.RunSteps {
+        let events = events ?? InstallEvents()
         let source = fixture.sourceIPA
         let verifyCalls = Recorder()
         return UpdateService.RunSteps(
