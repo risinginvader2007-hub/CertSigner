@@ -37,6 +37,11 @@ final class LocalHTTPServer: @unchecked Sendable {
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private let chunkSize = 512 * 1024
+    /// Bytes of each file route actually sent, across all its requests (queue only). Progress and
+    /// completion are about the whole file: one Range request is not the whole IPA.
+    private var coverage: [String: ByteCoverage] = [:]
+    /// File routes whose whole content has been sent (`payloadCompleted` was reported once).
+    private var completed: Set<String> = []
 
     /// `identity` nil = plain HTTP.
     init(identity: sec_identity_t?, onEvent: @escaping (Event) -> Void) {
@@ -47,7 +52,12 @@ final class LocalHTTPServer: @unchecked Sendable {
     var isTLS: Bool { identity != nil }
 
     func setRoute(_ path: String, _ resource: Resource) {
-        queue.sync { routes[path] = resource }
+        queue.sync {
+            routes[path] = resource
+            // A new resource is a new payload: nothing of it has been sent yet.
+            coverage[path] = nil
+            completed.remove(path)
+        }
     }
 
     // MARK: Lifecycle
@@ -195,7 +205,7 @@ final class LocalHTTPServer: @unchecked Sendable {
                 self?.finish(connection)
             })
         case .file(let url, let type):
-            stream(url, contentType: type, rangeHeader: headers["range"], headOnly: headOnly, label: label,
+            stream(url, route: path, contentType: type, rangeHeader: headers["range"], headOnly: headOnly, label: label,
                    started: started, on: connection)
         }
     }
@@ -249,7 +259,7 @@ final class LocalHTTPServer: @unchecked Sendable {
         return start <= end ? start...end : nil
     }
 
-    private func stream(_ url: URL, contentType: String, rangeHeader: String?, headOnly: Bool, label: String,
+    private func stream(_ url: URL, route: String, contentType: String, rangeHeader: String?, headOnly: Bool, label: String,
                         started: Date, on connection: NWConnection) {
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
         guard size > 0, let handle = try? FileHandle(forReadingFrom: url) else {
@@ -285,17 +295,18 @@ final class LocalHTTPServer: @unchecked Sendable {
                 connection.cancel()
                 return
             }
-            self.sendChunk(from: handle, remaining: length, total: length, label: "\(label) → \(status)",
-                           started: started, on: connection)
+            self.sendChunk(from: handle, route: route, fileSize: size, offset: start, remaining: length, total: length,
+                           label: "\(label) → \(status)", started: started, on: connection)
         })
     }
 
-    private func sendChunk(from handle: FileHandle, remaining: Int64, total: Int64, label: String, started: Date,
-                           on connection: NWConnection) {
+    /// `offset` is where the next chunk starts in the file; `total` is this response's length.
+    /// Progress and completion come from the whole file's coverage, never from one response.
+    private func sendChunk(from handle: FileHandle, route: String, fileSize: Int64, offset: Int64, remaining: Int64,
+                           total: Int64, label: String, started: Date, on connection: NWConnection) {
         if remaining <= 0 {
             try? handle.close()
             onEvent(.served("\(label) · \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)) in \(Self.elapsed(since: started))"))
-            onEvent(.payloadCompleted)
             finish(connection)
             return
         }
@@ -316,10 +327,51 @@ final class LocalHTTPServer: @unchecked Sendable {
                 connection.cancel()
                 return
             }
-            let left = remaining - Int64(chunk.count)
-            self.onEvent(.payloadProgress(Double(total - left) / Double(total)))
-            self.sendChunk(from: handle, remaining: left, total: total, label: label, started: started, on: connection)
+            let sent = Int64(chunk.count)
+            self.recordSent(route: route, fileSize: fileSize, bytes: offset..<(offset + sent))
+            self.sendChunk(from: handle, route: route, fileSize: fileSize, offset: offset + sent, remaining: remaining - sent,
+                           total: total, label: label, started: started, on: connection)
         })
+    }
+
+    /// Adds bytes handed to the connection to the file's coverage (overlaps and retries count
+    /// once), reports whole-file progress, and reports completion once, when every byte was sent.
+    private func recordSent(route: String, fileSize: Int64, bytes: Range<Int64>) {
+        var covered = coverage[route] ?? ByteCoverage()
+        covered.insert(bytes)
+        coverage[route] = covered
+        onEvent(.payloadProgress(Double(covered.count) / Double(fileSize)))
+        if covered.covers(0..<fileSize), !completed.contains(route) {
+            completed.insert(route)
+            onEvent(.payloadCompleted)
+        }
+    }
+}
+
+/// Which bytes of a file have been sent: sorted, non-overlapping, merged ranges.
+struct ByteCoverage: Equatable {
+    private(set) var ranges: [Range<Int64>] = []
+
+    /// Unique bytes covered.
+    var count: Int64 { ranges.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } }
+
+    mutating func insert(_ new: Range<Int64>) {
+        guard !new.isEmpty else { return }
+        var merged = new
+        var kept: [Range<Int64>] = []
+        for range in ranges {
+            if range.upperBound < merged.lowerBound || range.lowerBound > merged.upperBound {
+                kept.append(range) // apart (touching ranges are merged)
+            } else {
+                merged = min(range.lowerBound, merged.lowerBound)..<max(range.upperBound, merged.upperBound)
+            }
+        }
+        kept.append(merged)
+        ranges = kept.sorted { $0.lowerBound < $1.lowerBound }
+    }
+
+    func covers(_ whole: Range<Int64>) -> Bool {
+        whole.isEmpty || ranges.contains { $0.lowerBound <= whole.lowerBound && $0.upperBound >= whole.upperBound }
     }
 }
 

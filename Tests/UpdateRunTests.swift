@@ -366,6 +366,33 @@ final class UpdateRunTests: XCTestCase {
         }
     }
 
+    /// iOS got only part of the IPA (e.g. one Range request): the session is still downloading, so a
+    /// later transfer failure ends the update's Installing state and Try Again hands off once more.
+    /// (The install server itself only reports completion once every byte was sent: see
+    /// InstallServerTests.)
+    func testPartialDeliveryThenTransferFailureAllowsRetry() async throws {
+        let fixture = try makeFixture()
+        let recorder = Recorder(), events = InstallEvents()
+        let service = UpdateService(defaults: freshDefaults(), installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        start(service, fixture)
+        try await waitUntil("handed off") { events.handedOff.count == 1 }
+        let id = events.handedOff[0]
+        events.send(id, .manifestSent)
+        events.send(id, .downloading(1.0 / 1_500_000)) // one byte of the IPA
+        XCTAssertEqual(service.runState, .installing, "partial delivery is still in progress")
+        XCTAssertEqual(service.installingBuild, fixture.build)
+        events.send(id, .failed("The transfer stopped: iOS stopped receiving the app for 30 s. Keep CertSigner open and try again."))
+        guard case .failed(.install, let message) = service.runState else { return XCTFail("still \(service.runState)") }
+        XCTAssertTrue(message.hasPrefix("The transfer stopped"), message)
+        XCTAssertNil(service.installingBuild)
+        XCTAssertFalse(status(service).hasPrefix("Installing"))
+
+        service.resetRun()
+        start(service, fixture)
+        try await waitUntil("handed off again") { events.handedOff.count == 2 }
+        XCTAssertEqual(service.runState, .installing)
+    }
+
     /// Once iOS has the app, later session changes don't turn the update into a failure.
     func testInstallThatReachedIOSIsNotFailedLater() async throws {
         let fixture = try makeFixture()

@@ -10,7 +10,115 @@ final class InstallServerTests: XCTestCase {
         func add(_ event: LocalHTTPServer.Event) { lock.lock(); items.append(event); lock.unlock() }
         var events: [LocalHTTPServer.Event] { lock.lock(); defer { lock.unlock() }; return items }
         var served: [String] { events.compactMap { if case .served(let text) = $0 { return text } else { return nil } } }
-        var completed: Bool { events.contains { if case .payloadCompleted = $0 { return true } else { return false } } }
+        var completed: Bool { completions > 0 }
+        var completions: Int { events.filter { if case .payloadCompleted = $0 { return true } else { return false } }.count }
+        var lastProgress: Double? { events.compactMap { if case .payloadProgress(let p) = $0 { return p } else { return nil } }.last }
+    }
+
+    // MARK: Ranges: progress and completion are about the whole IPA
+
+    private let size = 1_500_000 // three 512 KB chunks
+
+    private func makeServer() async throws -> (LocalHTTPServer, Recorder, Data, String, URL) {
+        let ipa = FileManager.default.temporaryDirectory.appendingPathComponent("range-test-\(UUID().uuidString).ipa")
+        let data = Data((0..<size).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 3) })
+        try data.write(to: ipa)
+        let recorder = Recorder()
+        let server = LocalHTTPServer(identity: nil) { recorder.add($0) }
+        let port = try await server.start()
+        server.setRoute("/tok/app.ipa", .file(ipa, contentType: "application/octet-stream"))
+        return (server, recorder, data, "http://127.0.0.1:\(port)/tok/app.ipa", ipa)
+    }
+
+    /// Sends one request and waits until the server has logged its response (so every chunk the
+    /// server sent is already counted when this returns).
+    private func get(_ url: String, range: String? = nil, method: String = "GET", recorder: Recorder) async throws -> (Data, HTTPURLResponse) {
+        let before = recorder.served.count
+        var request = URLRequest(url: URL(string: url)!)
+        request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let deadline = Date().addingTimeInterval(10)
+        while recorder.served.count == before && Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertGreaterThan(recorder.served.count, before, "the server logged the response")
+        return (data, try XCTUnwrap(response as? HTTPURLResponse))
+    }
+
+    func testOneByteRangeIsNotTheWholeIPA() async throws {
+        let (server, recorder, data, url, ipa) = try await makeServer()
+        defer { server.stop(); try? FileManager.default.removeItem(at: ipa) }
+
+        let (body, response) = try await get(url, range: "bytes=0-0", recorder: recorder)
+        XCTAssertEqual(response.statusCode, 206)
+        XCTAssertEqual(response.value(forHTTPHeaderField: "Content-Range"), "bytes 0-0/\(size)")
+        XCTAssertEqual(body, data.prefix(1))
+        XCTAssertEqual(recorder.completions, 0, "one byte is not the IPA")
+        XCTAssertEqual(try XCTUnwrap(recorder.lastProgress), 1.0 / Double(size), accuracy: 1e-12)
+    }
+
+    func testOverlappingOutOfOrderRangesCompleteOnceWhenCovered() async throws {
+        let (server, recorder, data, url, ipa) = try await makeServer()
+        defer { server.stop(); try? FileManager.default.removeItem(at: ipa) }
+        let last = size - 1
+
+        let (tail, r1) = try await get(url, range: "bytes=\(last)-", recorder: recorder) // the last byte first
+        XCTAssertEqual(r1.statusCode, 206)
+        XCTAssertEqual(tail, data.suffix(1))
+        let (_, r2) = try await get(url, range: "bytes=0-700000", recorder: recorder)
+        XCTAssertEqual(r2.statusCode, 206)
+        let (middle, _) = try await get(url, range: "bytes=600000-1000000", recorder: recorder) // overlaps the previous range
+        XCTAssertEqual(middle, data.subdata(in: 600_000..<1_000_001))
+        XCTAssertEqual(recorder.completions, 0, "a gap is left (1000001…\(last - 1))")
+        XCTAssertEqual(try XCTUnwrap(recorder.lastProgress), Double(1_000_002) / Double(size), accuracy: 1e-12,
+                       "overlapping bytes count once")
+
+        let progressBeforeHead = recorder.lastProgress
+        let (_, head) = try await get(url, method: "HEAD", recorder: recorder)
+        XCTAssertEqual(head.statusCode, 200)
+        XCTAssertEqual(recorder.lastProgress, progressBeforeHead, "HEAD sends no body and adds no coverage")
+        XCTAssertEqual(recorder.completions, 0)
+
+        let (gap, _) = try await get(url, range: "bytes=1000001-\(last - 1)", recorder: recorder)
+        XCTAssertEqual(gap, data.subdata(in: 1_000_001..<last))
+        XCTAssertEqual(recorder.completions, 1, "complete once the gap is filled")
+        XCTAssertEqual(recorder.lastProgress, 1.0)
+
+        let (again, full) = try await get(url, recorder: recorder) // iOS retrying the whole file
+        XCTAssertEqual(full.statusCode, 200)
+        XCTAssertEqual(again, data)
+        XCTAssertEqual(recorder.completions, 1, "no second completion on a retry")
+    }
+
+    func testFullGetCompletesOnceAndANewPayloadStartsOver() async throws {
+        let (server, recorder, data, url, ipa) = try await makeServer()
+        defer { server.stop(); try? FileManager.default.removeItem(at: ipa) }
+        let (body, response) = try await get(url, recorder: recorder)
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(body, data)
+        XCTAssertEqual(recorder.completions, 1)
+        XCTAssertEqual(recorder.lastProgress, 1.0)
+
+        // Registering the route again is a new payload: its coverage starts at zero.
+        server.setRoute("/tok/app.ipa", .file(ipa, contentType: "application/octet-stream"))
+        _ = try await get(url, range: "bytes=0-9", recorder: recorder)
+        XCTAssertEqual(recorder.completions, 1)
+        XCTAssertEqual(try XCTUnwrap(recorder.lastProgress), 10.0 / Double(size), accuracy: 1e-12)
+    }
+
+    func testByteCoverageMergesAndCountsUniqueBytes() {
+        var coverage = ByteCoverage()
+        coverage.insert(90..<100)
+        coverage.insert(0..<10)
+        coverage.insert(5..<20)   // overlap
+        coverage.insert(20..<30)  // touching: merged
+        coverage.insert(0..<10)   // retry
+        XCTAssertEqual(coverage.ranges, [0..<30, 90..<100])
+        XCTAssertEqual(coverage.count, 40)
+        XCTAssertFalse(coverage.covers(0..<100))
+        coverage.insert(30..<90)
+        XCTAssertEqual(coverage.ranges, [0..<100])
+        XCTAssertTrue(coverage.covers(0..<100))
     }
 
     func testRequestsAreLoggedAndRestartUsesFreshPort() async throws {
