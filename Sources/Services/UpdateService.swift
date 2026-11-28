@@ -833,8 +833,10 @@ final class UpdateService: ObservableObject {
         do {
             // 1. Download (reused when an earlier attempt already verified it). Verification
             //    reads and hashes the whole IPA, so it runs off the main actor.
-            let cached = FileManager.default.fileExists(atPath: downloaded.path)
-                && (try? await steps.verify(downloaded, update.manifest)) != nil
+            var cached = false
+            if FileManager.default.fileExists(atPath: downloaded.path) {
+                cached = (try? await steps.verify(downloaded, update.manifest)) != nil
+            }
             try checkStillOwned(attempt)
             if cached {
                 note("Using the build \(update.build) download from the last attempt")
