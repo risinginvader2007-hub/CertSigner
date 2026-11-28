@@ -104,6 +104,12 @@ Originally from the Hermes handover (§5, §6), 2026-11-07 → 11-10. Add new en
   was blocked by Turnstile; no API token was created, so CI can't redeploy the Worker.
 
 ## Pitfalls (don't repeat)
+- **No zero-distance drag gestures on controls inside a scrolling form** (Settings stuck-scroll
+  report, 2026-11-28): `.gesture(DragGesture(minimumDistance: 0))` claims the touch before the form
+  can scroll. `SlidingSegmentedControl` selects with tap gestures and scrubs with a
+  `.simultaneousGesture(DragGesture(minimumDistance: 10))` whose direction is fixed on its first
+  movement (`ScrubIntent`: horizontal must beat vertical 1.5×); anything else is ignored, and a
+  cancelled drag restores the highlight.
 - **No empty tab badges on the system tab bar** (build 102 → owner saw no dot on iOS 27): `.badge(Text(""))`
   is not guaranteed to draw anything on the iOS 26+ tab bar. Use a count badge (`.badge(1)`), the same
   API as the Library count; the custom iOS 16–25 bar draws its own dot.
