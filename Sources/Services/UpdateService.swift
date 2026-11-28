@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import CryptoKit
 import SwiftUI
@@ -344,7 +345,7 @@ final class UpdateService: ObservableObject {
     @Published private(set) var checkState: CheckState = .idle
     @Published private(set) var runState: RunState = .idle {
         didSet {
-            if runState != .installing { installingBuild = nil }
+            if runState != .installing { installingBuild = nil; trackedInstallAppID = nil }
             if (oldValue == .installing) != (runState == .installing) { logDot(source: "install") }
         }
     }
@@ -377,7 +378,53 @@ final class UpdateService: ObservableObject {
         self.steps = steps
         skippedBuild = defaults.integer(forKey: Keys.skippedBuild)
         cache = UpdateDotRules.load(from: defaults)
+        installObservation = steps.observeInstalls { [weak self] appID, phase in
+            self?.installSessionChanged(appID: appID, phase: phase)
+        }
     }
+
+    // MARK: The hand-off to the install session
+
+    /// The signed app handed to the install session, while `runState` is `.installing`.
+    private var trackedInstallAppID: UUID?
+    /// iOS got the whole app for that session (it then closes CertSigner to install it).
+    private var trackedInstallReachedIOS = false
+    private var trackedInstallSeen = false
+    private var installObservation: AnyCancellable?
+
+    /// Every install-session change (ordinary app installs share the session). Only the update's
+    /// own session counts: a terminal failure, a cancel, or another install replacing it ends the
+    /// update at the Install stage, so Settings stops saying "Installing" and the indicator returns.
+    /// A stalled session stays installing (Reopen Prompt can still recover it).
+    private func installSessionChanged(appID: UUID?, phase: InstallPhase) {
+        guard runState == .installing, let tracked = trackedInstallAppID, !trackedInstallReachedIOS else { return }
+        guard appID == tracked else {
+            // Another app's install can't fail the update. Only another session *starting* after
+            // the update's own one appeared means it was replaced (the session is shared). Earlier
+            // changes from another app are late events from a previous install.
+            if trackedInstallSeen, phase == .preparing {
+                failInstall("Another install started and replaced the update. Tap Try Again.")
+            }
+            return
+        }
+        trackedInstallSeen = true
+        switch phase {
+        case .failed(let message): failInstall(message)
+        case .idle: failInstall("The install was cancelled before iOS received the update.")
+        case .installing, .installed: trackedInstallReachedIOS = true
+        case .preparing, .waitingForPrompt, .manifestSent, .stalled, .downloading: break
+        }
+    }
+
+    private func failInstall(_ message: String) {
+        trackedInstallAppID = nil
+        defaults.removeObject(forKey: Keys.pendingBuild) // not installed: no "Updated to build N" later
+        note("Install didn't finish: \(message)", error: true)
+        runState = .failed(.install, message)
+        if let build = lastRunBuild { saveLog(build: build) }
+    }
+    /// The build of the latest run, for its saved log.
+    private var lastRunBuild: Int?
 
     /// The red "update available" dot (Settings tab and Updates row): a newer build in the cache,
     /// not skipped, and not being installed right now.
@@ -782,6 +829,8 @@ final class UpdateService: ObservableObject {
         /// Signs off the main actor; `emit` may be called on any thread.
         var sign: (SigningInput, @escaping @Sendable (SigningEvent) -> Void) async throws -> SigningOutput
         var install: @MainActor (SignedApp, URL, InstallRequest) async -> Void
+        /// Reports every install-session change as (the session's app id, its phase).
+        var observeInstalls: @MainActor (@escaping @MainActor (UUID?, InstallPhase) -> Void) -> AnyCancellable?
 
         static let live = RunSteps(
             download: { url, log, progress in
@@ -801,6 +850,12 @@ final class UpdateService: ObservableObject {
                 await InstallSession.shared.start(app: app, ipaURL: ipa, iconURL: nil, method: request.method,
                                                   certificates: request.serverCertificates,
                                                   signingTeamID: request.signingTeamID, paleraFallback: request.paleraFallback)
+            },
+            observeInstalls: { handler in
+                // The pair is captured at the change; the handler runs on the main actor after it.
+                InstallSession.shared.changes.sink { change in
+                    Task { @MainActor in handler(change.appID, change.phase) }
+                }
             }
         )
     }
@@ -940,10 +995,16 @@ final class UpdateService: ObservableObject {
             // 4. Install through the shared install session (the user confirms the iOS prompt).
             stage = .install
             defaults.set(update.build, forKey: Keys.pendingBuild)
+            let size = (try? FileManager.default.attributesOfItem(atPath: signed.path)[.size] as? NSNumber)?.int64Value ?? 0
+            let installID = UUID()
+            // Tracked before the hand-off: the install session can fail while setting up.
             runState = .installing
             installingBuild = update.build
-            let size = (try? FileManager.default.attributesOfItem(atPath: signed.path)[.size] as? NSNumber)?.int64Value ?? 0
-            let app = SignedApp(id: UUID(), name: plan.running.displayName, bundleID: plan.running.bundleID,
+            trackedInstallAppID = installID
+            trackedInstallReachedIOS = false
+            trackedInstallSeen = false
+            lastRunBuild = update.build
+            let app = SignedApp(id: installID, name: plan.running.displayName, bundleID: plan.running.bundleID,
                                 version: "\(update.manifest.version) (\(update.build))", signedAt: Date(),
                                 certificateID: certificate.id, certificateName: certificate.nickname,
                                 expiresAt: certificate.expirationDate, fileName: signed.lastPathComponent,

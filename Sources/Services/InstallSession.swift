@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import UIKit
 
 /// Why an install is waiting longer than it should. The server keeps listening; the sheet shows a
@@ -67,7 +68,12 @@ enum InstallError: LocalizedError {
 final class InstallSession: ObservableObject {
     static let shared = InstallSession()
 
-    @Published private(set) var phase: InstallPhase = .idle
+    @Published private(set) var phase: InstallPhase = .idle {
+        didSet { changes.send((appID, phase)) }
+    }
+    /// Every phase change with the app it belongs to (read at the change, so a cancel still names
+    /// the app it cancelled). The in-app updater follows its own session through this.
+    let changes = PassthroughSubject<(appID: UUID?, phase: InstallPhase), Never>()
     @Published private(set) var methodDescription = ""
     @Published private(set) var log: [LogLine] = []
     /// "Already installed" / team-mismatch explanation, shown under the status.

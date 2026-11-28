@@ -107,12 +107,22 @@ final class UpdateRunTests: XCTestCase {
         var all: [URL] { lock.lock(); defer { lock.unlock() }; return urls }
     }
 
+    /// Stands in for the shared install session: the test sends its changes, and records each
+    /// hand-off's app id. `duringHandoff` runs inside the hand-off (a failure while setting up).
+    @MainActor private final class InstallEvents {
+        var handler: (@MainActor (UUID?, InstallPhase) -> Void)?
+        var handedOff: [UUID] = []
+        var duringHandoff: (@MainActor (UUID) -> Void)?
+        func send(_ appID: UUID?, _ phase: InstallPhase) { handler?(appID, phase) }
+    }
+
     /// Steps that copy the fixture IPA as the "download", sign by writing "attempt N", and record installs.
     /// `afterDownload` runs once the temporary file exists, before it's returned.
     /// `holdVerify` holds the first verification of a fresh download until opened.
     private func steps(_ fixture: Fixture, recorder: Recorder, holdFirstSign blocker: Blocker? = nil,
                        temps: Temps = Temps(), afterDownload: (@Sendable () async -> Void)? = nil,
-                       holdVerify: Blocker? = nil, verifyFinished: Recorder? = nil) -> UpdateService.RunSteps {
+                       holdVerify: Blocker? = nil, verifyFinished: Recorder? = nil,
+                       events: InstallEvents = InstallEvents()) -> UpdateService.RunSteps {
         let source = fixture.sourceIPA
         let verifyCalls = Recorder()
         return UpdateService.RunSteps(
@@ -142,8 +152,14 @@ final class UpdateRunTests: XCTestCase {
                 try Data("attempt \(attempt)".utf8).write(to: input.outputURL)
                 return SigningOutput(bundleID: "com.certsigner.app", displayName: "CertSigner", version: "1.0", size: 9)
             },
-            install: { _, ipa, _ in
+            install: { app, ipa, _ in
                 recorder.installs.append((try? String(contentsOf: ipa, encoding: .utf8)) ?? "unreadable")
+                events.handedOff.append(app.id)
+                events.duringHandoff?(app.id)
+            },
+            observeInstalls: { handler in
+                events.handler = handler
+                return nil
             }
         )
     }
@@ -249,6 +265,118 @@ final class UpdateRunTests: XCTestCase {
         XCTAssertEqual(recorder.signCalls, 0, "an unverified IPA is never signed")
         XCTAssertTrue(recorder.installs.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.downloaded.path), "the bad download is deleted")
+    }
+
+    // MARK: The update's own install session ends without success
+
+    private func status(_ service: UpdateService) -> String {
+        UpdateService.settingsStatus(checkState: service.checkState, dotBuild: service.dotBuild,
+                                     skippedBuild: service.skippedBuild, installingBuild: service.installingBuild)
+    }
+
+    /// After the hand-off the install session fails (sheet closed or not): the updater leaves
+    /// "Installing", the indicator follows its usual rules, other apps' failures change nothing,
+    /// a stall stays recoverable, and one Try Again makes exactly one new hand-off.
+    func testUpdateInstallFailureEndsInstallingAndRetryHandsOffOnce() async throws {
+        let fixture = try makeFixture()
+        let defaults = freshDefaults()
+        UpdateDotRules.save(UpdateCheckCache(latestBuild: fixture.build, version: "1.0", checked: Date()), to: defaults)
+        let recorder = Recorder(), events = InstallEvents()
+        let service = UpdateService(defaults: defaults, installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        XCTAssertEqual(service.dotBuild, fixture.build)
+
+        start(service, fixture)
+        try await waitUntil("handed to the install session") { events.handedOff.count == 1 }
+        let first = events.handedOff[0]
+        XCTAssertEqual(service.runState, .installing)
+        XCTAssertEqual(status(service), "Installing build \(fixture.build)")
+        XCTAssertNil(service.dotBuild, "no indicator while installing")
+
+        events.send(first, .waitingForPrompt)
+        events.send(first, .stalled(.noManifest))
+        XCTAssertEqual(service.runState, .installing, "a stall stays recoverable (Reopen Prompt)")
+        events.send(UUID(), .failed("Another app's install failed"))
+        XCTAssertEqual(service.runState, .installing, "another app's failure doesn't touch the update")
+
+        events.send(first, .failed("iOS couldn't install the app."))
+        XCTAssertEqual(service.runState, .failed(.install, "iOS couldn't install the app."))
+        XCTAssertNil(service.installingBuild)
+        XCTAssertEqual(status(service), "Build \(fixture.build) available", "the saved indicator is back")
+        XCTAssertEqual(service.dotBuild, fixture.build)
+        XCTAssertTrue(service.log.contains { $0.text.contains("iOS couldn't install the app.") })
+        XCTAssertNotNil(service.logFileURL, "Share Log has the failure")
+        XCTAssertNil(defaults.object(forKey: UpdateService.Keys.pendingBuild), "no 'Updated to build N' later")
+
+        service.resetRun() // Try Again
+        start(service, fixture)
+        try await waitUntil("handed off again") { events.handedOff.count == 2 }
+        XCTAssertEqual(recorder.installs.count, 2, "exactly one new hand-off")
+        XCTAssertNotEqual(events.handedOff[1], first)
+        XCTAssertEqual(service.runState, .installing)
+        events.send(first, .failed("late event from the first attempt"))
+        XCTAssertEqual(service.runState, .installing, "the earlier session can't fail the retry")
+    }
+
+    /// The skip rule still applies once the failed install has ended.
+    func testSkippedBuildStaysHiddenAfterAFailedInstall() async throws {
+        let fixture = try makeFixture()
+        let defaults = freshDefaults()
+        UpdateDotRules.save(UpdateCheckCache(latestBuild: fixture.build, version: "1.0", checked: Date()), to: defaults)
+        defaults.set(fixture.build, forKey: UpdateService.Keys.skippedBuild) // installed by hand from the sheet
+        let recorder = Recorder(), events = InstallEvents()
+        let service = UpdateService(defaults: defaults, installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        start(service, fixture)
+        try await waitUntil("handed off") { events.handedOff.count == 1 }
+        XCTAssertEqual(status(service), "Installing build \(fixture.build)", "installing a skipped build says so")
+        events.send(events.handedOff[0], .failed("Timed out"))
+        XCTAssertNil(service.dotBuild, "a skipped build keeps its indicator hidden")
+        XCTAssertNil(service.installingBuild)
+        XCTAssertFalse(status(service).hasPrefix("Installing"))
+    }
+
+    /// The install session fails while it is still setting up, inside the hand-off itself.
+    func testUpdateInstallFailureDuringSetup() async throws {
+        let fixture = try makeFixture()
+        let recorder = Recorder(), events = InstallEvents()
+        events.duringHandoff = { id in
+            events.send(id, .preparing)
+            events.send(id, .failed("Add your own certificate in Settings → Install, or switch to Semi-Local."))
+        }
+        let service = UpdateService(defaults: freshDefaults(), installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        start(service, fixture)
+        try await waitUntil("the run failed at Install") { if case .failed(.install, _) = service.runState { return true }; return false }
+        XCTAssertNil(service.installingBuild)
+    }
+
+    /// Cancelled, or replaced by another app's install, before iOS got the update: both end it.
+    func testUpdateInstallCancelledOrReplaced() async throws {
+        for replaced in [false, true] {
+            let fixture = try makeFixture()
+            let recorder = Recorder(), events = InstallEvents()
+            let service = UpdateService(defaults: freshDefaults(), installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+            start(service, fixture)
+            try await waitUntil("handed off") { events.handedOff.count == 1 }
+            let id = events.handedOff[0]
+            events.send(id, .waitingForPrompt)
+            if replaced { events.send(UUID(), .preparing) } else { events.send(id, .idle) }
+            guard case .failed(.install, let message) = service.runState else { return XCTFail("still \(service.runState)") }
+            XCTAssertTrue(message.contains(replaced ? "replaced" : "cancelled"), message)
+            XCTAssertNil(service.installingBuild)
+        }
+    }
+
+    /// Once iOS has the app, later session changes don't turn the update into a failure.
+    func testInstallThatReachedIOSIsNotFailedLater() async throws {
+        let fixture = try makeFixture()
+        let recorder = Recorder(), events = InstallEvents()
+        let service = UpdateService(defaults: freshDefaults(), installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        start(service, fixture)
+        try await waitUntil("handed off") { events.handedOff.count == 1 }
+        let id = events.handedOff[0]
+        events.send(id, .installing)
+        events.send(id, .failed("No install confirmation from iOS after 2 minutes"))
+        XCTAssertEqual(service.runState, .installing)
+        XCTAssertEqual(service.installingBuild, fixture.build)
     }
 
     // MARK: Follow-up review: hand-off, double start, cache replacement, verify cancel, large IPA
