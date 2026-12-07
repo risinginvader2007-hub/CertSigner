@@ -11,6 +11,17 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: "Toolchain: iOS 26 SDK, Swift 6.2+ (compiles the native Liquid Glass path)"
+        run: |
+          # Newest stable Xcode 26 on the runner, if the default is older.
+          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
+          xcodebuild -version
+          v=$(xcrun swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
+          set -- $v
+          if [ -z "$v" ] || [ "$1" -lt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -lt 2 ]; }; then
+            echo "::error::Swift $v is older than 6.2: the iOS 26 code behind '#if compiler(>=6.2)' would not be compiled."; exit 1
+          fi
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Make fixtures (2 extensions + framework + dylib, explicit mismatching profile)
@@ -31,17 +42,56 @@ jobs:
           fi
       - name: Generate Xcode project
         run: xcodegen generate
+      - name: "Target membership and deployment target"
+        run: |
+          set -e
+          P=CertSigner.xcodeproj/project.pbxproj
+          for f in SigningMotionSession.swift PrismMotion.swift PrismPressStyle.swift PrismTransition.swift \
+                   SigningPresentation.swift ProgressCurve.swift Interaction.swift \
+                   PrismMaterials.swift PrismCertificateSlab.swift PrismSigningRing.swift \
+                   InteractionTests.swift SigningMotionTests.swift InstallCancellationTests.swift \
+                   SigningQueueTests.swift PrismScreenshotTests.swift; do
+            grep -q "$f" "$P" || { echo "::error::$f is not in the generated project"; exit 1; }
+          done
+          for f in PrismSelection.swift PrismSigningInstrument.swift PrismMotionLabApp.swift; do
+            if grep -q "$f in Sources" "$P"; then echo "::error::fixture file $f is compiled into the app"; exit 1; fi
+          done
+          grep -q "IPHONEOS_DEPLOYMENT_TARGET = 16.0" "$P" || { echo "::error::deployment target is not iOS 16.0"; exit 1; }
+          echo "Membership OK; deployment target iOS 16.0"
       - name: Run signing pipeline tests in the simulator
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          # Newest iOS runtime (so iOS 26 Liquid Glass is exercised), preferring a Pro Max like the owner's iPhone.
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, re, sys
+          d = json.load(sys.stdin)['devices']
+          ver = lambda k: tuple(int(n) for n in re.findall(r'iOS-(\d+)-(\d+)', k)[0]) if re.search(r'iOS-\d+-\d+', k) else (0, 0)
+          for key in sorted((k for k in d if 'iOS' in k), key=ver, reverse=True):
+              phones = [x for x in d[key] if x['name'].startswith('iPhone')]
+              if phones:
+                  pick = next((x for x in phones if 'Pro Max' in x['name']), phones[0])
+                  print(pick['udid']); print(key + ' / ' + pick['name'], file=sys.stderr); break
+          ")
           echo "Simulator: $UDID"
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          TEST_RUNNER_CS_SCREENSHOTS="$RUNNER_TEMP/screenshots" \
           TEST_RUNNER_CS_FIXTURES="$RUNNER_TEMP/fixtures" xcodebuild test \
             -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
           status=${PIPESTATUS[0]}
           echo "=== every test result and measurement ==="
-          grep -E "Test Case .*(passed|failed)|PERF |theme fade|: error:" "$RUNNER_TEMP/test.log" || true
+          grep -E "Test Case .*(passed|failed|skipped)|Executed [0-9]+ tests|PERF |theme fade|: error:" "$RUNNER_TEMP/test.log" || true
+          echo "=== compiler errors and test failures ==="
+          grep -E "\.swift:[0-9]+:[0-9]+: error:|error: |XCTAssert|failed \(" "$RUNNER_TEMP/test.log" | head -80 || true
           exit $status
+      - name: Native screenshots and test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prism-screenshots
+          path: |
+            ${{ runner.temp }}/screenshots
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
       - name: Inspect the signed IPA (Compatibility)
         run: |
           set -e

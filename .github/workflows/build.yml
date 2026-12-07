@@ -8,6 +8,10 @@ on:
         description: "Only build and test the web installer (uses the IPA from the latest release)"
         type: boolean
         default: false
+      app_only:
+        description: "Only build the app IPA (private branch test build: no web installer, never a release)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,16 +26,31 @@ jobs:
           fetch-depth: 0   # the release notes list the commits since the previous release
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: "Toolchain: iOS 26 SDK, Swift 6.2+ (compiles the native Liquid Glass path)"
+        run: |
+          # Newest stable Xcode 26 on the runner, if the default is older.
+          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
+          xcodebuild -version
+          v=$(xcrun swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
+          set -- $v
+          if [ -z "$v" ] || [ "$1" -lt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -lt 2 ]; }; then
+            echo "::error::Swift $v is older than 6.2: the iOS 26 code behind '#if compiler(>=6.2)' would not be compiled."; exit 1
+          fi
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build (unsigned)
         # CFBundleVersion = this run's build number, so the app knows which release it is.
         run: |
+          set -o pipefail
           xcodebuild -project CertSigner.xcodeproj -scheme CertSigner \
             -configuration Release -sdk iphoneos \
             -derivedDataPath build \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | tail -n 40
+      - name: Compiler errors
+        if: failure()
+        run: grep -E "\.swift:[0-9]+:[0-9]+: error:|error: " build.log | head -80 || true
       - name: Package IPA
         run: |
           mkdir Payload
@@ -78,7 +97,7 @@ jobs:
   # built above. (Publishing to Pages and the Worker deploy are separate jobs below.)
   web:
     needs: build
-    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ always() && !inputs.app_only && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
