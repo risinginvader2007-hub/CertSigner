@@ -100,7 +100,7 @@ struct StorageRing: View {
             let capFraction = (lineWidth / 2) / max(1, 2 * .pi * radius)
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.07), lineWidth: lineWidth)
+                    .stroke(Prism.well, lineWidth: lineWidth)
                 ForEach(segments(capFraction: capFraction)) { segment in
                     Circle()
                         .trim(from: segment.start * sweep, to: segment.end * sweep)
@@ -358,7 +358,7 @@ struct StorageCategoryView: View {
             .softRowSeparators()
         }
         .scrollContentBackground(.hidden)
-        .background(AuroraBackground(intensity: 0.45))
+        .background(PrismGround())
         .animation(DeleteMotion.collapse, value: entries.map(\.id))
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)

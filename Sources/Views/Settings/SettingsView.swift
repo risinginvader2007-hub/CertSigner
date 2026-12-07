@@ -27,7 +27,6 @@ struct SettingsView: View {
 
     @EnvironmentObject private var signedApps: SignedAppsStore
     @ObservedObject private var storageModel = StorageModel.shared
-    @Environment(\.themeAccent) private var accentColor
     @State private var logURL: URL?
 
     private var updateStatus: String {
@@ -45,23 +44,52 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Group {
-                certificatesSection.listRowBackground(RowSurface())
-                signingSection.listRowBackground(RowSurface())
-                installSection.listRowBackground(RowSurface())
-                deviceSection.listRowBackground(RowSurface())
-                appearanceSection.listRowBackground(RowSurface())
-                storageSection.listRowBackground(RowSurface())
-                logSection.listRowBackground(RowSurface())
-                aboutSection.listRowBackground(RowSurface())
+                    certificatesSection
+                    signingSection
+                    installSection
+                    deviceSection
+                    appearanceSection
+                    storageSection
+                    logSection
+                    aboutSection
                 }
+                .listRowBackground(RowSurface())
                 .softRowSeparators()
             }
             .scrollContentBackground(.hidden)
-            .background(AuroraBackground(intensity: 0.5))
+            .background(PrismGround())
             .navigationTitle("Settings")
             .onAppear { refreshStorage() }
             .refreshable { refreshStorage() }
         }
+    }
+
+    /// A Prism settings row label: 30 pt bevelled tile with a coloured glyph, then the title (and
+    /// an optional second line).
+    private func rowLabel(_ title: String, systemImage: String, tint: Color = Prism.ink, subtitle: String? = nil) -> some View {
+        HStack(spacing: Space.x3) {
+            IconTile(systemImage: systemImage, color: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Prism.ink)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(Prism.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func header(_ title: String) -> some View {
+        SectionHeader(title).textCase(nil).padding(.horizontal, -Space.x1)
+    }
+
+    private func footer(_ text: String) -> some View {
+        Text(text).font(Prism.Typeface.footnote).foregroundStyle(Prism.ink2)
     }
 
     // MARK: Certificates
@@ -72,19 +100,13 @@ struct SettingsView: View {
                 CertificatesView()
             } label: {
                 HStack(spacing: Space.x3) {
-                    CertificateGlyph(seed: certificates.active?.nickname ?? "none", size: 34)
-                    VStack(alignment: .leading, spacing: Space.hair) {
-                        Text(certificates.active?.displayName ?? "No active certificate")
-                            .font(.body.weight(.semibold))
-                            .identifierText(minimumScale: 0.85)
-                        Text("\(certificates.certificates.count) certificate\(certificates.certificates.count == 1 ? "" : "s")")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    if let active = certificates.active {
-                        CertificateStatusBadge(status: active.status())
-                    }
+                    rowLabel("Active certificate", systemImage: "checkmark.seal", tint: certificates.active == nil ? Prism.ink3 : Prism.ok)
+                    Spacer(minLength: Space.x2)
+                    Text(certificates.active?.displayName ?? "None")
+                        .font(.body)
+                        .foregroundStyle(Prism.ink2)
+                        .identifierText(minimumScale: 0.9)
+                        .layoutPriority(-1)
                 }
             }
             if certificates.certificates.count > 1 {
@@ -93,21 +115,18 @@ struct SettingsView: View {
                     showCertificatePicker = true
                 } label: {
                     HStack {
-                        Text("Active")
-                            .foregroundColor(.primary)
-                        Spacer(minLength: Space.x3)
-                        Text(certificates.active?.displayName ?? "None")
-                            .foregroundColor(.secondary)
-                            .identifierText()
+                        rowLabel("Switch certificate", systemImage: "arrow.left.arrow.right")
+                        Spacer(minLength: Space.x2)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Prism.ink3)
                     }
                     .contentShape(Rectangle())
                 }
+                .buttonStyle(RowPressStyle())
                 .sheet(isPresented: $showCertificatePicker) {
                     CertificatePickerSheet(title: "Active Certificate", selectedID: certificates.activeID) { id in
-                        certificates.setActive(id)
+                        withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { certificates.setActive(id) }
                         Haptics.success()
                     }
                     .sheetChrome()
@@ -116,12 +135,18 @@ struct SettingsView: View {
             Button {
                 importer.showCertificateImport = true
             } label: {
-                Label("Add Certificate", systemImage: "plus.circle.fill")
+                HStack {
+                    rowLabel("Add Certificate", systemImage: "plus", tint: Prism.rgb(0x3D6BFF))
+                    Spacer(minLength: Space.x2)
+                    PrismChevron()
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(RowPressStyle())
         } header: {
-            Text("Certificates")
+            header("Certificates")
         } footer: {
-            Text("Open Certificates to see details, rename or delete.")
+            footer("\(certificates.certificates.count) certificate\(certificates.certificates.count == 1 ? "" : "s"). Open Certificates to see details, rename or remove.")
         }
     }
 
@@ -130,85 +155,102 @@ struct SettingsView: View {
     private var signingSection: some View {
         Section {
             VStack(alignment: .leading, spacing: Space.x2) {
-                Label("Signing mode", systemImage: "signature")
                 SlidingSegmentedControl(
                     selection: $signingMode,
                     options: SigningMode.allCases.map { .init(value: $0, title: $0.title) },
                     accessibilityTitle: "Signing mode"
                 )
                 Text(signingMode.detail)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .font(Prism.Typeface.footnote)
+                    .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .id(signingMode)
+                    .transition(.opacity)
             }
-            .padding(.vertical, Space.x1)
+            .padding(.vertical, Space.x2)
+            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: signingMode)
             Toggle(isOn: $autoInstall) {
-                Label("Install after signing", systemImage: "arrow.down.app")
+                rowLabel("Install after signing", systemImage: "arrow.down.to.line", tint: Prism.rgb(0x3D6BFF))
             }
             Toggle(isOn: $deleteOriginal) {
-                Label("Delete original IPA after signing", systemImage: "trash")
+                rowLabel("Delete original IPA", systemImage: "trash", tint: Prism.bad)
             }
             Toggle(isOn: $defaultRemoveExtensions) {
-                Label("Remove app extensions by default", systemImage: "puzzlepiece.extension")
+                rowLabel("Remove extensions", systemImage: "puzzlepiece.extension", subtitle: "Default for Strict mode")
             }
             Toggle(isOn: $defaultKeepBundleID) {
-                Label("Keep original bundle ID by default", systemImage: "number")
+                rowLabel("Keep bundle ID", systemImage: "number", subtitle: "Default for Strict mode")
             }
         } header: {
-            Text("Signing")
+            header("Signing")
         } footer: {
-            Text("Applies to every signing job (Quick Sign, Sources, re-sign); the review sheet can override it per app. The bundle-ID and extension defaults apply in Strict mode.")
+            footer("Applies to every signing job (Quick Sign, Sources, re-sign); Review & Sign can override it per app.")
         }
         .onChange(of: autoInstall) { _ in Haptics.selection() }
         .onChange(of: deleteOriginal) { _ in Haptics.selection() }
     }
 
     private var installSection: some View {
-        Section("Install") {
+        Section {
             NavigationLink {
                 InstallSettingsView()
             } label: {
                 HStack {
-                    Label("Install Method & Server", systemImage: "server.rack")
-                    Spacer()
+                    rowLabel("Install method", systemImage: "server.rack")
+                    Spacer(minLength: Space.x2)
                     Text(installMethod.title)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Prism.ink2)
+                        .lineLimit(1)
                 }
             }
             Toggle(isOn: $autoCloseInstall) {
-                Label("Close install sheet automatically", systemImage: "checkmark.rectangle.stack")
+                rowLabel("Close install sheet", systemImage: "checkmark.rectangle.stack", subtitle: "Automatically, once installed")
             }
             .onChange(of: autoCloseInstall) { _ in Haptics.selection() }
+        } header: {
+            header("Install")
         }
     }
 
     @ViewBuilder
     private var deviceSection: some View {
         Section {
-            TextField("Paste your UDID", text: $udid)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-        } header: {
-            Text("This Device")
-        } footer: {
-            Text("Sideloaded apps can't read the UDID. Copy it from a computer (Finder or 3uTools), then paste it here. It's only used to check this iPhone is in your profiles.")
-        }
-        if !udid.isEmpty {
-            Section {
-                PrimaryButton(title: "Clear UDID", systemImage: "xmark.circle", style: .tinted) {
-                    withAnimation(Motion.smooth) { udid = "" }
+            HStack(spacing: Space.x3) {
+                IconTile(systemImage: "iphone", color: Prism.ink)
+                TextField("Paste your UDID", text: $udid)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(Prism.ink)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                if !udid.isEmpty {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { udid = "" }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(Prism.ink3)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear UDID")
+                    .transition(.scale.combined(with: .opacity))
                 }
-                .environment(\.themeAccent, Theme.danger)
-                .buttonRow()
             }
+            .frame(minHeight: 44)
+        } header: {
+            header("This Device")
+        } footer: {
+            footer("Sideloaded apps can\u{2019}t read the UDID. Copy it from a computer, then paste it here. It\u{2019}s only used to check this iPhone is in your profiles.")
         }
     }
 
     // MARK: Appearance
 
     private var appearanceSection: some View {
-        Section("Appearance") {
-            // Sliding segmented control; the switch cross-fades the whole screen (no white / black flash).
+        Section {
+            // System segmented control; the switch cross-fades the whole screen (no white / black flash).
             SlidingSegmentedControl(
                 selection: Binding(
                     get: { appearance },
@@ -217,48 +259,47 @@ struct SettingsView: View {
                     }
                 ),
                 options: AppearanceOption.allCases.map { option in
-                    .init(value: option, title: option.title, systemImage: option.systemImage)
+                    .init(value: option, title: option.title)
                 },
                 accessibilityTitle: "Appearance"
             )
-            .padding(.vertical, Space.x1)
+            .padding(.vertical, Space.x2)
 
-            VStack(alignment: .leading, spacing: Space.x3) {
-                Text("Accent colour")
-                AccentPicker(selection: $accent)
-            }
-            .padding(.vertical, Space.x1)
+            AccentPicker(selection: $accent)
+                .padding(.vertical, Space.x1)
 
             Toggle(isOn: $backgroundAnimation) {
-                VStack(alignment: .leading, spacing: Space.hair) {
-                    Text("Background animation")
-                    Text("Slowly drifting colour glows behind every screen. Pauses automatically with Reduce Motion; runs at a lower frame rate in Low Power Mode.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                rowLabel("Background light", systemImage: "sparkles", tint: Prism.rgb(0x7A5CFF),
+                         subtitle: "Your colour in the light behind every screen")
             }
 
             // Stored per appearance: this edits the one on screen (light or dark).
             VStack(alignment: .leading, spacing: Space.x2) {
-                Text("Glow intensity")
+                Text("Light strength")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Prism.ink)
                 SlidingSegmentedControl(
                     selection: colorScheme == .dark ? $darkGlow : $lightGlow,
                     options: GlowLevel.allCases.map { .init(value: $0, title: $0.title) },
-                    accessibilityTitle: "Glow intensity"
+                    accessibilityTitle: "Light strength"
                 )
                 Text(colorScheme == .dark
-                     ? "How bright the background glows are in dark mode. Light mode has its own setting."
-                     : "How strong the background glows are in light mode. Dark mode has its own setting.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                     ? "How bright the background light is in dark mode. Light mode has its own setting."
+                     : "How strong the background light is in light mode. Dark mode has its own setting.")
+                    .font(Prism.Typeface.footnote)
+                    .foregroundStyle(Prism.ink2)
             }
-            .padding(.vertical, Space.x1)
+            .padding(.vertical, Space.x2)
 
             VStack(alignment: .leading, spacing: Space.x3) {
                 Text("App icon")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Prism.ink)
                 AppIconPicker()
             }
-            .padding(.vertical, Space.x1)
+            .padding(.vertical, Space.x2)
+        } header: {
+            header("Appearance")
         }
     }
 
@@ -307,7 +348,7 @@ struct SettingsView: View {
                     .padding(.vertical, Space.x1)
             }
         } header: {
-            Text("Storage")
+            header("Storage")
         }
         // Actions sit under the card as buttons, so the card keeps all four rounded corners.
         Section {
@@ -318,7 +359,7 @@ struct SettingsView: View {
             }
             storageAction(title: "Remove Unused IPAs", systemImage: "trash", bytes: unusedImportBytes, tint: Theme.danger) {
                 let freed = unusedImportBytes
-                withAnimation(Motion.smooth) { removeUnusedImports() }
+                withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { removeUnusedImports() }
                 finishStorageAction(freed: freed)
             }
         }
@@ -330,7 +371,7 @@ struct SettingsView: View {
         PrimaryButton(title: bytes > 0 ? "\(title) · \(StorageService.format(bytes))" : "\(title) · Nothing to clear",
                       systemImage: systemImage, style: .tinted, action: action)
             .disabled(bytes <= 0 || storageModel.report == nil)
-            .environment(\.themeAccent, tint ?? accentColor)
+            .environment(\.themeAccent, tint ?? Prism.ink)
             .buttonRow()
     }
 
@@ -342,7 +383,7 @@ struct SettingsView: View {
                 ForEach(tips, id: \.self) { tip in
                     Label(tip, systemImage: "lightbulb.fill")
                         .font(TypeScale.caption)
-                        .foregroundColor(SemanticColor.warning)
+                        .foregroundStyle(Prism.warn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let largest = report.largestItem {
@@ -408,7 +449,7 @@ struct SettingsView: View {
                 .buttonRow()
             } else {
                 Button {} label: {
-                    Label("Preparing log…", systemImage: "doc.text")
+                    Label("Preparing log\u{2026}", systemImage: "doc.text")
                 }
                 .buttonStyle(.app(.secondary))
                 .disabled(true)
@@ -424,9 +465,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("Diagnostics")
+            header("Diagnostics")
         } footer: {
-            Text("The log records imports, signing and install events. It never contains passwords.")
+            footer("The log records imports, signing and install events. It never contains passwords.")
         }
         .task { logURL = AppLog.exportCopy() }
     }
@@ -435,45 +476,123 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section {
-            HStack {
-                Text("Version")
-                Spacer()
-                Text(appVersion).foregroundColor(.secondary)
-            }
             Button {
                 Haptics.impact(.light)
                 updates.sheetShown = true
             } label: {
-                HStack {
-                    Label("Updates", systemImage: "arrow.down.app")
+                HStack(spacing: Space.x3) {
+                    PrismMarkTile(side: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Updates")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Prism.ink)
+                        Text(updateStatus)
+                            .font(Prism.Typeface.footnote)
+                            .foregroundStyle(updates.showsDot ? Prism.ink : Prism.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: Space.x2)
                     NotificationDot(visible: updates.showsDot)
-                    Spacer()
-                    Text(updateStatus)
-                        .foregroundColor(updates.showsDot ? accentColor : .secondary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(.secondary)
+                    PrismChevron()
                 }
+                .padding(.vertical, 3)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RowPressStyle())
             .accessibilityValue(updates.showsDot ? "Update available" : "")
-            Toggle("Check for updates automatically", isOn: $autoCheckUpdates)
+            Toggle(isOn: $autoCheckUpdates) {
+                rowLabel("Check automatically", systemImage: "arrow.clockwise")
+            }
+            NavigationLink {
+                PrivacyView(appVersion: appVersion)
+            } label: {
+                rowLabel("Privacy", systemImage: "lock", tint: Prism.ok, subtitle: "Keys stay in this iPhone\u{2019}s Keychain")
+            }
+            HStack {
+                rowLabel("Version", systemImage: "info.circle")
+                Spacer()
+                Text(appVersion)
+                    .font(.body)
+                    .monospacedDigit()
+                    .foregroundStyle(Prism.ink2)
+            }
+            .accessibilityElement(children: .combine)
             if let url = URL(string: "https://github.com/risinginvader2007-hub/CertSigner") {
                 Link(destination: url) {
-                    Label("Source on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                    HStack {
+                        rowLabel("Source on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Prism.ink3)
+                    }
                 }
             }
-            VStack(alignment: .leading, spacing: Space.x2) {
-                Text("Built with zsign (MIT), OpenSSL and ZIPFoundation.")
-                Text("CertSigner signs apps with your own certificates for your own devices.")
-            }
-            .font(.footnote)
-            .foregroundColor(.secondary)
         } header: {
-            Text("About")
+            header("About")
         }
+    }
+}
+
+/// About → Privacy: what stays on the device and what the app is built with.
+struct PrivacyView: View {
+    let appVersion: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.x5) {
+                CardSection("On this iPhone") {
+                    Label("Certificate passwords are stored in the iOS Keychain and never leave the device.", systemImage: "lock")
+                    PrismHairline(inset: 0)
+                    Label("Signing runs on the iPhone. Your .p12 and profile are never uploaded.", systemImage: "iphone")
+                    PrismHairline(inset: 0)
+                    Label("The diagnostics log never contains passwords.", systemImage: "doc.text")
+                }
+                CardSection("Built with") {
+                    Text("zsign (MIT), OpenSSL and ZIPFoundation.")
+                    Text("CertSigner signs apps with your own certificates for your own devices.")
+                        .foregroundStyle(Prism.ink2)
+                }
+                Text("CertSigner \(appVersion)")
+                    .font(Prism.Typeface.footnote)
+                    .foregroundStyle(Prism.ink3)
+                    .frame(maxWidth: .infinity)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Prism.ink)
+            .padding(.horizontal, Prism.Metrics.margin)
+            .padding(.vertical, Space.x4)
+        }
+        .background(PrismGround())
+        .navigationTitle("Privacy")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The brand-neutral optical mark: a dark crystal tile with a thin triangle and the spectrum
+/// leaving it (Updates row, update sheet). Static.
+struct PrismMarkTile: View {
+    var side: CGFloat = 30
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: side * 0.27, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: [Prism.rgb(0x2A3350), Prism.rgb(0x0A0E1B)], startPoint: .top, endPoint: .bottom))
+            LinearGradient(colors: Prism.spectrum, startPoint: .leading, endPoint: .trailing)
+                .frame(width: side * 0.42, height: side * 0.16)
+                .rotationEffect(.degrees(-12))
+                .offset(x: side * 0.2, y: side * 0.05)
+                .blur(radius: side * 0.02)
+            Image(systemName: "triangle")
+                .font(.system(size: side * 0.5, weight: .light))
+                .foregroundStyle(.white)
+                .offset(x: -side * 0.06)
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .center), lineWidth: 0.75)
+        }
+        .frame(width: side, height: side)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.25), radius: 3, x: 0, y: 2)
+        .accessibilityHidden(true)
     }
 }
 
@@ -498,7 +617,7 @@ struct AccentPicker: View {
     private var currentID: String { shown ?? selection }
     private var current: Accent { Accent.resolve(id: currentID) }
     private var visible: [Accent] { group == .solid ? Accent.solids : Accent.blends + library.customs }
-    private var animation: Animation { reduceMotion ? Motion.fade : Motion.selection }
+    private var animation: Animation { PrismMotion.animation(.selection, reduceMotion: reduceMotion) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
@@ -517,7 +636,7 @@ struct AccentPicker: View {
                 .background {
                     if visible.contains(where: { $0.id == currentID }) {
                         Circle()
-                            .strokeBorder(current.tint, lineWidth: 2.5)
+                            .strokeBorder(Prism.ink, lineWidth: 2)
                             .matchedGeometryEffect(id: currentID, in: namespace, properties: .frame, isSource: false)
                             .allowsHitTesting(false)
                     }
@@ -533,12 +652,12 @@ struct AccentPicker: View {
                     .frame(width: 28, height: 10)
                 Text(current.name)
                     .font(TypeScale.caption)
-                    .foregroundColor(SemanticColor.textSecondary)
+                    .foregroundStyle(Prism.ink2)
                     .lineLimit(1)
                 if current.isCustom {
                     Text("· hold its swatch to delete")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Prism.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -576,14 +695,14 @@ struct AccentPicker: View {
             select(option.id)
         } label: {
             ZStack {
+                // Prism swatch: a lit sphere (key light top-left, contact shadow below).
                 Circle()
                     .fill(LinearGradient(colors: option.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(Circle().fill(RadialGradient(colors: [.white.opacity(0.55), .clear], center: UnitPoint(x: 0.32, y: 0.28),
+                                                          startRadius: 0, endRadius: 14)))
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
                     .frame(width: 32, height: 32)
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(option.onAccent)
-                    .scaleEffect(selected ? 1 : 0.4)
-                    .opacity(selected ? 1 : 0)
+                    .shadow(color: option.tint.opacity(0.35), radius: 4, x: 0, y: 3)
             }
             .frame(width: 44, height: 44)
             .background(
@@ -618,9 +737,9 @@ struct AccentPicker: View {
         } label: {
             Image(systemName: "plus")
                 .font(.subheadline.weight(.bold))
-                .foregroundColor(SemanticColor.textSecondary)
+                .foregroundStyle(Prism.ink2)
                 .frame(width: 32, height: 32)
-                .background(Circle().strokeBorder(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+                .background(Circle().strokeBorder(Prism.line2, lineWidth: 1.5))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -666,29 +785,30 @@ struct CustomBlendSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(Space.x4)
-                    .cardBackground()
+                    .prismContent(cornerRadius: 24)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Gradient preview")
 
                     VStack(spacing: 0) {
                         ColorPicker("Start colour", selection: $first, supportsOpacity: false)
                             .padding(.vertical, Space.x3)
-                        SoftDivider()
+                        PrismHairline(inset: 0)
                         ColorPicker("End colour", selection: $second, supportsOpacity: false)
                             .padding(.vertical, Space.x3)
-                        SoftDivider()
+                        PrismHairline(inset: 0)
                         TextField("Name (optional)", text: $name)
                             .padding(.vertical, Space.x3)
                     }
                     .padding(.horizontal, Space.x4)
-                    .cardBackground()
+                    .prismContent(cornerRadius: 24)
 
                     PrimaryButton(title: "Save Blend", systemImage: "checkmark") {
                         onSave(name, hex)
                         dismiss()
                     }
                 }
-                .padding(Theme.padding)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x4)
             }
             .navigationTitle("Custom Blend")
             .navigationBarTitleDisplayMode(.inline)
@@ -720,8 +840,6 @@ struct AppIconPicker: View {
     ]
 
     @EnvironmentObject private var toasts: ToastCenter
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeGradient) private var gradient
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var ringSpace
     @ObservedObject private var icons = AppIconStore.shared
@@ -735,7 +853,7 @@ struct AppIconPicker: View {
         options.first { $0.iconName == current } ?? options[0]
     }
 
-    private var selectionAnimation: Animation { reduceMotion ? Motion.fade : Motion.selection }
+    private var selectionAnimation: Animation { PrismMotion.animation(.selection, reduceMotion: reduceMotion) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
@@ -746,12 +864,12 @@ struct AppIconPicker: View {
                     .frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.75))
-                    .ambientGlow(accent, radius: 14, opacity: 0.35)
+                    .shadow(color: Prism.rgb(0x1E2860).opacity(0.22), radius: 10, x: 0, y: 6)
                     .id(currentOption.id)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                 VStack(alignment: .leading, spacing: Space.hair) {
-                    Text("CertSigner").font(.subheadline.weight(.semibold))
-                    Text("\(currentOption.title) icon").font(.caption).foregroundColor(.secondary)
+                    Text("CertSigner").font(.subheadline.weight(.semibold)).foregroundStyle(Prism.ink)
+                    Text("\(currentOption.title) icon").font(.caption).foregroundStyle(Prism.ink2)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -776,7 +894,7 @@ struct AppIconPicker: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Self.iconRadius, style: .continuous))
                             Text(option.title)
                                 .font(.caption2.weight(selected ? .bold : .regular))
-                                .foregroundColor(selected ? accent : .secondary)
+                                .foregroundStyle(selected ? Prism.ink : Prism.ink2)
                         }
                         .padding(Self.ringInset)
                         .background(
@@ -794,7 +912,7 @@ struct AppIconPicker: View {
             }
             .background {
                 RoundedRectangle(cornerRadius: Self.iconRadius + Self.ringInset, style: .continuous)
-                    .strokeBorder(accent, lineWidth: 2.5)
+                    .strokeBorder(Prism.ink, lineWidth: 2)
                     .matchedGeometryEffect(id: currentOption.id, in: ringSpace, properties: .frame, isSource: false)
                     .allowsHitTesting(false)
             }

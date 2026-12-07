@@ -24,7 +24,7 @@ struct InstallSettingsView: View {
                             Text("Fall back to Fully Local")
                             Text("If api.palera.in doesn't respond, install with a server certificate instead (no third-party service).")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(Prism.ink2)
                         }
                     }
                 }
@@ -51,7 +51,7 @@ struct InstallSettingsView: View {
             } header: {
                 Text("Public Certificate")
             } footer: {
-                Text("backloop.dev is a public domain that points to 127.0.0.1 and publishes a trusted certificate for it (Feather uses the same). It's free but run by a third party and can lapse.")
+                Text("backloop.dev is a public domain that points to 127.0.0.1 and publishes a trusted certificate for it. It's free but run by a third party and can lapse.")
             }
 
             Section {
@@ -83,11 +83,14 @@ struct InstallSettingsView: View {
             Section("If iOS says “Unable to Install”") {
                 Text("• Your device UDID isn't in the profile (check Settings → This Device).\n• The certificate was revoked or has expired.\n• An app with the same bundle ID is installed from a different team: delete it first.\n• Not enough free storage.")
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Prism.ink2)
             }
             }
+            .listRowBackground(RowSurface())
             .softRowSeparators()
         }
+        .scrollContentBackground(.hidden)
+        .background(PrismGround())
         .navigationTitle("Install")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -107,7 +110,7 @@ struct InstallSettingsView: View {
             VStack(alignment: .leading, spacing: Space.x2) {
                 HStack {
                     Text(certificate.hostname)
-                        .font(.system(.subheadline, design: .rounded))
+                        .font(.system(.subheadline, design: .monospaced))
                     Spacer()
                     StatusBadge(
                         text: certificate.isValid() ? "Valid" : "Expired",
@@ -118,13 +121,13 @@ struct InstallSettingsView: View {
                 if let notAfter = certificate.notAfter {
                     Text(notAfter.expiryCountdown())
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Prism.ink2)
                 }
             }
             .accessibilityElement(children: .combine)
         } else {
             Text(source == .backloop ? "Not downloaded yet" : "None")
-                .foregroundColor(.secondary)
+                .foregroundStyle(Prism.ink2)
         }
     }
 }
@@ -182,7 +185,7 @@ struct CustomServerCertificateView: View {
             if let errorMessage {
                 Section {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(Theme.danger)
+                        .foregroundStyle(Prism.bad)
                         .font(.footnote)
                 }
             }
@@ -196,8 +199,11 @@ struct CustomServerCertificateView: View {
                 .buttonRow()
             }
             }
+            .listRowBackground(RowSurface())
             .softRowSeparators()
         }
+        .scrollContentBackground(.hidden)
+        .background(PrismGround())
         .navigationTitle("My Certificate")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPicker) {
@@ -216,12 +222,12 @@ struct CustomServerCertificateView: View {
     private func row(_ title: String, value: String, done: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: Space.hair) {
-                Text(title).foregroundColor(.primary)
-                Text(value).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                Text(title).foregroundStyle(Prism.ink)
+                Text(value).font(.caption).foregroundStyle(Prism.ink2).lineLimit(1)
             }
             Spacer()
             Image(systemName: done ? "checkmark.circle.fill" : "chevron.right")
-                .foregroundColor(done ? Theme.success : .secondary)
+                .foregroundStyle(done ? Prism.ok : Prism.ink3)
         }
     }
 
