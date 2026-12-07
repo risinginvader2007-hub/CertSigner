@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+DerivedData/
+PrismMotionLab.xcodeproj/

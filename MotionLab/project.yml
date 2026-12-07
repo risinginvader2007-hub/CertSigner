@@ -1,0 +1,29 @@
+name: PrismMotionLab
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  PrismMotionLab:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: UI
+      - path: Playground
+      - path: ../Sources/Services/Haptics.swift
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.certsigner.prismmotionlab
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Prism Motion Lab
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+schemes:
+  PrismMotionLab:
+    build:
+      targets:
+        PrismMotionLab: all
+    run:
+      config: Debug

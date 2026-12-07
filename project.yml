@@ -32,7 +32,13 @@ targets:
   CertSigner:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources:
+      - path: Sources
+      # Codex-owned motion layer (see MotionLab/MOTION-HANDOFF.md). Its fixture playground,
+      # fallback scrub control and reference instrument stay out of the app.
+      - path: MotionLab/Core
+      - path: MotionLab/UI
+        excludes: [PrismSelection.swift, PrismSigningInstrument.swift]
     dependencies:
       - package: ZIPFoundation
       - package: OpenSSL
@@ -97,7 +103,7 @@ targets:
   CertSignerTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources: [Tests, MotionLab/Tests]
     dependencies:
       - target: CertSigner
     settings:
