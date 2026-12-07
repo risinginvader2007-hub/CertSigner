@@ -22,6 +22,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The animated intro plays once, on first launch.
     @AppStorage("ui.introSeen") private var introSeen = false
+    /// Settings → Background light: the accent tints the ground's key light.
+    @AppStorage(SettingsKeys.backgroundAnimation) private var backgroundLight = true
     @ObservedObject private var updates = UpdateService.shared
 
     var body: some View {
@@ -35,9 +37,13 @@ struct RootView: View {
                     .zIndex(10)
                 }
             }
-            .tint(theme.accent)
-            .environment(\.themeAccent, theme.accent)
-            .environment(\.themeGradient, theme.gradient)
+            // Prism has no accent chrome: controls, links and selection are ink. The user's accent
+            // colours the ground's key light (PrismGround), so the setting keeps a visible effect.
+            .tint(Prism.ink)
+            .toggleStyle(PrismToggleStyle())
+            .environment(\.themeAccent, Prism.ink)
+            .environment(\.themeGradient, Prism.spectrum)
+            .environment(\.prismKeyLight, backgroundLight ? theme.accent : nil)
             .environment(\.themeFade, theme.fade)
             .environment(\.themeOnAccent, theme.onAccent)
             .environmentObject(theme)
@@ -48,7 +54,6 @@ struct RootView: View {
                 if phase == .active { Task { await updates.checkIfDue() } }
             }
             .preferredColorScheme(appearance.colorScheme)
-            .roundedDesign()
             .modifier(ToastHost(center: toasts))
             .sheet(isPresented: $importer.showCertificateImport) {
                 ImportCertificateView()

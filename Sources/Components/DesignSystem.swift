@@ -8,13 +8,13 @@ import QuartzCore
 
 extension Font {
     /// Big hero numbers and titles.
-    static let csDisplay = Font.system(size: 34, weight: .bold, design: .rounded)
-    static let csTitle = Font.system(.title2, design: .rounded).weight(.bold)
-    static let csHeadline = Font.system(.headline, design: .rounded)
-    static let csBody = Font.system(.body, design: .rounded)
-    static let csCaption = Font.system(.caption, design: .rounded).weight(.medium)
-    /// Overlines ("ACTIVE CERTIFICATE").
-    static let csOverline = Font.system(.caption2, design: .rounded).weight(.bold)
+    static let csDisplay = Prism.Typeface.largeTitle
+    static let csTitle = Prism.Typeface.title2
+    static let csHeadline = Prism.Typeface.headline
+    static let csBody = Prism.Typeface.body
+    static let csCaption = Prism.Typeface.caption
+    /// Small labels above values (sentence case in Prism).
+    static let csOverline = Prism.Typeface.section
 }
 
 extension View {
@@ -175,141 +175,14 @@ private struct SymbolVariableColor: ViewModifier {
     }
 }
 
-// MARK: - Aurora background
+// MARK: - Ground
 
-/// Cheap animated aurora: a few large radial gradients drifting slowly over the base colour,
-/// drawn by ONE Canvas (Metal-backed via drawingGroup) instead of a view per light: no blur
-/// filters, no per-frame view diffing. Capped at 30 fps (the drift is slow, so 30 looks the same).
-/// Holds still with Reduce Motion, Low Power Mode, the setting off, on hidden tabs, while
-/// scrolling and while a sheet is up. Accent changes and light ↔ dark switches redraw for their
-/// 0.35 s fade even while the drift is held. All numbers per appearance live in `AuroraStyle`.
+/// Every screen's background is the Prism ground (M0): pearl in light, obsidian in dark, static.
+/// The old animated aurora is gone; the name stays for PerformanceTests (intensity is ignored).
 struct AuroraBackground: View {
     var intensity: Double = 1
 
-    @Environment(\.themeGradient) private var gradient
-    @Environment(\.themeFade) private var fade
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.auroraActive) private var active
-    @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(SettingsKeys.backgroundAnimation) private var animationEnabled = true
-    @AppStorage(SettingsKeys.glowIntensityLight) private var lightLevel: GlowLevel = .normal
-    @AppStorage(SettingsKeys.glowIntensityDark) private var darkLevel: GlowLevel = .normal
-    @ObservedObject private var power = PowerMonitor.shared
-    @ObservedObject private var activity = BackgroundActivity.shared
-    @State private var schemeFade: SchemeFade?
-
-    static let frameRate: Double = 30
-    private static let lightTraits = UITraitCollection(userInterfaceStyle: .light)
-
-    /// Drifting only on the visible screen, app active, setting on, Reduce Motion and Low Power
-    /// off, not scrolling and no sheet up. Otherwise the timeline pauses (the static version).
-    private var drifting: Bool {
-        active && scenePhase == .active && animationEnabled && !reduceMotion && !power.lowPower && !activity.paused
-    }
-
-    var body: some View {
-        let dark = scheme == .dark
-        let colors = gradient.isEmpty ? Theme.signature : gradient
-        // Light mode works on resolved, saturation-boosted colours; dark mode uses the colours as they are.
-        let lightColors = colors.map { AuroraStyle.light.boosted(RGBA($0, traits: Self.lightTraits)) }
-        // Dimmer screens (intensity < 1) still keep most of the glow.
-        let darkGain = AuroraStyle.dark.gain(intensity: intensity, level: darkLevel)
-        let lightGain = AuroraStyle.light.gain(intensity: intensity, level: lightLevel)
-        let fade = self.fade
-        let schemeFade = self.schemeFade
-        let transitioning = fade != nil || schemeFade != nil
-        TimelineView(.animation(minimumInterval: 1 / Self.frameRate, paused: !(drifting || (transitioning && active)))) { context in
-            let time = AuroraClock.shared.time(at: context.date)
-            let now = CACurrentMediaTime()
-            let stops = fade?.stops(at: now)
-            let darkPalette = stops.map { $0.map(\.color) } ?? colors
-            let lightPalette = stops.map { $0.map { AuroraStyle.light.boosted($0) } } ?? lightColors
-            Canvas { ctx, size in
-                if let schemeFade, schemeFade.isRunning(at: now) {
-                    // Old appearance underneath, the new one fading in on top (0.35 s theme curve).
-                    Self.draw(ctx, dark: schemeFade.fromDark, size: size, time: time,
-                              darkPalette: darkPalette, darkGain: darkGain, lightPalette: lightPalette, lightGain: lightGain)
-                    var top = ctx
-                    top.opacity = schemeFade.progress(at: now)
-                    top.drawLayer { layer in
-                        Self.draw(layer, dark: !schemeFade.fromDark, size: size, time: time,
-                                  darkPalette: darkPalette, darkGain: darkGain, lightPalette: lightPalette, lightGain: lightGain)
-                    }
-                } else if dark {
-                    Self.drawDark(ctx, size: size, time: time, palette: darkPalette, gain: darkGain, base: Theme.background)
-                } else {
-                    Self.drawLight(ctx, frame: AuroraStyle.light.lightFrame(
-                        time: time, size: size, palette: lightPalette, gain: lightGain))
-                }
-            }
-            .drawingGroup()
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear { BackgroundActivity.shared.installIfNeeded() }
-        .onChange(of: scheme) { newScheme in
-            let next = SchemeFade(fromDark: newScheme != .dark, start: CACurrentMediaTime(),
-                                  duration: reduceMotion ? 0.2 : Motion.themeCrossfade)
-            self.schemeFade = next
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64((next.duration + 0.05) * 1_000_000_000))
-                if self.schemeFade == next { self.schemeFade = nil }
-            }
-        }
-    }
-
-    /// One whole frame of either appearance (used while switching between them).
-    private static func draw(_ ctx: GraphicsContext, dark: Bool, size: CGSize, time: Double,
-                             darkPalette: [Color], darkGain: Double, lightPalette: [RGBA], lightGain: Double) {
-        if dark {
-            drawDark(ctx, size: size, time: time, palette: darkPalette, gain: darkGain, base: AuroraStyle.darkBase.color)
-        } else {
-            drawLight(ctx, frame: AuroraStyle.light.lightFrame(time: time, size: size, palette: lightPalette, gain: lightGain))
-        }
-    }
-
-    /// Dark mode, as before: the lights add up and glow where they meet (plusLighter), drawn
-    /// straight onto the near-black base (no extra transparency layer: it cost more than it saved).
-    private static func drawDark(_ context: GraphicsContext, size: CGSize, time: Double, palette: [Color],
-                                 gain: Double, base: Color) {
-        let style = AuroraStyle.dark
-        var ctx = context
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
-        ctx.blendMode = .plusLighter
-        for (index, blob) in AuroraGeometry.blobs.enumerated() {
-            let placed = AuroraGeometry.place(blob, time: time, size: size, sizeScale: style.sizeScale)
-            let opacity = min(1, gain * style.blobOpacities[index] * placed.pulse)
-            let color = palette[AuroraGeometry.index(at: blob.colorPosition, count: palette.count)]
-            fillGlow(ctx, center: placed.center, diameter: placed.diameter, color: color, opacity: opacity)
-        }
-    }
-
-    /// Light mode: accent-tinted off-white base, saturated accent glows with normal blending (they
-    /// tint the surface instead of vanishing like a lightening blend would), then a soft vignette.
-    private static func drawLight(_ ctx: GraphicsContext, frame: AuroraStyle.LightFrame) {
-        let rect = CGRect(origin: .zero, size: frame.size)
-        ctx.fill(Path(rect), with: .color(frame.base.color))
-        for glow in frame.glows {
-            fillGlow(ctx, center: glow.center, diameter: glow.diameter, color: glow.color.color, opacity: glow.alpha)
-        }
-        if frame.vignette > 0 {
-            let edge = AuroraStyle.vignetteColor.color
-            ctx.fill(Path(rect), with: .radialGradient(
-                Gradient(stops: [.init(color: edge.opacity(0), location: 0.55),
-                                 .init(color: edge.opacity(frame.vignette), location: 1)]),
-                center: CGPoint(x: rect.midX, y: rect.midY), startRadius: 0, endRadius: frame.vignetteRadius))
-        }
-    }
-
-    /// One light: full at the centre, 55 % halfway, gone at the edge.
-    private static func fillGlow(_ ctx: GraphicsContext, center: CGPoint, diameter: CGFloat, color: Color, opacity: Double) {
-        let rect = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
-        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
-            Gradient(colors: [color.opacity(opacity), color.opacity(opacity * 0.55), color.opacity(0)]),
-            center: center, startRadius: 0, endRadius: diameter / 2))
-    }
+    var body: some View { PrismGround() }
 }
 
 private struct AuroraActiveKey: EnvironmentKey {
@@ -327,26 +200,42 @@ extension EnvironmentValues {
 // MARK: - Focus glow for text fields
 
 extension View {
-    /// Accent ring + glow while focused (wrap the field's container).
-    func focusGlow(_ focused: Bool, cornerRadius: CGFloat = Radius.sm) -> some View {
-        modifier(FocusGlow(focused: focused, cornerRadius: cornerRadius))
+    /// Prism field: ink ring + periwinkle halo while focused, a red ring and wash when `invalid`
+    /// (wrap the field's container).
+    func focusGlow(_ focused: Bool, cornerRadius: CGFloat = Radius.sm, invalid: Bool = false) -> some View {
+        modifier(FocusGlow(focused: focused, cornerRadius: cornerRadius, invalid: invalid))
     }
 }
 
+/// Prism field (52 pt, radius 16): a recessed well with an inner hairline; focus draws an ink ring
+/// and a faint periwinkle halo (PRISM-SPEC fields). No accent colour.
 private struct FocusGlow: ViewModifier {
     let focused: Bool
     let cornerRadius: CGFloat
-    @Environment(\.themeAccent) private var accent
+    var invalid = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var ring: Color {
+        if invalid { return Prism.bad }
+        return focused ? Prism.ink.opacity(scheme == .dark ? 0.88 : 1) : Prism.line2
+    }
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: max(cornerRadius, Prism.Radius.field), style: .continuous)
+        let dark = scheme == .dark
         content
-            .padding(.horizontal, Space.x3)
-            .padding(.vertical, Space.x2 + 2)
-            .background(shape.fill(Color.primary.opacity(0.045)))
-            .overlay(shape.strokeBorder(focused ? accent.opacity(0.9) : Theme.hairline, lineWidth: focused ? 1.5 : 1))
-            .shadow(color: accent.opacity(focused ? 0.28 : 0), radius: 10)
-            .animation(Motion.snappy, value: focused)
+            .font(Prism.Typeface.body)
+            .foregroundStyle(Prism.ink)
+            .padding(.horizontal, Space.x4)
+            .frame(minHeight: Prism.Metrics.rowHeight)
+            .background(shape.fill(dark ? Color.black.opacity(0.30) : Color.white.opacity(0.66)))
+            .overlay(shape.fill(Prism.bad.opacity(invalid ? 0.06 : 0)))
+            .overlay(shape.strokeBorder(ring, lineWidth: focused || invalid ? 1.5 : 0.75))
+            .background(shape.fill((invalid ? Prism.bad : Prism.rgb(0x7888FF)).opacity(focused || invalid ? (dark ? 0.18 : 0.14) : 0)).padding(-4))
+            .shadow(color: Prism.rgb(0x7888FF).opacity(focused && !invalid ? 0.35 : 0), radius: 10, x: 0, y: 5)
+            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: focused)
+            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: invalid)
     }
 }
 
@@ -403,44 +292,68 @@ private struct ScrollTilt: ViewModifier {
 
 // MARK: - List rows and rings
 
-/// Background for List rows sitting on the aurora: depth surface with a faint top highlight.
+/// Background for List / Form rows: Prism content glass (M1) as a flat fill (no blur, no per-row
+/// shadow); the system draws the group's continuous corners.
 struct RowSurface: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        ZStack {
-            Theme.surface
-            LinearGradient(colors: [Color.white.opacity(scheme == .dark ? 0.04 : 0.35), .clear],
-                           startPoint: .top, endPoint: .center)
+        if reduceTransparency {
+            Prism.surfaceSolid
+        } else if scheme == .dark {
+            ZStack {
+                Prism.rgb(0x0E0F16).opacity(0.62)
+                Color.white.opacity(0.05)
+            }
+        } else {
+            Color.white.opacity(0.66)
         }
     }
 }
 
-/// Small ring showing how much signing lifetime is left, with days in the middle.
+/// Days-left readout for rows: neutral when healthy, glyph + colour only when it needs attention
+/// (Prism "validity": no rings in rows, they read as spinners).
 struct ExpiryRing: View {
-    /// 0…1 lifetime remaining, nil when unknown.
+    /// 0…1 lifetime remaining, nil when unknown (kept for call-site compatibility).
     let remaining: Double?
     let days: Int?
     let color: Color
     var size: CGFloat = 34
 
     var body: some View {
-        ZStack {
-            Circle().stroke(color.opacity(0.16), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: CGFloat(max(0.02, min(1, remaining ?? 0))))
-                .stroke(AngularGradient(colors: [color.opacity(0.6), color], center: .center),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Text(days.map { $0 > 99 ? "99+" : "\($0)" } ?? "–")
-                .font(.system(size: size * 0.3, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .minimumScaleFactor(0.6)
-                .foregroundColor(color)
+        PrismValidity(days: days)
+    }
+}
+
+/// "212 days" · "⏱ 6 days" · "✕ Expired".
+struct PrismValidity: View {
+    let days: Int?
+    var warnBelow = 30
+
+    var body: some View {
+        let tone: PrismTone = days.map { $0 < 0 ? .bad : ($0 < warnBelow ? .warn : .neutral) } ?? .neutral
+        HStack(spacing: 5) {
+            switch tone {
+            case .bad: Image(systemName: "xmark").font(.caption2.weight(.heavy))
+            case .warn: Image(systemName: "clock").font(.caption.weight(.semibold))
+            default: EmptyView()
+            }
+            Text(label)
         }
-        .frame(width: size, height: size)
-        .accessibilityElement()
-        .accessibilityLabel(days.map { "\($0) days left" } ?? "Expiry unknown")
+        .font(Prism.Typeface.footnote.weight(tone == .neutral ? .medium : .semibold))
+        .monospacedDigit()
+        .foregroundStyle(tone == .neutral ? Prism.ink2 : tone.color)
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(days.map { $0 < 0 ? "Expired" : "\($0) days left" } ?? "Expiry unknown")
+    }
+
+    private var label: String {
+        guard let days else { return "–" }
+        if days < 0 { return "Expired" }
+        return days == 1 ? "1 day" : "\(days) days"
     }
 }
 
@@ -461,14 +374,14 @@ extension View {
     @ViewBuilder
     private func sheetChromeStyle() -> some View {
         if #available(iOS 26.0, *) {
-            self.roundedDesign()
+            self
                 .presentationDragIndicator(.visible)
         } else if #available(iOS 16.4, *) {
-            self.roundedDesign()
+            self
                 .presentationDragIndicator(.visible)
-                .presentationCornerRadius(Radius.xl)
+                .presentationCornerRadius(38)
         } else {
-            self.roundedDesign()
+            self
                 .presentationDragIndicator(.visible)
         }
     }
@@ -482,7 +395,7 @@ struct SoftDivider: View {
 
     var body: some View {
         Rectangle()
-            .fill(Color.primary.opacity(contrast == .increased ? 0.18 : 0.05))
+            .fill(contrast == .increased ? Prism.line2 : Prism.line)
             .frame(height: 0.5)
             .padding(.vertical, 1)
             .accessibilityHidden(true)
@@ -492,7 +405,7 @@ struct SoftDivider: View {
 extension View {
     /// Faint list-row separators (Settings, Library, Sources, Search lists).
     func softRowSeparators() -> some View {
-        listRowSeparatorTint(Color.primary.opacity(0.06))
+        listRowSeparatorTint(Prism.line)
     }
 }
 

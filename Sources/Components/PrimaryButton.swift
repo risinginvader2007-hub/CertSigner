@@ -12,15 +12,27 @@ struct AppButtonStyle: ButtonStyle {
         case secondary
         /// Destructive confirm: filled red, white label.
         case destructive
+        /// Quiet action inside a row or card: a faint ink wash, no glass (Re-sign, Get, Retry).
+        case tinted
+        /// Text-only action under a primary (Share IPA, Not Now): ink label, a wash only when pressed.
+        case plain
     }
 
     enum Size {
         /// Full-width, 52 pt.
         case regular
-        /// Hugs its label, 36 pt: for a single action inside a row or card.
+        /// Hugs its label, 34 pt (44 pt hit area): for a single action inside a row or card.
         case compact
+        /// 44 pt: paired actions side by side.
+        case medium
 
-        var height: CGFloat { self == .regular ? AppButtonStyle.height : Prism.ButtonHeight.small }
+        var height: CGFloat {
+            switch self {
+            case .regular: return AppButtonStyle.height
+            case .medium: return Prism.ButtonHeight.medium
+            case .compact: return Prism.ButtonHeight.small
+            }
+        }
     }
 
     static let height: CGFloat = Prism.ButtonHeight.large
@@ -52,7 +64,7 @@ private struct AppButtonBody: View {
     @Environment(\.scenePhase) private var scenePhase
 
     /// Secondary actions inside a red-tinted context (destructive glass: red label and rim).
-    private var isDestructiveGlass: Bool { kind == .secondary && accent == Theme.danger }
+    private var isDestructiveGlass: Bool { (kind == .secondary || kind == .tinted || kind == .plain) && accent == Theme.danger }
 
     private var foreground: Color {
         if !isEnabled && !isLoading { return Prism.ink4 }
@@ -61,6 +73,7 @@ private struct AppButtonBody: View {
         case .primary: return Prism.onPrimary
         case .secondary: return isDestructiveGlass ? Prism.bad : Prism.ink
         case .destructive: return .white
+        case .tinted, .plain: return isDestructiveGlass ? Prism.bad : Prism.ink
         }
     }
 
@@ -80,11 +93,12 @@ private struct AppButtonBody: View {
         let pose = PressPose(isPressed: configuration.isPressed && !usesNativePress, isEnabled: isEnabled,
                              isLoading: isLoading, context: context)
         configuration.label
-            .font(size == .regular ? .body.weight(.semibold) : .subheadline.weight(.semibold))
+            .font(size == .compact ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+            .tracking(-0.25)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .foregroundStyle(foreground)
-            .padding(.horizontal, size == .regular ? Space.x5 : Space.x4)
+            .padding(.horizontal, size == .regular ? Space.x6 : (size == .medium ? 18 : 14))
             .frame(maxWidth: size == .regular ? .infinity : nil)
             .frame(height: size.height)
             .background { surface(pressed: pose.isEngaged) }
@@ -98,7 +112,9 @@ private struct AppButtonBody: View {
     @ViewBuilder
     private func surface(pressed: Bool) -> some View {
         let dark = scheme == .dark
-        if !isEnabled && !isLoading {
+        if !isEnabled && !isLoading && kind == .plain {
+            Color.clear
+        } else if !isEnabled && !isLoading {
             Capsule().fill(Prism.well)
                 .overlay(Capsule().strokeBorder(Prism.line, lineWidth: 0.75))
         } else if let feedback {
@@ -106,7 +122,7 @@ private struct AppButtonBody: View {
         } else {
             switch kind {
             case .destructive:
-                filled(Prism.bad, pressed: pressed)
+                filled(Prism.bad, pressed: pressed, gradient: [Prism.rgb(0xEE5566), Prism.rgb(0xC8243A)])
             case .secondary:
                 Capsule().fill(Color.clear)
                     .prismGlass(in: Capsule(), interactive: true)
@@ -114,37 +130,81 @@ private struct AppButtonBody: View {
                         if isDestructiveGlass { Capsule().strokeBorder(Prism.bad.opacity(0.45), lineWidth: 1) }
                     }
                     .overlay(Capsule().fill(Color.black.opacity(pressed ? (dark ? 0.12 : 0.04) : 0)))
+            case .plain:
+                Capsule().fill(Prism.ink.opacity(pressed ? 0.07 : 0))
+            case .tinted:
+                Capsule().fill(isDestructiveGlass ? Prism.bad.opacity(0.10) : Prism.ink.opacity(dark ? 0.10 : 0.065))
+                    .overlay(Capsule().strokeBorder(isDestructiveGlass ? Prism.bad.opacity(0.3) : Prism.line, lineWidth: 0.5))
+                    .overlay(Capsule().fill(Prism.ink.opacity(pressed ? 0.06 : 0)))
             case .primary:
-                // Smoked crystal (light) / pearl crystal (dark) with a spectral tint inside its
-                // own lower-right rim and a faint projected caustic. No separate line.
-                ZStack {
-                    Capsule().fill(LinearGradient(
-                        colors: dark ? [Prism.rgb(0xFBFCFF), Prism.rgb(0xE4E8F2), Prism.rgb(0xCDD3E2)]
-                                     : [Prism.rgb(0x2A3350), Prism.rgb(0x141A2E), Prism.rgb(0x0A0E1B)],
-                        startPoint: .top, endPoint: .bottom))
-                    Capsule().fill(LinearGradient(stops: [
-                        .init(color: .white.opacity(dark ? 0.6 : 0.14), location: 0),
-                        .init(color: .white.opacity(dark ? 0.1 : 0.02), location: 0.46),
-                        .init(color: .clear, location: 0.5)
-                    ], startPoint: .top, endPoint: .bottom))
-                    .opacity(pressed ? 0.55 : 1)
-                    PrismRim(shape: Capsule()).opacity(dark ? 0.9 : 0.35)
-                    if !reduceTransparency && contrast != .increased {
-                        Capsule().strokeBorder(AngularGradient(colors: Prism.spectrumLoop, center: .center), lineWidth: 1)
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: .white, location: 1)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .opacity(dark ? 0.55 : 0.45)
-                    }
-                }
-                .shadow(color: (dark ? Color.black.opacity(0.55) : Prism.rgb(0x0A0E1B).opacity(0.42)),
-                        radius: pressed ? 5 : 12, x: 0, y: pressed ? 3 : 8)
+                primaryCrystal(dark: dark, pressed: pressed)
             }
         }
     }
 
-    private func filled(_ tone: Color, pressed: Bool) -> some View {
+    /// Primary: smoked crystal (light) / pearl crystal (dark) — PRISM-SPEC `.bt.pri`. A quiet body
+    /// with a top inner highlight, a spectral tint only inside the lower-right rim (light leaving
+    /// the crystal) and a soft projected caustic beneath. Pressed: shadow contracts, caustic dims.
+    @ViewBuilder
+    private func primaryCrystal(dark: Bool, pressed: Bool) -> some View {
+        let showsSpectrum = !reduceTransparency && contrast != .increased
         ZStack {
-            Capsule().fill(tone)
+            if showsSpectrum {
+                // Projected caustic under the lower edge (screen in dark, multiply in light).
+                Capsule()
+                    .fill(LinearGradient(colors: Prism.spectrum, startPoint: .leading, endPoint: .trailing))
+                    .frame(height: size == .regular ? 18 : 14)
+                    .padding(.horizontal, 24)
+                    .blur(radius: size == .regular ? 13 : 8)
+                    .opacity((dark ? 0.42 : 0.26) * (pressed ? 0.45 : 1))
+                    .blendMode(dark ? .screen : .multiply)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .offset(y: size == .regular ? 12 : 8)
+            }
+            Capsule().fill(LinearGradient(
+                colors: dark ? [.white, Prism.rgb(0xEEF1F8), Prism.rgb(0xDCE1EC)]
+                             : [Prism.rgb(0x2A3350), Prism.rgb(0x141A2E), Prism.rgb(0x0A0E1B)],
+                startPoint: .top, endPoint: .bottom))
+                .shadow(color: dark ? .black.opacity(0.5) : Prism.rgb(0x0A0E1B).opacity(0.28), radius: 1, x: 0, y: 1)
+                .shadow(color: dark ? .black.opacity(pressed ? 0.6 : 0.75) : Prism.rgb(0x0A0E1B).opacity(pressed ? 0.35 : 0.5),
+                        radius: pressed ? 5 : 11, x: 0, y: pressed ? 3 : 9)
+            if !dark {
+                // Light catches the upper half of the smoked crystal.
+                Capsule().fill(LinearGradient(stops: [
+                    .init(color: .white.opacity(0.14), location: 0),
+                    .init(color: .white.opacity(0.02), location: 0.46),
+                    .init(color: .clear, location: 0.5)
+                ], startPoint: .top, endPoint: .bottom))
+            }
+            // Top inner highlight and lower inner edge (thickness).
+            Capsule().strokeBorder(LinearGradient(stops: [
+                .init(color: .white.opacity(dark ? 1 : (pressed ? 0.16 : 0.30)), location: 0),
+                .init(color: .white.opacity(0), location: 0.18),
+                .init(color: .clear, location: 0.85),
+                .init(color: (dark ? Prism.rgb(0x0C1222).opacity(0.16) : Color.black.opacity(0.4)), location: 1)
+            ], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            if showsSpectrum {
+                Capsule().strokeBorder(AngularGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: Prism.spectrum[6], location: 0.045),
+                    .init(color: Prism.spectrum[4], location: 0.095),
+                    .init(color: Prism.spectrum[3], location: 0.14),
+                    .init(color: Prism.spectrum[1], location: 0.185),
+                    .init(color: Prism.spectrum[0], location: 0.22),
+                    .init(color: .clear, location: 0.285),
+                    .init(color: .clear, location: 1)
+                ], center: .center, angle: .degrees(-20)), lineWidth: 1)
+                .opacity(0.42)
+            }
+            if pressed {
+                Capsule().fill(Color.black.opacity(dark ? 0.06 : 0.18)).blendMode(.multiply)
+            }
+        }
+    }
+
+    private func filled(_ tone: Color, pressed: Bool, gradient: [Color]? = nil) -> some View {
+        ZStack {
+            Capsule().fill(LinearGradient(colors: gradient ?? [tone, tone], startPoint: .top, endPoint: .bottom))
             Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
                 .opacity(pressed ? 0.5 : 1)
             PrismRim(shape: Capsule()).opacity(0.5)
@@ -156,10 +216,13 @@ private struct AppButtonBody: View {
 /// Press feedback for a tap row inside a card: a faint highlight, no scale (so the card's
 /// clipped edge never shifts and no corner peeks out).
 struct RowPressStyle: ButtonStyle {
+    /// Rows highlight instead of compressing (scale 1); the pose still gates on enabled/scene state.
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay(Color.primary.opacity(configuration.isPressed ? 0.06 : 0).allowsHitTesting(false))
-            .animation(Motion.fade, value: configuration.isPressed)
+        PrismPressStyle(scale: 1) { configuration, pose in
+            configuration.label
+                .overlay(Prism.ink.opacity(pose.isEngaged ? 0.06 : 0).allowsHitTesting(false))
+        }
+        .makeBody(configuration: configuration)
     }
 }
 

@@ -5,6 +5,8 @@ import UIKit
 /// refraction band and a dispersion rim. An expired certificate loses its spectrum.
 struct PrismCertificateSlab<Actions: View>: View {
     let certificate: Certificate
+    /// The slab's caption: "Active certificate", or "Certificate" for one that is not active.
+    var caption: String = "Active certificate"
     @ViewBuilder var actions: () -> Actions
 
     @Environment(\.colorScheme) private var scheme
@@ -57,7 +59,7 @@ struct PrismCertificateSlab<Actions: View>: View {
                 .frame(width: 40, height: 40)
                 .prismContent(cornerRadius: 12, shadowed: false)
                 .accessibilityHidden(true)
-            Text("Active certificate")
+            Text(caption)
                 .font(Prism.Typeface.body)
                 .foregroundStyle(Prism.ink3)
                 .lineLimit(1)
@@ -160,8 +162,8 @@ struct PrismCertificateSlab<Actions: View>: View {
 }
 
 extension PrismCertificateSlab where Actions == EmptyView {
-    init(certificate: Certificate) {
-        self.init(certificate: certificate, actions: { EmptyView() })
+    init(certificate: Certificate, caption: String = "Active certificate") {
+        self.init(certificate: certificate, caption: caption, actions: { EmptyView() })
     }
 }
 

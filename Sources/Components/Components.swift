@@ -1,12 +1,12 @@
 import SwiftUI
 
-// Reusable building blocks. Screens are assembled from these (plus Card / CardSection in Card.swift,
-// PrimaryButton, ToastView, EmptyStateView). See DESIGN.md.
+// Reusable Prism building blocks. Screens are assembled from these (plus Card / CardSection in
+// Card.swift, PrimaryButton, ToastView, EmptyStateView). See DESIGN.md.
 
 // MARK: - Section header
 
-/// Small uppercase title above a card or list section, with an optional trailing accessory
-/// (a count, "Last updated", a button).
+/// Prism section label above a group: 13 pt semibold, sentence case, ink2, with an optional
+/// trailing accessory (a count, "See all", a button).
 struct SectionHeader<Accessory: View>: View {
     let title: String
     var systemImage: String? = nil
@@ -19,20 +19,16 @@ struct SectionHeader<Accessory: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: Space.x2) {
-            HStack(spacing: Space.x2) {
-                if let systemImage { Image(systemName: systemImage) }
-                Text(title.uppercased())
-                    .lineLimit(1)
-            }
-            .font(TypeScale.sectionTitle)
-            .tracking(0.6)
-            .foregroundColor(SemanticColor.textSecondary)
-            .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
+            Text(title)
+                .font(Prism.Typeface.section)
+                .foregroundStyle(Prism.ink2)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.x2)
             accessory
-                .font(TypeScale.caption)
-                .foregroundColor(SemanticColor.textSecondary)
+                .font(Prism.Typeface.footnote.weight(.semibold))
+                .foregroundStyle(Prism.ink)
         }
         .padding(.horizontal, Space.x1)
     }
@@ -46,46 +42,51 @@ extension SectionHeader where Accessory == EmptyView {
 
 // MARK: - Icon tile
 
-/// Rounded, coloured square holding an SF Symbol (settings rows, storage categories, stats).
+/// Prism tile: a small bevelled glass square (radius 8 at 30 pt) holding a coloured glyph.
+/// Light: pearl bevel; dark: graphite bevel with a faint glow of the glyph colour.
 struct IconTile: View {
     let systemImage: String
     var color: Color
-    var size: CGFloat = 32
-    /// Solid fill with a white glyph (true) or a soft tint with a coloured glyph (false).
+    var size: CGFloat = 30
+    /// Kept for call-site compatibility; Prism tiles are always pearl/graphite with a coloured glyph.
     var filled = true
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        let radius = Radius.inner(size * 0.36 + 4, padding: 4)
+        let dark = scheme == .dark
+        let radius = max(Prism.Radius.tile, size * 0.27)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Image(systemName: systemImage)
-            .font(.system(size: size * 0.48, weight: .semibold))
-            .foregroundColor(filled ? .white : color)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(color)
+            .shadow(color: dark ? color.opacity(0.55) : .clear, radius: 5)
             .frame(width: size, height: size)
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(filled
-                          ? AnyShapeStyle(LinearGradient(colors: [color.opacity(0.85), color],
-                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                          : AnyShapeStyle(color.opacity(0.16)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(filled ? 0.22 : 0), lineWidth: Border.hairlineWidth)
-            )
+            .background {
+                shape.fill(LinearGradient(colors: dark ? [Prism.rgb(0x272B39), Prism.rgb(0x161821)]
+                                                       : [.white, Prism.rgb(0xEEF0F7)],
+                                          startPoint: .top, endPoint: .bottom))
+                    .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.16 : 1), .clear],
+                                                               startPoint: .top, endPoint: .center), lineWidth: 1))
+                    .overlay(shape.strokeBorder(dark ? Color.black.opacity(0.8) : Prism.rgb(0x1E2860).opacity(0.11),
+                                                lineWidth: 0.5))
+                    .shadow(color: dark ? .black.opacity(0.7) : Prism.rgb(0x1E2860).opacity(0.18), radius: 3.5, x: 0, y: 3)
+            }
             .accessibilityHidden(true)
     }
 }
 
 // MARK: - List row
 
-/// Standard row: icon tile, title, optional subtitle, trailing content. 44 pt minimum height.
+/// Prism row: tile, 16 pt medium title, 13 pt subtitle, trailing content. 52 pt minimum height.
 struct ListRow<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
     var systemImage: String? = nil
-    var tint: Color = .accentColor
+    var tint: Color = Prism.ink
     private let trailing: Trailing
 
-    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, tint: Color = .accentColor,
+    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, tint: Color = Prism.ink,
          @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
@@ -97,32 +98,42 @@ struct ListRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: Space.x3) {
             if let systemImage {
-                IconTile(systemImage: systemImage, color: tint, size: 30)
+                IconTile(systemImage: systemImage, color: tint)
             }
             VStack(alignment: .leading, spacing: Space.hair) {
                 Text(title)
-                    .font(TypeScale.body)
-                    .foregroundColor(SemanticColor.textPrimary)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Prism.ink)
                     .lineLimit(1)
                 if let subtitle {
                     Text(subtitle)
-                        .font(TypeScale.caption)
-                        .foregroundColor(SemanticColor.textSecondary)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(Prism.ink2)
                         .lineLimit(2)
                 }
             }
             Spacer(minLength: Space.x2)
             trailing
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: Prism.Metrics.rowHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
 
 extension ListRow where Trailing == EmptyView {
-    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, tint: Color = .accentColor) {
+    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, tint: Color = Prism.ink) {
         self.init(title, subtitle: subtitle, systemImage: systemImage, tint: tint) { EmptyView() }
+    }
+}
+
+/// The trailing chevron of a navigation row.
+struct PrismChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Prism.ink4)
+            .accessibilityHidden(true)
     }
 }
 
@@ -133,8 +144,8 @@ typealias Pill = StatusBadge
 
 // MARK: - Stat tile
 
-/// Number + label + icon, used on Home and the storage dashboard. Numbers roll with a numeric
-/// transition (iOS 17+).
+/// Prism readout tile: a light tabular number over a caption, on content glass. Numbers roll with a
+/// numeric transition (iOS 17+).
 struct StatTile: View {
     let value: String
     let label: String
@@ -146,37 +157,29 @@ struct StatTile: View {
     @State private var shown: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.x2 + 2) {
+        VStack(alignment: .leading, spacing: Space.x2) {
             Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundColor(tint)
-                .symbolBounce(value: value)
-                .frame(width: 34, height: 34)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.tile(34), style: .continuous)
-                        .fill(LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.10)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                )
-                .overlay(RoundedRectangle(cornerRadius: Radius.tile(34), style: .continuous)
-                    .strokeBorder(tint.opacity(0.3), lineWidth: Border.hairlineWidth))
-                .ambientGlow(tint, radius: 8, opacity: 0.35)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(tint == Prism.ink ? Prism.ink3 : tint)
+                .accessibilityHidden(true)
             Text(shown ?? value)
-                .font(TypeScale.number)
+                .font(.system(.title, design: .default).weight(.light))
                 .monospacedDigit()
-                .displayTracking()
+                .tracking(-0.8)
+                .foregroundStyle(Prism.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .numericTransition()
             Text(label)
-                .font(TypeScale.caption)
-                .foregroundColor(SemanticColor.textSecondary)
+                .font(Prism.Typeface.caption)
+                .foregroundStyle(Prism.ink3)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(Space.x3 + 2)
+        .padding(.horizontal, Space.x4)
+        .padding(.vertical, Space.x3 + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-        .glassShine(cornerRadius: Theme.corner)
+        .prismContent(cornerRadius: Prism.Radius.smallCard)
         .onAppear {
             guard shown == nil else { return }
             guard !reduceMotion, Int(value) != nil else { shown = value; return }
@@ -191,10 +194,43 @@ struct StatTile: View {
     }
 }
 
+// MARK: - Status glyph
+
+/// Prism step / status glyph (24 pt circle): ok check, warn "!", bad cross, waiting ring,
+/// "now" spectral ring.
+struct PrismCheck: View {
+    enum Kind: Hashable { case ok, warn, bad, wait, now }
+    let state: Kind
+    var size: CGFloat = 24
+
+    var body: some View {
+        ZStack {
+            switch state {
+            case .ok: tone(Prism.ok) { Image(systemName: "checkmark").font(.system(size: size * 0.46, weight: .heavy)) }
+            case .warn: tone(Prism.warn) { Text("!").font(.system(size: size * 0.54, weight: .heavy)) }
+            case .bad: tone(Prism.bad) { Image(systemName: "xmark").font(.system(size: size * 0.42, weight: .heavy)) }
+            case .wait: Circle().strokeBorder(Prism.line2, lineWidth: 1.5)
+            case .now:
+                Circle().strokeBorder(AngularGradient(colors: Prism.spectrumLoop, center: .center), lineWidth: size * 0.12)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private func tone<V: View>(_ color: Color, @ViewBuilder glyph: () -> V) -> some View {
+        ZStack {
+            Circle().fill(color.opacity(0.12))
+            Circle().strokeBorder(color.opacity(0.7), lineWidth: 0.5)
+            glyph().foregroundStyle(color)
+        }
+    }
+}
+
 // MARK: - Error state
 
-/// Something failed: icon, short title, one plain-language sentence, Retry, and the technical
-/// detail tucked into a "Details" disclosure.
+/// Something failed: status glyph, short title, one plain-language sentence, Retry, and the
+/// technical detail tucked into a "Details" disclosure.
 struct ErrorState: View {
     var systemImage = "exclamationmark.triangle.fill"
     let title: String
@@ -210,38 +246,53 @@ struct ErrorState: View {
     var body: some View {
         VStack(alignment: compact ? .leading : .center, spacing: compact ? Space.x2 : Space.x3) {
             if compact {
-                Label(title, systemImage: systemImage)
-                    .font(TypeScale.subheadline.weight(.semibold))
-                    .foregroundColor(SemanticColor.warning)
+                HStack(alignment: .top, spacing: Space.x3) {
+                    PrismCheck(state: .warn)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.body.weight(.semibold)).foregroundStyle(Prism.ink)
+                        Text(message)
+                            .font(Prism.Typeface.footnote)
+                            .foregroundStyle(Prism.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             } else {
-                IconTile(systemImage: systemImage, color: SemanticColor.warning, size: 56, filled: false)
+                ZStack {
+                    Circle().fill(Prism.warn.opacity(0.12))
+                    Circle().strokeBorder(Prism.warn.opacity(0.6), lineWidth: 0.5)
+                    Image(systemName: systemImage).font(.title3.weight(.semibold)).foregroundStyle(Prism.warn)
+                }
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
                 Text(title)
-                    .font(TypeScale.headline)
+                    .font(Prism.Typeface.title3)
+                    .foregroundStyle(Prism.ink)
                     .multilineTextAlignment(.center)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Prism.ink2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text(message)
-                .font(compact ? TypeScale.caption : TypeScale.subheadline)
-                .foregroundColor(SemanticColor.textSecondary)
-                .multilineTextAlignment(compact ? .leading : .center)
-                .fixedSize(horizontal: false, vertical: true)
             if let details, !details.isEmpty {
                 DisclosureGroup(isExpanded: $showDetails) {
                     Text(details)
                         .font(.caption2.monospaced())
-                        .foregroundColor(SemanticColor.textSecondary)
+                        .foregroundStyle(Prism.ink2)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, Space.x1)
                 } label: {
-                    Text("Details").font(TypeScale.caption)
+                    Text("Details").font(Prism.Typeface.footnote.weight(.semibold)).foregroundStyle(Prism.ink)
                 }
+                .tint(Prism.ink3)
                 .frame(maxWidth: compact ? .infinity : 320)
             }
             if let onRetry {
                 if compact {
                     Button(retryTitle, action: onRetry)
-                        .font(TypeScale.captionStrong)
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.app(.secondary, size: .compact))
+                        .padding(.leading, 36)
                 } else {
                     PrimaryButton(title: retryTitle, systemImage: "arrow.clockwise", style: .tinted, action: onRetry)
                         .frame(maxWidth: 240)
@@ -256,7 +307,7 @@ struct ErrorState: View {
 
 // MARK: - Loading skeleton
 
-/// Shimmering placeholder rows while content loads.
+/// Placeholder rows while content loads (one static shimmer, stops with Reduce Motion).
 struct LoadingSkeleton: View {
     var rows = 3
     var showsIcon = true
@@ -266,7 +317,7 @@ struct LoadingSkeleton: View {
             ForEach(0..<rows, id: \.self) { index in
                 HStack(spacing: Space.x3) {
                     if showsIcon {
-                        SkeletonBlock(width: 36, height: 36, cornerRadius: Radius.xs)
+                        SkeletonBlock(width: 40, height: 40, cornerRadius: 9)
                     }
                     VStack(alignment: .leading, spacing: Space.x2) {
                         SkeletonBlock(width: index.isMultiple(of: 2) ? 150 : 120, height: 12)
@@ -282,5 +333,5 @@ struct LoadingSkeleton: View {
     }
 }
 
-/// The shared empty state (icon, title, one-line explanation, one action).
+/// The shared empty state (art, title, one-line explanation, actions).
 typealias EmptyState = EmptyStateView

@@ -42,7 +42,7 @@ struct SkeletonBlock: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.primary.opacity(0.09))
+            .fill(Prism.ink.opacity(0.07))
             .frame(width: width, height: height)
             .shimmering()
             .accessibilityHidden(true)

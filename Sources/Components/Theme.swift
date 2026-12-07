@@ -13,19 +13,16 @@ enum Theme {
     static let cyan = Color(red: 0.16, green: 0.80, blue: 0.98)
     static let signature: [Color] = [indigo, violet, cyan]
 
-    // Semantic colours, tuned to glow a little on dark surfaces.
-    static let success = Color(red: 0.20, green: 0.84, blue: 0.52)
-    static let warning = Color(red: 1.0, green: 0.64, blue: 0.16)
-    static let danger = Color(red: 1.0, green: 0.30, blue: 0.36)
+    // Semantic colours: Prism status inks (always shown with a glyph and a word).
+    static let success = Prism.ok
+    static let warning = Prism.warn
+    static let danger = Prism.bad
 
-    /// Dark-first depth layers: near-black base, then slightly lifted surfaces. Light mode stays airy.
-    static let background = dynamic(dark: UIColor(red: 0.027, green: 0.031, blue: 0.055, alpha: 1),
-                                    light: UIColor(red: 0.953, green: 0.957, blue: 0.976, alpha: 1))
-    static let surface = dynamic(dark: UIColor(red: 0.075, green: 0.082, blue: 0.122, alpha: 1),
-                                 light: .white)
-    static let surfaceRaised = dynamic(dark: UIColor(red: 0.11, green: 0.12, blue: 0.17, alpha: 1),
-                                       light: UIColor(red: 0.975, green: 0.977, blue: 0.99, alpha: 1))
-    static let hairline = Color.primary.opacity(0.08)
+    /// Prism grounds and surfaces (opaque forms, for Reduce Transparency and solid fills).
+    static let background = Prism.groundSolid
+    static let surface = Prism.surfaceSolid
+    static let surfaceRaised = Prism.surfaceSolid
+    static let hairline = Prism.line
 
     static let spring = Motion.smooth
     static let bouncy = Motion.bouncy
@@ -167,20 +164,12 @@ extension EnvironmentValues {
 struct PressableButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.96
 
+    /// Codex's PrismPressStyle: one PressPose (enabled, scene active, Reduce Motion) drives the
+    /// compression, so a cancelled or interrupted touch always releases with the shared spring.
     func makeBody(configuration: Configuration) -> some View {
-        PressableBody(configuration: configuration, scale: scale)
-    }
-
-    private struct PressableBody: View {
-        let configuration: ButtonStyleConfiguration
-        let scale: CGFloat
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        var body: some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
-                .opacity(configuration.isPressed ? 0.86 : 1)
-                .animation(Motion.snappy, value: configuration.isPressed)
+        PrismPressStyle(scale: scale) { configuration, pose in
+            configuration.label.opacity(pose.isEngaged ? 0.86 : 1)
         }
+        .makeBody(configuration: configuration)
     }
 }

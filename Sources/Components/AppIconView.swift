@@ -23,7 +23,7 @@ struct AppIconView: View {
             } else {
                 LinearGradient(colors: Theme.palette(for: name), startPoint: .topLeading, endPoint: .bottomTrailing)
                 Text(initial)
-                    .font(.system(size: size * 0.44, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.44, weight: .bold))
                     .foregroundColor(.white)
                     .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
             }

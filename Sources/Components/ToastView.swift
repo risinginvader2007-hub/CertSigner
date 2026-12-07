@@ -23,7 +23,7 @@ struct Toast: Identifiable, Equatable {
         case .success: return Theme.success
         case .error: return Theme.danger
         case .warning: return Theme.warning
-        case .info: return .blue
+        case .info: return Prism.ink2
         }
     }
 }
@@ -85,45 +85,46 @@ final class ToastCenter: ObservableObject {
     }
 }
 
+/// Prism toast: an elevated Liquid Glass capsule (M3) with the status glyph and one line of ink.
 struct ToastView: View {
     let toast: Toast
     var onAction: () -> Void = {}
 
+    private var check: PrismCheck.Kind {
+        switch toast.kind {
+        case .success: return .ok
+        case .error: return .bad
+        case .warning: return .warn
+        case .info: return .wait
+        }
+    }
+
     var body: some View {
-        HStack(spacing: Space.x3) {
-            Image(systemName: toast.systemImage)
-                .foregroundColor(toast.color)
-                .font(.body.weight(.semibold))
-                .symbolBounce(value: toast.id)
-                .ambientGlow(toast.color, radius: 6, opacity: 0.5)
+        HStack(spacing: Space.x3 - 2) {
+            if toast.kind == .info {
+                Image(systemName: "info.circle")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Prism.ink2)
+                    .frame(width: 24, height: 24)
+            } else {
+                PrismCheck(state: check)
+            }
             Text(toast.message)
-                .font(.subheadline.weight(.medium))
-                .foregroundColor(.primary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Prism.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let title = toast.actionTitle {
-                Button(action: onAction) {
-                    Text(title)
-                        .font(.subheadline.weight(.bold))
-                        .padding(.horizontal, Space.x3)
-                        .padding(.vertical, Space.x2)
-                        .background(Capsule().fill(Color.primary.opacity(0.1)))
-                        .clipShape(Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.94))
-                .accessibilityLabel(title)
+                Button(title, action: onAction)
+                    .buttonStyle(.app(.secondary, size: .compact))
+                    .accessibilityLabel(title)
             }
         }
-        .padding(.horizontal, Space.x4)
-        .padding(.vertical, Space.x3)
-        .frame(minHeight: 44)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(
-            LinearGradient(colors: [toast.color.opacity(0.55), Color.white.opacity(0.08)],
-                           startPoint: .leading, endPoint: .trailing), lineWidth: 1))
-        .shadow(color: toast.color.opacity(0.18), radius: 18, x: 0, y: 8)
-        .shadow(color: .black.opacity(0.15), radius: 16, x: 0, y: 6)
+        .padding(.leading, Space.x3)
+        .padding(.trailing, Space.x4 + 2)
+        .padding(.vertical, Space.x2 + 1)
+        .frame(minHeight: 46)
+        .prismGlass(in: Capsule())
         .padding(.horizontal, Space.x6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)

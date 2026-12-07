@@ -12,6 +12,7 @@ import SwiftUI
 /// level setting scales the washes.
 struct PrismGround: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.prismKeyLight) private var keyLight
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(SettingsKeys.glowIntensityLight) private var lightLevel: GlowLevel = .normal
     @AppStorage(SettingsKeys.glowIntensityDark) private var darkLevel: GlowLevel = .normal
@@ -23,7 +24,7 @@ struct PrismGround: View {
             } else {
                 GeometryReader { proxy in
                     PrismGroundArt(size: proxy.size, dark: scheme == .dark,
-                                   gain: (scheme == .dark ? darkLevel : lightLevel).multiplier)
+                                   gain: (scheme == .dark ? darkLevel : lightLevel).multiplier, keyLight: keyLight)
                         .equatable()
                 }
             }
@@ -38,16 +39,19 @@ private struct PrismGroundArt: View, Equatable {
     let size: CGSize
     let dark: Bool
     let gain: Double
+    /// The user's accent: tints the key light's wash (top-right) only.
+    var keyLight: Color? = nil
 
     private struct Wash { let color: Color; let opacity: Double; let rx, ry, x, y: CGFloat; let reach: CGFloat }
 
     private var washes: [Wash] {
         dark ? [
-            Wash(color: Prism.rgb(0x8496FF), opacity: 0.17, rx: 0.95, ry: 0.50, x: 0.82, y: -0.08, reach: 0.62),
+            Wash(color: keyLight ?? Prism.rgb(0x8496FF), opacity: keyLight == nil ? 0.17 : 0.15, rx: 0.95, ry: 0.50, x: 0.82, y: -0.08, reach: 0.62),
             Wash(color: Prism.rgb(0xFF78B0), opacity: 0.065, rx: 0.70, ry: 0.42, x: -0.08, y: 0.32, reach: 0.70),
             Wash(color: Prism.rgb(0x50D6C4), opacity: 0.055, rx: 0.80, ry: 0.50, x: 1.08, y: 0.80, reach: 0.70)
         ] : [
             Wash(color: .white, opacity: 1, rx: 1.20, ry: 0.55, x: 0.88, y: -0.12, reach: 0.62),
+            Wash(color: keyLight ?? .clear, opacity: keyLight == nil ? 0 : 0.10, rx: 0.70, ry: 0.32, x: 0.95, y: 0.02, reach: 0.70),
             Wash(color: Prism.rgb(0xFFD6E8), opacity: 0.34, rx: 0.75, ry: 0.45, x: -0.05, y: 0.30, reach: 0.70),
             Wash(color: Prism.rgb(0xCEE0FF), opacity: 0.46, rx: 0.85, ry: 0.55, x: 1.05, y: 0.62, reach: 0.70),
             Wash(color: Prism.rgb(0xD6F6E8), opacity: 0.36, rx: 0.70, ry: 0.40, x: 0.15, y: 1.02, reach: 0.70)
@@ -312,3 +316,30 @@ struct PrismStatusPill: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - Environment
+
+private struct PrismKeyLightKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    /// The user's accent colour, used only to tint the ground's key light.
+    var prismKeyLight: Color? {
+        get { self[PrismKeyLightKey.self] }
+        set { self[PrismKeyLightKey.self] = newValue }
+    }
+}
+
+// MARK: - Toggle
+
+/// Native switch (Liquid Glass knob on iOS 26) in Prism ink: near-black track in light mode; in dark
+/// mode a cool slate so the white knob stays visible. No accent colour.
+struct PrismToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .tint(Prism.toggleOn)
+    }
+}
+

@@ -88,11 +88,11 @@ enum Radius {
 
 // MARK: - Type scale
 
-/// Fixed type scale (SF Rounded comes from `.roundedDesign()` at the root). All sizes scale with
+/// Fixed type scale (SF Pro, the system design). All sizes scale with
 /// Dynamic Type.
 enum TypeScale {
     static let largeTitle = Font.largeTitle.weight(.bold)
-    static let title = Font.title2.weight(.bold)
+    static let title = Font.title2.weight(.semibold)
     static let headline = Font.headline
     static let body = Font.body
     static let callout = Font.callout
@@ -101,8 +101,8 @@ enum TypeScale {
     static let captionStrong = Font.caption.weight(.semibold)
     /// Section titles above cards / list sections.
     static let sectionTitle = Font.caption.weight(.semibold)
-    /// Big numbers (stats, storage totals).
-    static let number = Font.system(.title, design: .rounded).weight(.bold)
+    /// Big numbers (stats, storage totals): Prism readout, SF Pro light, tabular.
+    static let number = Font.system(.title, design: .default).weight(.light)
 }
 
 // MARK: - Semantic colours
@@ -113,8 +113,8 @@ enum SemanticColor {
     static let surface = Theme.surface
     static let elevatedSurface = Theme.surfaceRaised
     static let background = Theme.background
-    static let textPrimary = Color.primary
-    static let textSecondary = Color.secondary
+    static let textPrimary = Prism.ink
+    static let textSecondary = Prism.ink2
     static let success = Theme.success
     static let warning = Theme.warning
     static let danger = Theme.danger
@@ -183,6 +183,9 @@ enum Prism {
     static let spectrum: [Color] = [0xFF7C98, 0xFFC071, 0xF6DE6A, 0x6FDCA6, 0x5CCBF6, 0x7887FF, 0xB497FF].map(Prism.rgb)
     /// Closed loop for angular gradients (first stop repeated).
     static let spectrumLoop: [Color] = spectrum + [spectrum[0]]
+
+    /// Switch track when on (dark: slate, so the system's white knob reads).
+    static let toggleOn = dynamic(light: 0x1B2134, dark: 0x7D88C9)
 
     /// Label on the primary crystal (white on smoked, ink on pearl).
     static let onPrimary = dynamic(light: 0xFFFFFF, dark: 0x0B1020)

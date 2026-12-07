@@ -39,76 +39,67 @@ struct FloatingTabBar: View {
     /// Tabs that show a red dot without a number (when they have no count badge).
     var dots: Set<AppTab> = []
 
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeGradient) private var gradient
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: Space.x1) {
-            ForEach(AppTab.barTabs) { tab in
-                item(tab)
-            }
-        }
-        .background {
-            // ONE Prism lens that slides from tab to tab; its spectral tint lives inside its own
-            // lower-right rim (no underline). iOS 26+ uses the system tab bar instead.
-            PrismLens()
-                .matchedGeometryEffect(id: selection, in: namespace, properties: .frame, isSource: false)
-        }
-        .animation(reduceMotion ? Motion.fade : Motion.selection, value: selection)
+        // Codex's PrismSelection: tap or drag across the bar; the single lens follows the finger,
+        // lifts while dragging and settles with the release velocity. Cancellation (scroll,
+        // backgrounding, Reduce Motion change) snaps back to the committed tab.
+        PrismSelection(
+            selection: $selection,
+            options: AppTab.barTabs,
+            accessibilityTitle: "Tabs",
+            title: { accessibilityTitle(for: $0) },
+            onCommit: { _ in PrismFeedback.selection.play(enabled: true) },
+            label: { tab, selected in item(tab, selected: selected) },
+            lens: { lifted in PrismLens(lifted: lifted) }
+        )
         .padding(Space.x2)
         .glassCapsule()
         .padding(.horizontal, Space.x8)
         .padding(.bottom, Space.x1)
+        .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: badges)
+        .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: dots)
     }
 
-    private func item(_ tab: AppTab) -> some View {
-        let selected = tab == selection
+    private func accessibilityTitle(for tab: AppTab) -> String {
+        let badge = badges[tab] ?? 0
+        if badge > 0 { return "\(tab.title), \(badge) need attention" }
+        if dots.contains(tab) { return "\(tab.title), update available" }
+        return tab.title
+    }
+
+    private func item(_ tab: AppTab, selected: Bool) -> some View {
         let badge = badges[tab] ?? 0
         let dot = dots.contains(tab)
-        return Button {
-            guard tab != selection else { return }
-            Haptics.selection()
-            withAnimation(Motion.snappy) { selection = tab }
-        } label: {
-            VStack(spacing: Space.x1) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 19, weight: .semibold))
-                        .symbolBounce(value: selected)
-                        .scaleEffect(selected ? 1.08 : 1)
-                        .frame(width: 30, height: 24)
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, Space.x1)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(Capsule().fill(Prism.bad))
-                            .offset(x: 10, y: -6)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                    NotificationDot(visible: badge == 0 && dot)
-                        .offset(x: 3, y: -1)
+        return VStack(spacing: Space.x1) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 19, weight: .semibold))
+                    .symbolBounce(value: selected)
+                    .scaleEffect(selected && !reduceMotion ? 1.08 : 1)
+                    .frame(width: 30, height: 24)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, Space.x1)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Capsule().fill(Prism.bad))
+                        .offset(x: 10, y: -6)
+                        .transition(.scale.combined(with: .opacity))
                 }
-                Text(tab.title)
-                    .font(.system(size: 11, weight: .semibold))
+                NotificationDot(visible: badge == 0 && dot)
+                    .offset(x: 3, y: -1)
             }
-            .foregroundStyle(selected ? Prism.ink : Prism.ink3)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.vertical, Space.hair)
-            .background(
-                // Where the single sliding selection pill sits for this tab.
-                Color.clear.matchedGeometryEffect(id: tab, in: namespace, properties: .frame, isSource: true)
-            )
-            .contentShape(Capsule())
-            .animation(Theme.bouncy, value: badge)
+            Text(tab.title)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .accessibilityLabel(badge > 0 ? "\(tab.title), \(badge) need attention"
-                            : dot ? "\(tab.title), update available" : tab.title)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .foregroundStyle(selected ? Prism.ink : Prism.ink3)
+        .padding(.vertical, Space.hair)
+        .contentShape(Capsule())
     }
 }
 
@@ -164,18 +155,5 @@ extension View {
         #else
         self.searchable(text: text, prompt: "Search signed apps")
         #endif
-    }
-
-    /// The app-wide type design. Prism uses SF Pro (the system default design), so this is the one
-    /// place that would change it again; it no longer forces SF Rounded.
-    func roundedDesign() -> some View {
-        self
-    }
-}
-
-/// Background for dashboard-style screens and sheets: the animated aurora (see DesignSystem.swift).
-struct AmbientBackground: View {
-    var body: some View {
-        AuroraBackground()
     }
 }

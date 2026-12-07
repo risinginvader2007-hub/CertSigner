@@ -7,23 +7,23 @@ struct StatusBadge: View {
     var systemImage: String? = nil
     var kind: Kind = .neutral
 
-    @Environment(\.themeAccent) private var accent
-
     var body: some View {
-        HStack(spacing: Space.x1) {
+        HStack(spacing: 5) {
             if let systemImage {
-                Image(systemName: systemImage)
+                Image(systemName: systemImage).font(.caption2.weight(.bold))
+            } else if kind != .neutral && kind != .info {
+                Circle().frame(width: 6, height: 6)
             }
             Text(text)
                 .lineLimit(1)
         }
-        .font(.caption.weight(.semibold))
+        .font(.footnote.weight(.semibold))
         .monospacedDigit()
-        .padding(.horizontal, Space.x2)
-        .padding(.vertical, Space.x1)
-        .foregroundColor(color)
-        .background(Capsule().fill(color.opacity(0.14)))
-        .overlay(Capsule().strokeBorder(color.opacity(0.28), lineWidth: 0.75))
+        .padding(.horizontal, 10)
+        .frame(minHeight: 26)
+        .foregroundStyle(color)
+        .background(Capsule().fill(kind == .neutral || kind == .info ? Prism.ink.opacity(0.065) : color.opacity(0.11)))
+        .overlay(Capsule().strokeBorder(kind == .neutral || kind == .info ? Prism.line : color.opacity(0.35), lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text)
     }
@@ -33,8 +33,8 @@ struct StatusBadge: View {
         case .success: return Theme.success
         case .warning: return Theme.warning
         case .danger: return Theme.danger
-        case .info: return accent
-        case .neutral: return .secondary
+        case .info: return Prism.ink2
+        case .neutral: return Prism.ink2
         }
     }
 }
