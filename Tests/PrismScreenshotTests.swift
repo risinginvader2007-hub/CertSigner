@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import CertSigner
 
-/// Native simulator renders of the Prism vertical slice for visual review against
+/// Native simulator renders of every Prism screen and state for visual review against
 /// design-lab/shots/PrismF-*.png. Fictional data only (no real certificates, team IDs or UDIDs).
 /// Runs only when CS_SCREENSHOTS names an output folder (set by .github/workflows/signing-test.yml);
 /// every image is also attached to the test result.
@@ -68,6 +68,87 @@ final class PrismScreenshotTests: XCTestCase {
         }
     }
 
+    /// Every migrated screen, light and dark, on the same fictional fixtures. Sheets are rendered
+    /// as their root view inside a NavigationStack (the sheet chrome itself is the system's).
+    func testScreensLightAndDark() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let certificates = CertificateStore(documents: documents, defaults: defaults)
+        let library = LibraryStore(documents: documents)
+        let signedApps = SignedAppsStore(documents: documents, defaults: defaults)
+        let toasts = ToastCenter()
+        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
+                                 documents: documents, automaticallyProcesses: false)
+        let certificateID = try XCTUnwrap(certificates.active?.id)
+        let appID = try XCTUnwrap(signedApps.apps.first?.id)
+
+        // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
+        func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
+            AnyView(Group { if pushed { NavigationStack { view } } else { view } }
+                .environmentObject(certificates)
+                .environmentObject(library)
+                .environmentObject(signedApps)
+                .environmentObject(queue)
+                .environmentObject(ServerCertificateStore())
+                .environmentObject(toasts)
+                .environmentObject(TabRouter())
+                .environmentObject(ImportCoordinator())
+                .environmentObject(RepositoryStore()))
+        }
+
+        let screens: [(String, AnyView)] = [
+            ("Library", screen(LibraryView())),
+            ("AppDetail", screen(SignedAppDetailView(appID: appID), pushed: true)),
+            ("Certificates", screen(CertificatesView(), pushed: true)),
+            ("CertificateDetail", screen(CertificateDetailView(certificateID: certificateID), pushed: true)),
+            ("ImportCertificate", screen(ImportCertificateView())),
+            ("Sources", screen(SourcesView())),
+            ("AddSource", screen(AddSourceSheet())),
+            ("Search", screen(SearchView())),
+            ("Settings", screen(SettingsView())),
+            ("InstallSettings", screen(InstallSettingsView(), pushed: true)),
+            ("Update", screen(UpdateSheet()))
+        ]
+        for (name, view) in screens {
+            try await capture(view, name: "\(name)-Light", style: .light)
+            try await capture(view, name: "\(name)-Dark", style: .dark)
+        }
+    }
+
+    /// Empty library (no signed apps, no certificate): the empty state and its two actions.
+    func testEmptyStates() async throws {
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("prism-empty-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let emptySuite = "certsigner.prism-empty.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: emptySuite))
+        defer { defaults.removePersistentDomain(forName: emptySuite) }
+        let certificates = CertificateStore(documents: empty, defaults: defaults)
+        let library = LibraryStore(documents: empty)
+        let signedApps = SignedAppsStore(documents: empty, defaults: defaults)
+        let toasts = ToastCenter()
+        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
+                                 documents: empty, automaticallyProcesses: false)
+        XCTAssertTrue(signedApps.apps.isEmpty)
+        // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
+        func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
+            AnyView(Group { if pushed { NavigationStack { view } } else { view } }
+                .environmentObject(certificates)
+                .environmentObject(library)
+                .environmentObject(signedApps)
+                .environmentObject(queue)
+                .environmentObject(ServerCertificateStore())
+                .environmentObject(toasts)
+                .environmentObject(TabRouter())
+                .environmentObject(ImportCoordinator())
+                .environmentObject(RepositoryStore()))
+        }
+        for (name, view) in [("LibraryEmpty", screen(LibraryView())),
+                             ("CertificatesEmpty", screen(CertificatesView(), pushed: true))] {
+            try await capture(view, name: "\(name)-Light", style: .light)
+            try await capture(view, name: "\(name)-Dark", style: .dark)
+        }
+    }
+
     func testComponentGallery() async throws {
         let gallery = ScrollView {
             VStack(alignment: .leading, spacing: Space.x4) {
@@ -117,7 +198,7 @@ final class PrismScreenshotTests: XCTestCase {
         } else {
             session.receive(.init(attempt: attempt, sequence: 1, event: .progress(.packaging, .measured(0.9))),
                             at: now, in: context, hapticsEnabled: false)
-            session.receive(.init(attempt: attempt, sequence: 2, event: .committed(CommittedSigningResult(signedAppID: UUID()))),
+            session.receive(.init(attempt: attempt, sequence: 2, event: .committed(CommittedSigningResult(signedAppID: UUID()),
                             at: now, in: context, hapticsEnabled: false)
         }
         return ScrollView {
