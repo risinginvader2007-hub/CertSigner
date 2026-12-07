@@ -406,7 +406,8 @@ private struct LiveSigningRow: View {
     let icon: UIImage?
 
     var body: some View {
-        SigningRowContent(task: task, icon: icon, step: job.step, progress: job.progress, failed: task.status == .failed)
+        SigningRowContent(task: task, icon: icon, step: job.step,
+                          progress: job.isProgressEstimated ? nil : job.progress, failed: task.status == .failed)
     }
 }
 
@@ -415,7 +416,7 @@ private struct StaticSigningRow: View {
     let icon: UIImage?
 
     var body: some View {
-        SigningRowContent(task: task, icon: icon, step: nil, progress: 0, failed: task.status == .failed)
+        SigningRowContent(task: task, icon: icon, step: nil, progress: nil, failed: task.status == .failed)
     }
 }
 
@@ -423,12 +424,14 @@ private struct SigningRowContent: View {
     let task: SigningTask
     let icon: UIImage?
     let step: SigningStep?
-    let progress: Double
+    let progress: Double?
     let failed: Bool
 
     @EnvironmentObject private var queue: SigningQueue
+    @EnvironmentObject private var toasts: ToastCenter
     @Environment(\.themeAccent) private var accent
     @Environment(\.themeGradient) private var gradient
+    @State private var choosingCertificate = false
 
     private var statusText: String {
         if failed { return task.errorMessage ?? "Failed" }
@@ -460,7 +463,7 @@ private struct SigningRowContent: View {
                         .symbolBounce(value: failed)
                         .ambientGlow(Theme.danger, radius: 8, opacity: 0.4)
                         .transition(.scale)
-                } else if task.status == .running {
+                } else if task.status == .running, let progress {
                     ProgressRing(progress: progress, lineWidth: 5, showsPercentage: false)
                         .frame(width: 34, height: 34)
                         .overlay(
@@ -468,6 +471,8 @@ private struct SigningRowContent: View {
                                 .font(.system(size: 10, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                         )
+                } else if task.status == .running {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
                 } else {
                     Image(systemName: "clock")
                         .font(.title3)
@@ -497,10 +502,14 @@ private struct SigningRowContent: View {
             }
             if failed {
                 HStack(spacing: Space.x3) {
+                    // A job whose certificate is gone never retries with another identity on its
+                    // own: the user picks one and the pre-sign checks run again.
+                    let needsCertificate = queue.needsCertificate(task)
                     Button {
-                        queue.retry(task.id)
+                        if needsCertificate { choosingCertificate = true } else { queue.retry(task.id) }
                     } label: {
-                        Label("Retry", systemImage: "arrow.clockwise")
+                        Label(needsCertificate ? "Choose Certificate" : "Retry",
+                              systemImage: needsCertificate ? "person.text.rectangle" : "arrow.clockwise")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, Space.x3)
                             .padding(.vertical, Space.x2)
@@ -526,6 +535,13 @@ private struct SigningRowContent: View {
         .padding(.vertical, Space.x1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(task.name), \(statusText)")
+        .sheet(isPresented: $choosingCertificate) {
+            CertificatePickerSheet(title: "Certificate for \(task.name)", selectedID: nil) { id in
+                let blocking = queue.retry(task.id, with: id)
+                if let first = blocking.first { toasts.show(first.message, kind: .error) }
+            }
+            .sheetChrome()
+        }
     }
 
     private func stepColor(_ candidate: SigningStep) -> Color {
@@ -641,38 +657,86 @@ struct SigningLogSheet: View {
     let taskID: UUID
 
     @EnvironmentObject private var queue: SigningQueue
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var signedApps: SignedAppsStore
+    @EnvironmentObject private var toasts: ToastCenter
     @Environment(\.dismiss) private var dismiss
-    /// Kept after the job leaves the queue, so the finished screen can still share the log.
-    @State private var savedLog: URL?
     @State private var appName = "App"
+    @State private var choosingCertificate = false
+    /// Captured on open: a staged IPA (and its icon) may be deleted once signing succeeds.
+    @State private var icon: UIImage?
+    /// The last live job seen for this task. The queue drops a finished job at once, so holding it
+    /// lets the instrument finish its completion (closed ring, sweep, badge) with the result's
+    /// actions below it.
+    @State private var heldJob: SigningJob?
+
+    private var task: SigningTask? { queue.tasks.first { $0.id == taskID } }
+    private var result: SigningAttemptResult? { queue.results[taskID] }
+
+    private var displayedJob: SigningJob? {
+        if let current = queue.jobs[taskID] { return current }
+        // Keep the old instrument mounted for a queued retry so the next attempt can
+        // cross-fade. A failed preflight or removal has no live instrument to present.
+        if task?.status == .queued || result?.attemptID == heldJob?.attemptID { return heldJob }
+        return nil
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Space.x5) {
-                    if let job = queue.jobs[taskID] {
-                        ObservedSigningProgress(job: job, onLogSaved: { savedLog = $0 })
-                    } else {
-                        EmptyStateView(systemImage: "checkmark.circle", title: "Finished", message: "This job is done. The app is in Signed Apps.")
-                    }
-                    if let savedLog, let shareURL = SigningLogStore.shareableCopy(of: savedLog, appName: appName) {
-                        ShareLink(item: shareURL) {
-                            Label("Share signing log", systemImage: "square.and.arrow.up")
+                    if let job = displayedJob {
+                        ObservedSigningProgress(job: job, appName: appName, icon: icon, isQueued: task?.status == .queued)
+                        if let result, result.attemptID == job.attemptID, result.signedAppID != nil {
+                            SigningResultActions(result: result, showsSummary: false)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
                         }
-                        .buttonStyle(.app(.secondary))
-                        .transition(.opacity)
+                    } else if let result {
+                        SigningResultActions(result: result)
+                    } else if let task {
+                        if task.status == .failed {
+                            EmptyStateView(systemImage: "xmark.octagon", title: "Signing failed",
+                                           message: task.errorMessage ?? "Try signing again.")
+                        } else {
+                            ProgressView(task.status == .queued ? "Waiting to sign…" : "Starting…")
+                        }
+                    } else {
+                        EmptyStateView(systemImage: "clock", title: "Signing attempt unavailable",
+                                       message: "Check the Library for the app or start a new signing attempt.")
                     }
-                    if let task = queue.tasks.first(where: { $0.id == taskID }), task.status == .failed {
-                        PrimaryButton(title: "Retry", systemImage: "arrow.clockwise") {
-                            queue.retry(taskID)
+                    if let logURL = result?.logURL ?? queue.jobs[taskID]?.logFileURL {
+                        SigningLogShareLink(logURL: logURL, appName: task?.name ?? result?.appName ?? appName).id(logURL)
+                    }
+                    if let task, task.status == .failed {
+                        let missing = queue.needsCertificate(task)
+                        PrimaryButton(title: missing ? "Choose Certificate" : "Retry",
+                                      systemImage: missing ? "person.text.rectangle" : "arrow.clockwise",
+                                      playsActivationHaptic: false) {
+                            if missing { choosingCertificate = true } else { queue.retry(taskID) }
                         }
                     }
                 }
                 .padding(Theme.padding)
             }
-            .background(AuroraBackground(intensity: 0.7))
-            .navigationTitle(queue.tasks.first(where: { $0.id == taskID })?.name ?? "Signing")
-            .onAppear { appName = queue.tasks.first(where: { $0.id == taskID })?.name ?? appName }
+            .background(PrismGround())
+            .onReceive(queue.$jobs) { jobs in
+                if let job = jobs[taskID] { heldJob = job }
+            }
+            .navigationTitle(task?.name ?? result?.appName ?? "Signing")
+            .onAppear {
+                appName = task?.name ?? result?.appName ?? appName
+                switch task?.source {
+                case .library(let id)?: icon = library.icons[id]
+                case .signed(let id)?: icon = signedApps.icons[id]
+                case nil: break
+                }
+            }
+            .sheet(isPresented: $choosingCertificate) {
+                CertificatePickerSheet(title: "Certificate for \(appName)", selectedID: nil) { id in
+                    if let first = queue.retry(taskID, with: id).first { toasts.show(first.message, kind: .error) }
+                }
+                .sheetChrome()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -683,20 +747,160 @@ struct SigningLogSheet: View {
     }
 }
 
-private struct ObservedSigningProgress: View {
-    @ObservedObject var job: SigningJob
-    var onLogSaved: (URL) -> Void = { _ in }
+private struct SigningLogShareLink: View {
+    let logURL: URL
+    let appName: String
+    @State private var shareURL: URL?
 
     var body: some View {
-        SigningProgressView(
-            currentStep: job.step,
-            progress: job.progress,
-            log: job.log,
-            result: job.result,
-            failureMessage: job.errorMessage
-        )
-        .onAppear { if let url = job.logFileURL { onLogSaved(url) } }
-        .onChange(of: job.logFileURL) { url in if let url { onLogSaved(url) } }
+        Group {
+            if let shareURL {
+                ShareLink(item: shareURL) {
+                    Label("Share signing log", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.app(.secondary))
+                .transition(.opacity)
+            }
+        }
+        .task(id: logURL) {
+            shareURL = SigningLogStore.shareableCopy(of: logURL, appName: appName)
+        }
+    }
+}
+
+/// The committed result of a finished attempt: Install and Share IPA stay available after the
+/// job has left the queue (CODEX-REVIEW P1).
+private struct SigningResultActions: View {
+    let result: SigningAttemptResult
+    /// False below the signing instrument, which already says the app is signed.
+    var showsSummary = true
+
+    @EnvironmentObject private var signedApps: SignedAppsStore
+    @State private var installTarget: SignedApp?
+
+    var body: some View {
+        VStack(spacing: Space.x4) {
+            switch result.outcome {
+            case .succeeded(let id):
+                if let app = signedApps.apps.first(where: { $0.id == id }) {
+                    if showsSummary {
+                        EmptyStateView(systemImage: "checkmark.circle", title: "Signed", message: "\(app.name) is in Signed Apps.")
+                    }
+                    PrimaryButton(title: "Install \(app.name)", systemImage: "arrow.down.to.line") { installTarget = app }
+                    ShareLink(item: signedApps.ipaURL(for: app)) {
+                        Label("Share IPA", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.app(.secondary))
+                } else {
+                    EmptyStateView(systemImage: "checkmark.circle", title: "Finished", message: "The signed app was deleted.")
+                }
+            case .failed(let message):
+                EmptyStateView(systemImage: "xmark.octagon", title: "Signing failed", message: message)
+            }
+        }
+        .sheet(item: $installTarget) { app in
+            InstallSheet(app: app).sheetChrome()
+        }
+    }
+}
+
+@MainActor
+private struct ObservedSigningProgress: View {
+    @ObservedObject var job: SigningJob
+    let appName: String
+    let icon: UIImage?
+    let isQueued: Bool
+
+    @StateObject private var motion: SigningJobMotion
+    @ObservedObject private var power = PowerMonitor.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visible = false
+    @State private var ringOnscreen = true
+
+    init(job: SigningJob, appName: String, icon: UIImage?, isQueued: Bool) {
+        _job = ObservedObject(wrappedValue: job)
+        _motion = StateObject(wrappedValue: SigningJobMotion(job: job))
+        self.appName = appName
+        self.icon = icon
+        self.isQueued = isQueued
+    }
+
+    private var context: MotionContext {
+        MotionContext(isVisible: visible && ringOnscreen, isSceneActive: scenePhase == .active, reduceMotion: reduceMotion,
+                      isLowPower: power.lowPower)
+    }
+
+    private var title: String {
+        job.result == .success ? "\(appName) is signed" : appName
+    }
+
+    private var status: String {
+        if isQueued { return "Waiting to retry…" }
+        if job.result == .success { return "Saved to Signed Apps" }
+        if job.result == .failure { return "Signing failed" }
+        guard let step = job.step else { return "Starting…" }
+        // zsign reports no measurable progress: say what is happening instead of a number.
+        if job.isProgressEstimated { return "Signing with your certificate…" }
+        return "\(step.title)…"
+    }
+
+    private var instrument: some View {
+        PrismSigningRing(session: motion.session, context: context, title: title, status: status) {
+            AppIconView(image: icon, name: appName, size: 96)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: Space.x6) {
+            if #available(iOS 18.0, *) {
+                instrument.onScrollVisibilityChange(threshold: 0.1) { ringOnscreen = $0 }
+            } else {
+                instrument
+            }
+            if !isQueued {
+                SigningProgressView(
+                    currentStep: job.step,
+                    progress: job.progress,
+                    log: job.log,
+                    result: job.result,
+                    failureMessage: job.errorMessage,
+                    showsRing: false
+                )
+            }
+        }
+        .onAppear {
+            // Silent first sync: an attempt that finished while hidden appears settled, no replay.
+            motion.sync(job, context: MotionContext(isVisible: false, isSceneActive: true, reduceMotion: reduceMotion))
+            visible = true
+        }
+        .onDisappear {
+            visible = false
+            motion.session.settlePresentation(at: ProcessInfo.processInfo.systemUptime)
+        }
+        .onChange(of: job.progress) { _ in motion.sync(job, context: context) }
+        .onChange(of: job.step) { _ in motion.sync(job, context: context) }
+        .onChange(of: job.result) { _ in motion.sync(job, context: context) }
+        .onChange(of: job.log.count) { _ in
+            if job.isProgressEstimated { motion.sync(job, context: context) }
+        }
+        .onChange(of: job.attemptID) { _ in motion.replaceAttempt(with: job, context: context) }
+        .onChange(of: context) { newContext in
+            if !newContext.allowsDecorativeMotion {
+                motion.session.settlePresentation(at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+        .task(id: context.canPresent && job.isProgressEstimated ? job.attemptID : nil) {
+            guard context.canPresent else { return }
+            while job.isProgressEstimated, !Task.isCancelled, let last = job.lastSignerActivity {
+                let now = ProcessInfo.processInfo.systemUptime
+                let remaining = SigningJobMotion.stallInterval - (now - last)
+                if remaining <= 0 { motion.sync(job, context: context, now: now) }
+                let delay = remaining > 0 ? remaining : SigningJobMotion.stallInterval
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+                catch { return }
+            }
+        }
     }
 }
 

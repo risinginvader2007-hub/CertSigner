@@ -15,9 +15,9 @@ struct HomeView: View {
     @State private var quickSignPick = false
     @State private var dropTargeted = false
     @State private var appeared = false
-    @State private var dashPhase: CGFloat = 0
     @State private var path: [HomeRoute] = []
-    @State private var attentionGlow = false
+    /// Stable source IDs for the certificate and app-icon zoom transitions (iOS 18+).
+    @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.themeGradient) private var gradient
     @ObservedObject private var updates = UpdateService.shared
@@ -26,13 +26,19 @@ struct HomeView: View {
     private var certificateNeedsAttention: Bool { certificates.active?.needsAttention ?? false }
 
     var body: some View {
-        // Path-based so pushed screens don't depend on the Manage link inside the certificate card
-        // staying alive while the certificate store publishes changes.
+        // Path-based so pushed screens don't depend on the links inside the slab staying alive
+        // while the certificate store publishes changes.
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(spacing: Space.x4 + 2) {
-                    stats
+                VStack(spacing: Space.x5) {
+                    certificateCard
                         .staggeredEntrance(0, active: appeared)
+                    if let transfer = library.transfer {
+                        importingCard(transfer)
+                            .transition(.scale(scale: 0.97).combined(with: .opacity))
+                    }
+                    actionGroup
+                        .staggeredEntrance(1, active: appeared)
                     if attentionApps > 0 || certificateNeedsAttention {
                         attentionBanner
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -43,29 +49,37 @@ struct HomeView: View {
                         updateCard(build: build, note: updates.highlighted?.manifest.notes.first)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    if let transfer = library.transfer {
-                        importingCard(transfer)
-                            .transition(.scale(scale: 0.95).combined(with: .opacity))
-                    }
-                    dropZone
-                        .staggeredEntrance(1, active: appeared)
-                    quickSignRow
+                    stats
                         .staggeredEntrance(2, active: appeared)
-                    certificateCard
-                        .scrollTilt()
-                        .staggeredEntrance(3, active: appeared)
+                    if !recentApps.isEmpty {
+                        recentlySigned
+                            .staggeredEntrance(3, active: appeared)
+                    }
                 }
-                .padding(Theme.padding)
-                .animation(Theme.spring, value: library.transfer)
-                .animation(Theme.spring, value: attentionApps)
-                .animation(Theme.spring, value: updates.dotBuild)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x2)
+                .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: library.transfer)
+                .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: attentionApps)
+                .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: updates.dotBuild)
             }
-            .background(AmbientBackground())
+            .background(PrismGround())
             .refreshable { await refreshHome() }
             .navigationTitle("Home")
+            .toolbar {
+                // Switch and Manage live in the toolbar (system glass on iOS 26), so the slab stays
+                // one link and every action is its own VoiceOver element.
+                ToolbarItemGroup(placement: .primaryAction) { certificateActions }
+            }
             .navigationDestination(for: HomeRoute.self) { route in
                 switch route {
-                case .certificates: CertificatesView()
+                case .certificates:
+                    CertificatesView()
+                case .certificate(let id):
+                    CertificateDetailView(certificateID: id)
+                        .prismZoomDestination(.certificate(id), namespace: zoom, enabled: !reduceMotion)
+                case .signedApp(let id):
+                    SignedAppDetailView(appID: id)
+                        .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
                 }
             }
             .sheet(isPresented: $showPicker) {
@@ -81,18 +95,12 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showCertificatePicker) {
                 CertificatePickerSheet(selectedID: certificates.activeID) { id in
-                    withAnimation(Theme.spring) { certificates.setActive(id) }
+                    withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { certificates.setActive(id) }
                 }
                 .sheetChrome()
             }
         }
-        .onAppear {
-            appeared = true
-            guard !reduceMotion else { return }
-            // Marching dashed border and breathing attention glow: slow, cheap (stroke phase / opacity).
-            withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { dashPhase = -32 }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { attentionGlow = true }
-        }
+        .onAppear { appeared = true }
     }
 
     private func refreshHome() async {
@@ -104,17 +112,35 @@ struct HomeView: View {
 
     // MARK: Stats
 
+    /// Certificates, signed apps and days left, as one quiet content strip.
     private var stats: some View {
-        HStack(spacing: Space.x3) {
-            StatTile(value: "\(certificates.certificates.count)", label: "Certificates", systemImage: "checkmark.seal.fill", tint: accent)
-            StatTile(value: "\(signedApps.apps.count)", label: "Signed apps", systemImage: "signature", tint: .purple)
-            StatTile(
-                value: certificates.active?.daysLeft.map { "\($0)" } ?? "–",
-                label: "Days left",
-                systemImage: "hourglass",
-                tint: certificateNeedsAttention ? Theme.warning : Theme.success
-            )
+        HStack(spacing: 0) {
+            statColumn(value: "\(certificates.certificates.count)", label: "Certificates", tone: .neutral)
+            Rectangle().fill(Prism.line).frame(width: 1, height: 32)
+            statColumn(value: "\(signedApps.apps.count)", label: "Signed apps", tone: .neutral)
+            Rectangle().fill(Prism.line).frame(width: 1, height: 32)
+            statColumn(value: certificates.active?.daysLeft.map { "\($0)" } ?? "–", label: "Days left",
+                       tone: certificateNeedsAttention ? .warn : .neutral)
         }
+        .padding(.vertical, Space.x3)
+        .prismContent(cornerRadius: Prism.Radius.row)
+    }
+
+    private func statColumn(value: String, label: String, tone: PrismTone) -> some View {
+        VStack(spacing: Space.hair) {
+            Text(value)
+                .font(Prism.Typeface.title3)
+                .monospacedDigit()
+                .foregroundStyle(tone == .neutral ? Prism.ink : tone.color)
+                .numericTransition()
+            Text(label)
+                .font(Prism.Typeface.caption)
+                .foregroundStyle(Prism.ink3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Update
@@ -125,72 +151,67 @@ struct HomeView: View {
             updates.sheetShown = true
         } label: {
             HStack(spacing: Space.x4) {
-                IconTile(systemImage: "arrow.down.app.fill", color: accent, size: 44)
+                Image(systemName: "arrow.down.circle")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Prism.ink)
+                    .frame(width: 44, height: 44)
+                    .prismContent(cornerRadius: 14, shadowed: false)
                 VStack(alignment: .leading, spacing: Space.hair) {
                     Text("CertSigner build \(build) is available")
-                        .font(.headline)
-                        .foregroundColor(.primary)
+                        .font(Prism.Typeface.headline)
+                        .foregroundStyle(Prism.ink)
                     Text(note ?? "Update from here with your own certificate.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(Prism.ink2)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: Space.x2)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.bold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Prism.ink4)
             }
-            .padding(Theme.padding)
+            .padding(Space.x4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .cardBackground()
-            .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .prismContent(cornerRadius: Prism.Radius.row)
+            .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.row, style: .continuous))
         }
-        .buttonStyle(PressableButtonStyle())
+        .buttonStyle(PressableButtonStyle(scale: 0.98))
         .accessibilityHint("Shows what's new and updates CertSigner")
     }
 
     // MARK: Attention
 
+    /// The app (or certificate) that needs attention, with glyph + word, never colour alone.
     private var attentionBanner: some View {
         Button {
             router.attentionOnly = attentionApps > 0
             Haptics.impact(.medium)
-            withAnimation(Theme.spring) { router.tab = .library }
+            withAnimation(PrismMotion.animation(.navigation, reduceMotion: reduceMotion)) { router.tab = .library }
         } label: {
             HStack(spacing: Space.x4) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.title2)
-                    .foregroundColor(.white)
-                    .symbolPulse()
+                Image(systemName: "clock.badge.exclamationmark")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Prism.warn)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(LinearGradient(colors: [Theme.warning, Theme.danger.opacity(0.85)],
-                                                             startPoint: .topLeading, endPoint: .bottomTrailing)))
-                    .shadow(color: Theme.warning.opacity(attentionGlow ? 0.6 : 0.2), radius: attentionGlow ? 12 : 4)
+                    .background(Circle().fill(Prism.warn.opacity(0.12)))
                 VStack(alignment: .leading, spacing: Space.hair) {
                     Text("Needs attention")
-                        .font(.headline)
-                        .foregroundColor(.primary)
+                        .font(Prism.Typeface.headline)
+                        .foregroundStyle(Prism.ink)
                     Text(attentionText)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(Prism.Typeface.footnote.weight(.medium))
+                        .foregroundStyle(Prism.warn)
                         .multilineTextAlignment(.leading)
                 }
-                Spacer()
+                Spacer(minLength: Space.x2)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.bold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Prism.ink4)
             }
-            .padding(Theme.padding)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .fill(Theme.warning.opacity(0.14))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .strokeBorder(Theme.warning.opacity(attentionGlow ? 0.7 : 0.3), lineWidth: 1)
-            )
-            .shadow(color: Theme.warning.opacity(attentionGlow ? 0.25 : 0.05), radius: 16, y: 6)
+            .padding(Space.x4)
+            .prismContent(cornerRadius: Prism.Radius.row)
+            .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.row, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle(scale: 0.98))
         .accessibilityHint("Opens Library showing these items")
@@ -210,114 +231,97 @@ struct HomeView: View {
     // MARK: Import
 
     private func importingCard(_ transfer: TransferState) -> some View {
-        Card {
-            HStack(spacing: Space.x3) {
-                ProgressView()
-                Text(transfer.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
-            }
+        HStack(spacing: Space.x3) {
+            ProgressView()
+            Text(transfer.title)
+                .font(Prism.Typeface.body.weight(.semibold))
+                .foregroundStyle(Prism.ink)
+                .lineLimit(1)
+            Spacer()
         }
+        .padding(Space.x4)
+        .prismContent(cornerRadius: Prism.Radius.row)
         .accessibilityElement(children: .combine)
     }
 
-    private var dropZone: some View {
-        Button {
-            quickSignPick = false
-            showPicker = true
-        } label: {
-            VStack(spacing: Space.x3) {
-                ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [accent.opacity(dropTargeted ? 0.45 : 0.25), .clear],
-                                             center: .center, startRadius: 4, endRadius: 64))
-                        .frame(width: 120, height: 120)
-                    Circle()
-                        .fill(LinearGradient(colors: gradient.map { $0.opacity(dropTargeted ? 0.35 : 0.18) },
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
-                        .frame(width: 76, height: 76)
-                    Image(systemName: "square.and.arrow.down.on.square.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .accentGradientForeground(gradient)
-                        .symbolBounce(value: dropTargeted)
-                        .scaleEffect(dropTargeted ? 1.12 : 1)
-                }
-                .frame(height: 96)
-                Text("Import IPA")
-                    .font(.title3.weight(.bold))
-                    .foregroundColor(.primary)
-                Text("Tap to browse Files, drop an .ipa here, or share one to CertSigner.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+    /// Import and Quick Sign as one glass control. Dropping an .ipa anywhere on it imports it; while
+    /// a file hovers, the Import half lifts into the Prism lens.
+    private var actionGroup: some View {
+        HStack(spacing: 0) {
+            Button {
+                quickSignPick = false
+                showPicker = true
+            } label: {
+                Label("Import", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity, minHeight: Prism.ButtonHeight.large)
+                    .background { PrismLens(lifted: true).padding(4).opacity(dropTargeted ? 1 : 0) }
+                    .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.x6)
-            .padding(.horizontal, Theme.padding)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: gradient.map { $0.opacity(dropTargeted ? 1 : 0.6) },
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: dropTargeted ? 2.5 : 2, lineCap: .round, dash: [9, 7], dashPhase: dashPhase)
-                    )
-            )
-            .glassShine(cornerRadius: Theme.corner)
-            .shadow(color: accent.opacity(dropTargeted ? 0.45 : 0), radius: 22)
-            .animation(Theme.bouncy, value: dropTargeted)
+            .accessibilityLabel("Import IPA")
+            .accessibilityHint("Opens the Files picker. You can also drop an .ipa here.")
+            Rectangle().fill(Prism.line2).frame(width: 1, height: 26)
+            Button {
+                guard !certificates.certificates.isEmpty else {
+                    toasts.show("Add a certificate first.", kind: .warning)
+                    importer.showCertificateImport = true
+                    return
+                }
+                quickSignPick = true
+                showPicker = true
+            } label: {
+                Label("Quick Sign", systemImage: "checkmark.seal")
+                    .frame(maxWidth: .infinity, minHeight: Prism.ButtonHeight.large)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHint("Pick an IPA and sign it right away with your defaults")
         }
-        .buttonStyle(ShinePressStyle(shape: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous), scale: 0.98))
+        .font(Prism.Typeface.headline)
+        .foregroundStyle(Prism.ink)
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        .prismGlass(in: Capsule())
+        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
         .onDrop(of: [UTType.item], isTargeted: $dropTargeted, perform: handleDrop)
-        .accessibilityLabel("Import IPA")
-        .accessibilityHint("Opens the Files picker")
     }
 
-    private var quickSignRow: some View {
-        Button {
-            guard !certificates.certificates.isEmpty else {
-                toasts.show("Add a certificate first.", kind: .warning)
-                importer.showCertificateImport = true
-                return
-            }
-            quickSignPick = true
-            showPicker = true
-        } label: {
-            HStack(spacing: Space.x4) {
-                Image(systemName: "bolt.fill")
-                    .font(.title3.weight(.semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 44, height: 44)
-                    .background(
-                        RoundedRectangle(cornerRadius: Radius.tile(44), style: .continuous)
-                            .fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                    .ambientGlow(.pink, radius: 10, opacity: 0.4)
-                VStack(alignment: .leading, spacing: Space.hair) {
-                    Text("Quick Sign")
-                        .font(.headline)
-                        .foregroundColor(.primary)
-                    Text("Pick an IPA and sign it right away with your defaults")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
+    // MARK: Recently signed
+
+    private var recentApps: [SignedApp] {
+        Array(signedApps.apps.sorted { $0.signedAt > $1.signedAt }.prefix(8))
+    }
+
+    private var recentlySigned: some View {
+        VStack(alignment: .leading, spacing: Space.x3) {
+            HStack {
+                Text("Recently signed")
+                    .font(Prism.Typeface.section)
+                    .foregroundStyle(Prism.ink2)
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .foregroundColor(.secondary)
+                Button("See all \(signedApps.apps.count)") {
+                    router.attentionOnly = false
+                    withAnimation(PrismMotion.animation(.navigation, reduceMotion: reduceMotion)) { router.tab = .library }
+                }
+                .font(Prism.Typeface.footnote.weight(.semibold))
+                .foregroundStyle(Prism.ink)
+                .frame(minHeight: Prism.Metrics.minTarget)
             }
-            .padding(Theme.padding)
-            .cardBackground()
-            .glassShine(cornerRadius: Theme.corner)
+            .padding(.horizontal, Space.x1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: Space.x3) {
+                    ForEach(recentApps) { app in
+                        NavigationLink(value: HomeRoute.signedApp(app.id)) {
+                            RecentAppCard(app: app, icon: signedApps.icons[app.id])
+                                .prismZoomSource(.appIcon(app.id), namespace: zoom, enabled: !reduceMotion)
+                        }
+                        .buttonStyle(PressableButtonStyle(scale: 0.97))
+                    }
+                }
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x4)
+            }
+            .padding(.horizontal, -Prism.Metrics.margin)
+            .padding(.vertical, -Space.x4)
         }
-        .buttonStyle(ShinePressStyle(shape: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous), scale: 0.98))
     }
 
     // MARK: Certificate
@@ -325,92 +329,61 @@ struct HomeView: View {
     @ViewBuilder
     private var certificateCard: some View {
         if let active = certificates.active {
-            Card {
-                VStack(alignment: .leading, spacing: Space.x4) {
-                    HStack(spacing: Space.x3) {
-                        CertificateGlyph(seed: active.nickname, size: 46)
-                        VStack(alignment: .leading, spacing: Space.x1) {
-                            Text("ACTIVE CERTIFICATE")
-                                .font(.caption2.weight(.bold))
-                                .foregroundColor(.secondary)
-                            Text(active.displayName)
-                                .font(.headline)
-                                .identifierText(minimumScale: 0.85)
-                                .id(active.id)
-                                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                            if let raw = active.rawIDLine {
-                                Text(raw)
-                                    .font(.caption2.monospaced())
-                                    .foregroundColor(.secondary)
-                                    .identifierText()
-                            }
-                        }
-                        Spacer()
-                        CertificateStatusBadge(status: active.status())
-                    }
-                    if let remaining = active.lifetimeRemaining {
-                        ProgressBar(progress: remaining, height: 7, color: active.needsAttention ? Theme.warning : Theme.success)
-                    }
-                    if let expiration = active.expirationDate {
-                        Text(expiration.expiryCountdown())
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    HStack(spacing: Space.x3) {
-                        if certificates.certificates.count > 1 {
-                            // A plain button + bottom sheet (a system Menu blurred the pill and
-                            // left a square snapshot behind when it closed).
-                            Button {
-                                showCertificatePicker = true
-                            } label: {
-                                Label("Switch", systemImage: "arrow.left.arrow.right")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(accent)
-                                    .padding(.horizontal, Space.x4)
-                                    .padding(.vertical, Space.x2)
-                                    .accentPillBackground(accent)
-                                    .glassShine(in: Capsule())
-                                    .clipShape(Capsule())
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(PressableButtonStyle(scale: 0.95))
-                            .accessibilityLabel("Switch certificate")
-                        }
-                        NavigationLink(value: HomeRoute.certificates) {
-                            Label("Manage", systemImage: "slider.horizontal.3")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(accent)
-                                .padding(.horizontal, Space.x4)
-                                .padding(.vertical, Space.x2)
-                                .accentPillBackground(accent)
-                                .glassShine(in: Capsule())
-                                .clipShape(Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(ShinePressStyle(shape: Capsule(), scale: 0.95))
-                        Spacer()
-                    }
-                }
+            NavigationLink(value: HomeRoute.certificate(active.id)) {
+                PrismCertificateSlab(certificate: active)
+                    .prismZoomSource(.certificate(active.id), namespace: zoom, enabled: !reduceMotion)
             }
-            .glassShine(cornerRadius: Theme.corner)
+            .buttonStyle(PressableButtonStyle(scale: 0.985))
+            .accessibilityHint("Shows certificate details")
+            .scrollTilt()
         } else {
-            Card {
-                HStack(spacing: Space.x4) {
+            VStack(alignment: .leading, spacing: Space.x4) {
+                HStack(spacing: Space.x3) {
                     Image(systemName: "checkmark.seal")
-                        .font(.title2)
-                        .foregroundColor(accent)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Prism.ink)
+                        .frame(width: 44, height: 44)
+                        .prismContent(cornerRadius: 14, shadowed: false)
                     VStack(alignment: .leading, spacing: Space.hair) {
-                        Text("No certificate yet").font(.headline)
+                        Text("No certificate yet").font(Prism.Typeface.headline).foregroundStyle(Prism.ink)
                         Text("Import your .p12 and profile to start signing.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                            .font(Prism.Typeface.footnote)
+                            .foregroundStyle(Prism.ink2)
                     }
-                    Spacer()
-                    Button("Add") { importer.showCertificateImport = true }
-                        .buttonStyle(.app(.primary, size: .compact))
                 }
+                Button {
+                    importer.showCertificateImport = true
+                } label: {
+                    Label("Add Certificate", systemImage: "plus")
+                }
+                .buttonStyle(.app(.primary))
             }
+            .padding(Space.x5)
+            .prismContent(cornerRadius: Prism.Radius.slab)
         }
+    }
+
+    /// Switch (when there is more than one certificate) and Manage certificates.
+    @ViewBuilder
+    private var certificateActions: some View {
+        if certificates.certificates.count > 1 {
+            // A plain button + bottom sheet (a system Menu blurred the pill and left a square
+            // snapshot behind when it closed).
+            Button {
+                showCertificatePicker = true
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .glassIconButton()
+            }
+            .accessibilityLabel("Switch certificate")
+        }
+        Button {
+            path.append(.certificates)
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .glassIconButton()
+        }
+        .accessibilityLabel("Manage certificates")
     }
 
     // MARK: File handling
@@ -450,6 +423,65 @@ struct HomeView: View {
 /// Screens Home pushes, declared at Home's NavigationStack root.
 enum HomeRoute: Hashable {
     case certificates
+    case certificate(UUID)
+    case signedApp(UUID)
+}
+
+/// One card of the Recently signed carousel: the icon lit by its own colour, name, version and
+/// days left (glyph + colour only when it needs attention).
+private struct RecentAppCard: View {
+    let app: SignedApp
+    let icon: UIImage?
+
+    var body: some View {
+        let status = app.status()
+        VStack(alignment: .leading, spacing: Space.x1) {
+            PrismLitIcon(id: app.id, image: icon, name: app.name, size: 50)
+                .padding(.bottom, Space.x3)
+            Text(app.name)
+                .font(Prism.Typeface.headline)
+                .foregroundStyle(Prism.ink)
+                .lineLimit(1)
+            Text(app.version)
+                .font(Prism.Typeface.footnote)
+                .foregroundStyle(Prism.ink3)
+                .lineLimit(1)
+            Spacer(minLength: Space.x2)
+            HStack(spacing: 4) {
+                if status.needsGlyph {
+                    Image(systemName: status == .expired ? "xmark.circle" : "clock")
+                        .font(.caption.weight(.semibold))
+                }
+                Text(status.shortText)
+                    .font(Prism.Typeface.footnote)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(status.needsGlyph ? PrismTone(status).color : Prism.ink2)
+        }
+        .padding(Space.x4)
+        .frame(width: 128, height: 168, alignment: .topLeading)
+        .prismContent(cornerRadius: Prism.Radius.smallCard)
+        .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.smallCard, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows app details")
+    }
+}
+
+private extension CertificateStatus {
+    var needsGlyph: Bool {
+        switch self {
+        case .expiringSoon, .expired: return true
+        case .valid, .unknown: return false
+        }
+    }
+
+    var shortText: String {
+        switch self {
+        case .valid(let days), .expiringSoon(let days): return days == 1 ? "1 day left" : "\(days) days left"
+        case .expired: return "Expired"
+        case .unknown: return "No expiry"
+        }
+    }
 }
 
 extension View {

@@ -8,13 +8,15 @@ struct SigningProgressView: View {
     var log: [LogLine]
     var result: AnimatedResultIcon.Result?
     var failureMessage: String?
+    /// False when a screen shows the Prism signing instrument above the step list instead.
+    var showsRing = true
 
     @Environment(\.themeAccent) private var accent
     @State private var shakes = 0
 
     var body: some View {
         VStack(spacing: Space.x6) {
-            ZStack {
+            if showsRing { ZStack {
                 if let result {
                     AnimatedResultIcon(result: result, size: 132)
                         .transition(.scale.combined(with: .opacity))
@@ -28,7 +30,7 @@ struct SigningProgressView: View {
             }
             .frame(height: 140)
             .shake(shakes)
-            .animation(Theme.bouncy, value: result)
+            .animation(Theme.bouncy, value: result) }
 
             if let failureMessage, result == .failure {
                 Text(failureMessage)
