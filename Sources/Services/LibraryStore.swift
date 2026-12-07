@@ -17,8 +17,7 @@ final class LibraryStore: ObservableObject {
     private let fm = FileManager.default
     private let root: URL
 
-    init() {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]) {
         root = documents.appendingPathComponent("Library", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         Task { await load() }

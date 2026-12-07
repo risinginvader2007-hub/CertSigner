@@ -386,7 +386,7 @@ final class UpdateService: ObservableObject {
     // MARK: The hand-off to the install session
 
     /// The signed app handed to the install session, while `runState` is `.installing`.
-    private var trackedInstallAppID: UUID?
+    private(set) var trackedInstallAppID: UUID?
     /// iOS got the whole app for that session (it then closes CertSigner to install it).
     private var trackedInstallReachedIOS = false
     private var trackedInstallSeen = false
@@ -970,7 +970,7 @@ final class UpdateService: ObservableObject {
             let output: SigningOutput
             do {
                 output = try await steps.sign(input) { [weak self] event in
-                    if case .log(let text, let isError) = event { zsignLines.add(text, isError: isError) }
+                    if let entry = event.logEntry { zsignLines.add(entry.text, isError: entry.isError) }
                     Task { @MainActor in
                         guard let self, self.owns(attempt) else { return }
                         self.handle(event)
@@ -1131,7 +1131,8 @@ final class UpdateService: ObservableObject {
         switch event {
         case .step: break
         case .progress(let value): if case .running(.sign, _) = runState { runState = .running(.sign, value) }
-        case .log(let text, let isError): log.append(LogLine(text: text, isError: isError))
+        case .log(let text, let isError), .signerLog(let text, let isError):
+            log.append(LogLine(text: text, isError: isError))
         }
     }
 }

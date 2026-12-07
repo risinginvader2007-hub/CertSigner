@@ -1,0 +1,165 @@
+import Foundation
+import XCTest
+@testable import CertSigner
+
+@MainActor
+final class SigningQueueTests: XCTestCase {
+    @MainActor
+    private struct Fixture {
+        let directory: URL
+        let suite: String
+        let app: LibraryApp
+        let selected: UUID
+        let replacement: UUID
+        let incompatible: UUID
+        let certificates: CertificateStore
+        let signedApps: SignedAppsStore
+        let queue: SigningQueue
+
+        func cleanup() {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        func enqueue() -> SigningTask {
+            queue.enqueue(app: app, certificateID: selected, options: SigningOptions(mode: .strict), installWhenDone: false)
+        }
+    }
+
+    private enum FixtureError: Error {
+        case unexpectedIdentity
+    }
+
+    private func makeFixture(workerUsesReplacement: Bool = false) async throws -> Fixture {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "certsigner.queue-fixture.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let libraryRoot = directory.appendingPathComponent("Library")
+        let certificatesRoot = directory.appendingPathComponent("Certificates")
+        let app = LibraryApp(id: UUID(), name: "Queue Fixture", bundleID: "org.example.queue.fixture", version: "1.0",
+                             build: "1", size: 3, dateAdded: Date(), minimumOS: nil, fileName: "input.ipa",
+                             iconFileName: nil, originalFileName: nil, extensionBundleIDs: nil, hasWatchApp: nil)
+        let records = ["Selected", "Replacement", "Incompatible"].map {
+            CertificateRecord(id: UUID(), nickname: $0, dateAdded: Date(), signingCertificate: nil, matchesProfile: nil)
+        }
+        let expectedID = records[workerUsesReplacement ? 1 : 0].id
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            let importedApp = libraryRoot.appendingPathComponent(app.id.uuidString)
+            try FileManager.default.createDirectory(at: importedApp, withIntermediateDirectories: true)
+            try Data("IPA".utf8).write(to: importedApp.appendingPathComponent(app.fileName))
+            try encoder.encode([app]).write(to: libraryRoot.appendingPathComponent("index.json"))
+
+            for (index, record) in records.enumerated() {
+                let folder = certificatesRoot.appendingPathComponent(record.id.uuidString)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let bundleID = index == 2 ? "org.example.incompatible" : app.bundleID
+                let profile: [String: Any] = [
+                    "Name": record.nickname, "UUID": record.id.uuidString,
+                    "TeamIdentifier": ["TESTTEAM"], "ProvisionsAllDevices": true,
+                    "ExpirationDate": Date().addingTimeInterval(86400 * 30),
+                    "Entitlements": ["application-identifier": "TESTTEAM.\(bundleID)"]
+                ]
+                let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+                try data.write(to: folder.appendingPathComponent("embedded.mobileprovision"))
+            }
+            try encoder.encode(records).write(to: certificatesRoot.appendingPathComponent("index.json"))
+        } catch {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+
+        let certificates = CertificateStore(documents: directory, defaults: defaults)
+        let library = LibraryStore(documents: directory)
+        let signedApps = SignedAppsStore(documents: directory, defaults: defaults)
+        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps,
+                                 toasts: ToastCenter(), documents: directory, automaticallyProcesses: false) { input, emit in
+            guard input.profileURL.deletingLastPathComponent().lastPathComponent == expectedID.uuidString else {
+                throw FixtureError.unexpectedIdentity
+            }
+            emit(.step(.packaging))
+            emit(.progress(1))
+            try Data("SIGNED".utf8).write(to: input.outputURL)
+            return SigningOutput(bundleID: app.bundleID, displayName: app.name, version: app.version, size: 6)
+        }
+        await library.load()
+        return Fixture(directory: directory, suite: suite, app: app, selected: records[0].id,
+                       replacement: records[1].id, incompatible: records[2].id, certificates: certificates,
+                       signedApps: signedApps, queue: queue)
+    }
+
+    func testCommittedResultSurvivesRemovalOfTaskAndLiveJob() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let task = fixture.enqueue()
+        await fixture.queue.process()
+
+        XCTAssertFalse(fixture.queue.tasks.contains { $0.id == task.id })
+        XCTAssertNil(fixture.queue.jobs[task.id])
+        let result = try XCTUnwrap(fixture.queue.results[task.id])
+        let signed = try XCTUnwrap(fixture.signedApps.apps.first { $0.id == result.signedAppID })
+        XCTAssertEqual(result.taskID, task.id)
+        XCTAssertEqual(signed.certificateID, fixture.selected)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.signedApps.ipaURL(for: signed).path))
+        let logURL = try XCTUnwrap(result.logURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: logURL.path))
+        fixture.signedApps.load()
+        XCTAssertEqual(fixture.signedApps.apps.first?.id, result.signedAppID)
+        await fixture.queue.process()
+        XCTAssertEqual(fixture.queue.results[task.id]?.attemptID, result.attemptID)
+        XCTAssertEqual(fixture.signedApps.apps.count, 1)
+    }
+
+    func testSignedAppIndexWriteFailureKeepsOriginalAndReportsFailure() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let signedRoot = fixture.directory.appendingPathComponent("Signed", isDirectory: true)
+        let blockedIndex = signedRoot.appendingPathComponent("index.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: blockedIndex, withIntermediateDirectories: true)
+        try Data([1]).write(to: blockedIndex.appendingPathComponent("obstruction"))
+        let original = fixture.directory.appendingPathComponent("Library/\(fixture.app.id.uuidString)/\(fixture.app.fileName)")
+        let task = fixture.enqueue()
+        await fixture.queue.process()
+
+        XCTAssertEqual(fixture.queue.tasks.first?.status, .failed)
+        let result = try XCTUnwrap(fixture.queue.results[task.id])
+        guard case .failed(let message) = result.outcome else { return XCTFail("Expected a failed attempt") }
+        XCTAssertTrue(message.contains("Couldn't save the signed app record"))
+        XCTAssertTrue(fixture.signedApps.apps.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: signedRoot.path)
+        XCTAssertEqual(remaining, ["index.json"])
+    }
+
+    func testRemovedCertificateRequiresExplicitValidatedReselection() async throws {
+        let fixture = try await makeFixture(workerUsesReplacement: true)
+        defer { fixture.cleanup() }
+        let task = fixture.enqueue()
+        // The active identity changes before the queued attempt starts.
+        fixture.certificates.delete(fixture.selected)
+        fixture.certificates.setActive(fixture.replacement)
+        await fixture.queue.process()
+
+        XCTAssertEqual(fixture.queue.tasks.first?.certificateID, fixture.selected)
+        XCTAssertEqual(fixture.queue.tasks.first?.status, .failed)
+        XCTAssertNil(fixture.queue.jobs[task.id])
+        XCTAssertNil(fixture.queue.results[task.id])
+        XCTAssertTrue(fixture.signedApps.apps.isEmpty)
+        fixture.queue.retry(task.id)
+        XCTAssertEqual(fixture.queue.tasks.first?.status, .failed)
+
+        XCTAssertFalse(fixture.queue.retry(task.id, with: UUID()).isEmpty)
+        XCTAssertFalse(fixture.queue.retry(task.id, with: fixture.incompatible).isEmpty)
+        XCTAssertEqual(fixture.queue.tasks.first?.certificateID, fixture.selected)
+        XCTAssertTrue(fixture.queue.retry(task.id, with: fixture.replacement).isEmpty)
+        XCTAssertEqual(fixture.queue.tasks.first?.status, .queued)
+        await fixture.queue.process()
+
+        let result = try XCTUnwrap(fixture.queue.results[task.id])
+        XCTAssertEqual(fixture.signedApps.apps.first?.id, result.signedAppID)
+        XCTAssertEqual(fixture.signedApps.apps.first?.certificateID, fixture.replacement)
+        XCTAssertTrue(fixture.queue.tasks.isEmpty)
+    }
+}

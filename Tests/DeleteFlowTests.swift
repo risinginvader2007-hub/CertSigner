@@ -6,14 +6,14 @@ import SwiftUI
 /// files are deleted only when the Undo window closes, and the shared motion runs in order.
 @MainActor
 final class DeleteFlowTests: XCTestCase {
-    private func makeApp(_ store: SignedAppsStore, name: String, signedAt: Date) -> SignedApp {
+    private func makeApp(_ store: SignedAppsStore, name: String, signedAt: Date) throws -> SignedApp {
         let (id, folder) = store.reserve()
         let file = "\(name).ipa"
-        try? Data("ipa".utf8).write(to: folder.appendingPathComponent(file))
+        try Data("ipa".utf8).write(to: folder.appendingPathComponent(file))
         let app = SignedApp(id: id, name: name, bundleID: "com.test.\(name.lowercased())", version: "1.0",
                             signedAt: signedAt, certificateID: UUID(), certificateName: "Test", expiresAt: nil,
                             fileName: file, iconFileName: nil, size: 3, sourceAppID: nil)
-        store.add(app, iconSource: nil)
+        try store.add(app, iconSource: nil)
         return app
     }
 
@@ -23,12 +23,12 @@ final class DeleteFlowTests: XCTestCase {
         return store
     }
 
-    func testDeleteFirstMiddleLastWithUndoAndFinalize() {
+    func testDeleteFirstMiddleLastWithUndoAndFinalize() throws {
         let store = freshStore()
         let now = Date()
-        let c = makeApp(store, name: "C", signedAt: now.addingTimeInterval(-30))
-        let b = makeApp(store, name: "B", signedAt: now.addingTimeInterval(-20))
-        let a = makeApp(store, name: "A", signedAt: now.addingTimeInterval(-10))
+        let c = try makeApp(store, name: "C", signedAt: now.addingTimeInterval(-30))
+        let b = try makeApp(store, name: "B", signedAt: now.addingTimeInterval(-20))
+        let a = try makeApp(store, name: "A", signedAt: now.addingTimeInterval(-10))
         XCTAssertEqual(store.apps.map(\.name), ["A", "B", "C"])
 
         // Middle: gone from the list at once, file kept, Undo puts it back in the same place.

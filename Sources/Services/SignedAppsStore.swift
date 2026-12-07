@@ -9,14 +9,16 @@ final class SignedAppsStore: ObservableObject {
 
     private let fm = FileManager.default
     private let root: URL
+    private let defaults: UserDefaults
 
-    init() {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         root = documents.appendingPathComponent("Signed", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         // Deletions whose Undo window was still open when the app quit: finish them now.
-        for id in Self.pendingDeleteIDs { try? fm.removeItem(at: folder(for: id)) }
-        Self.pendingDeleteIDs = []
+        for id in pendingDeleteIDs { try? fm.removeItem(at: folder(for: id)) }
+        pendingDeleteIDs = []
         load()
     }
 
@@ -47,12 +49,14 @@ final class SignedAppsStore: ObservableObject {
     }
 
     private func save() {
+        try? save(apps)
+    }
+
+    private func save(_ records: [SignedApp]) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted]
-        if let data = try? encoder.encode(apps) {
-            try? data.write(to: indexURL, options: .atomic)
-        }
+        try encoder.encode(records).write(to: indexURL, options: .atomic)
     }
 
     /// Creates an empty folder for a signing job and returns its id + folder.
@@ -67,19 +71,26 @@ final class SignedAppsStore: ObservableObject {
         try? fm.removeItem(at: folder(for: id))
     }
 
-    /// Registers a finished signed IPA. Copies the icon from `iconSource` if given.
-    func add(_ app: SignedApp, iconSource: URL?) {
+    /// Persists the finished IPA record before publishing it. Its icon is optional.
+    func add(_ app: SignedApp, iconSource: URL?) throws {
+        guard (try? ipaURL(for: app).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            throw SigningError.package("The signed IPA is missing.")
+        }
         var record = app
         if let iconSource, fm.fileExists(atPath: iconSource.path) {
             let destination = folder(for: app.id).appendingPathComponent("icon.png")
             try? fm.removeItem(at: destination)
             if (try? fm.copyItem(at: iconSource, to: destination)) != nil {
                 record.iconFileName = "icon.png"
-                icons[app.id] = UIImage(contentsOfFile: destination.path)
             }
         }
-        apps.insert(record, at: 0)
-        save()
+        let records = [record] + apps
+        do { try save(records) }
+        catch { throw SigningError.package("Couldn't save the signed app record: \(error.localizedDescription)") }
+        if let icon = record.iconFileName {
+            icons[app.id] = UIImage(contentsOfFile: folder(for: app.id).appendingPathComponent(icon).path)
+        }
+        apps = records
     }
 
     func delete(_ app: SignedApp) {
@@ -107,7 +118,7 @@ final class SignedAppsStore: ObservableObject {
         apps.remove(at: index)
         icons[app.id] = nil
         save()
-        Self.pendingDeleteIDs.append(app.id)
+        pendingDeleteIDs.append(app.id)
         return pending
     }
 
@@ -118,19 +129,19 @@ final class SignedAppsStore: ObservableObject {
         apps.insert(pending.app, at: min(pending.index, apps.count))
         icons[pending.app.id] = pending.icon
         save()
-        Self.pendingDeleteIDs.removeAll { $0 == pending.app.id }
+        pendingDeleteIDs.removeAll { $0 == pending.app.id }
     }
 
     /// The Undo window closed: delete the files for good (same removal as `delete`).
     func finalizeDeletion(_ pending: PendingDeletion) {
-        Self.pendingDeleteIDs.removeAll { $0 == pending.app.id }
+        pendingDeleteIDs.removeAll { $0 == pending.app.id }
         guard !apps.contains(where: { $0.id == pending.app.id }) else { return }
         try? fm.removeItem(at: folder(for: pending.app.id))
     }
 
     private static let pendingKey = "signed.pendingDeletes"
-    private static var pendingDeleteIDs: [UUID] {
-        get { (UserDefaults.standard.stringArray(forKey: pendingKey) ?? []).compactMap(UUID.init(uuidString:)) }
-        set { UserDefaults.standard.set(newValue.map(\.uuidString), forKey: pendingKey) }
+    private var pendingDeleteIDs: [UUID] {
+        get { (defaults.stringArray(forKey: Self.pendingKey) ?? []).compactMap(UUID.init(uuidString:)) }
+        set { defaults.set(newValue.map(\.uuidString), forKey: Self.pendingKey) }
     }
 }

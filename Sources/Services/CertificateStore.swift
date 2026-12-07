@@ -29,13 +29,15 @@ final class CertificateStore: ObservableObject {
 
     private let fm = FileManager.default
     private let root: URL
+    private let defaults: UserDefaults
     private let activeKey = "certificates.activeID"
 
-    init() {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         root = documents.appendingPathComponent("Certificates", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
-        if let raw = UserDefaults.standard.string(forKey: activeKey) {
+        if let raw = defaults.string(forKey: activeKey) {
             activeID = UUID(uuidString: raw)
         }
         migrateLegacyIfNeeded(documents: documents)
@@ -94,7 +96,7 @@ final class CertificateStore: ObservableObject {
 
     func setActive(_ id: UUID?) {
         activeID = id
-        UserDefaults.standard.set(id?.uuidString, forKey: activeKey)
+        defaults.set(id?.uuidString, forKey: activeKey)
     }
 
     /// The certificate already stored with exactly this .p12 and profile, if any.

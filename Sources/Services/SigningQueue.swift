@@ -29,6 +29,29 @@ struct SigningTask: Identifiable, Codable, Equatable {
     var installWhenDone: Bool? = nil
 }
 
+/// The committed outcome of one signing attempt. It outlives the queue entry and the live job,
+/// so a signing screen that is reopened (or was closed) still presents Install / Share actions.
+/// Contains no credential material.
+struct SigningAttemptResult: Equatable {
+    enum Outcome: Equatable {
+        /// The signed IPA is committed to `SignedAppsStore` under this ID.
+        case succeeded(signedAppID: UUID)
+        case failed(message: String)
+    }
+
+    let taskID: UUID
+    let attemptID: UUID
+    let appName: String
+    let outcome: Outcome
+    let logURL: URL?
+    let finishedAt: Date
+
+    var signedAppID: UUID? {
+        if case .succeeded(let id) = outcome { return id }
+        return nil
+    }
+}
+
 /// Runs sign jobs one at a time in the background and feeds results into SignedAppsStore.
 @MainActor
 final class SigningQueue: ObservableObject {
@@ -37,23 +60,34 @@ final class SigningQueue: ObservableObject {
     @Published private(set) var jobs: [UUID: SigningJob] = [:]
     /// Set when auto-install is on and a job finishes; RootView presents the install sheet.
     @Published var installRequest: SignedApp?
+    /// The last committed result per task, kept for this app session after the task and its live
+    /// job leave the queue. Cleared on retry (a new attempt) and on remove.
+    @Published private(set) var results: [UUID: SigningAttemptResult] = [:]
 
     private let certificates: CertificateStore
     private let library: LibraryStore
     private let signedApps: SignedAppsStore
     private let toasts: ToastCenter
     private let indexURL: URL
+    private let logFolder: URL?
+    private let runWorker: SigningWorkerRun
+    private let automaticallyProcesses: Bool
     private var isProcessing = false
 
-    init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, toasts: ToastCenter) {
+    init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, toasts: ToastCenter,
+         documents: URL? = nil, automaticallyProcesses: Bool = true,
+         runWorker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) }) {
         self.certificates = certificates
         self.library = library
         self.signedApps = signedApps
         self.toasts = toasts
-        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        self.automaticallyProcesses = automaticallyProcesses
+        self.runWorker = runWorker
+        let folder = (documents ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
             .appendingPathComponent("Signing", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         indexURL = folder.appendingPathComponent("queue.json")
+        logFolder = documents == nil ? nil : folder
 
         tasks = load().map { task in
             var task = task
@@ -64,7 +98,7 @@ final class SigningQueue: ObservableObject {
             return task
         }
         save()
-        Task { await process() }
+        scheduleProcessing()
     }
 
     var hasWork: Bool { !tasks.isEmpty }
@@ -101,19 +135,21 @@ final class SigningQueue: ObservableObject {
         withAnimation(Theme.spring) { tasks.append(task) }
         save()
         AppLog.info("Queued signing: \(task.name) (\(task.bundleID))")
-        Task { await process() }
+        scheduleProcessing()
     }
 
-    func retry(_ id: UUID) {
-        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+    func retry(_ id: UUID, playsHaptic: Bool = true) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .failed,
+              !needsCertificate(tasks[index]) else { return }
         withAnimation(Theme.spring) {
             tasks[index].status = .queued
             tasks[index].errorMessage = nil
         }
         jobs[id] = nil
+        results[id] = nil
         save()
-        Haptics.impact(.medium)
-        Task { await process() }
+        if playsHaptic { Haptics.impact(.medium) }
+        scheduleProcessing()
     }
 
     /// Removes a failed / queued task. Staged IPAs it owned are deleted too.
@@ -124,12 +160,67 @@ final class SigningQueue: ObservableObject {
         }
         withAnimation(Theme.spring) { tasks.removeAll { $0.id == id } }
         jobs[id] = nil
+        results[id] = nil
         save()
+    }
+
+    // MARK: Certificate reselection
+
+    /// True when the job's own certificate is gone. The queue never substitutes another identity:
+    /// the user must choose one explicitly (`retry(_:with:)`).
+    func needsCertificate(_ task: SigningTask) -> Bool {
+        !certificates.certificates.contains { $0.id == task.certificateID }
+    }
+
+    /// The pre-sign checks for running `task` with `certificate`, using the job's own options.
+    func issues(for task: SigningTask, certificate: Certificate) -> [SigningIssue] {
+        let udid = UserDefaults.standard.string(forKey: SettingsKeys.deviceUDID) ?? ""
+        switch task.source {
+        case .library(let appID):
+            guard let app = library.apps.first(where: { $0.id == appID }) else {
+                return [SigningIssue(severity: .error, message: "The imported IPA is gone. Import it again.")]
+            }
+            let compatibility = task.options.effectiveMode == .compatibility
+            let bundleID = compatibility || task.options.trimmedBundleID.isEmpty ? app.bundleID : task.options.trimmedBundleID
+            return SigningValidator.validate(
+                certificate: certificate, bundleID: bundleID, originalBundleID: app.bundleID,
+                extensionIDs: app.extensions, removeExtensions: compatibility ? false : task.options.removeExtensions,
+                udid: udid, mode: task.options.effectiveMode
+            )
+        case .signed:
+            return SigningValidator.validate(
+                certificate: certificate, bundleID: task.bundleID, originalBundleID: task.bundleID,
+                extensionIDs: [], removeExtensions: false, udid: udid, mode: task.options.effectiveMode
+            )
+        }
+    }
+
+    /// Retries a failed job with an explicitly chosen certificate after re-running the checks.
+    /// Returns the blocking issues instead of queuing when the certificate doesn't fit.
+    @discardableResult
+    func retry(_ id: UUID, with certificateID: UUID) -> [SigningIssue] {
+        guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .failed else {
+            return [SigningIssue(severity: .error, message: "This signing attempt is no longer available for retry.")]
+        }
+        guard let certificate = certificates.certificates.first(where: { $0.id == certificateID }) else {
+            return [SigningIssue(severity: .error, message: "That certificate is no longer available. Choose another certificate.")]
+        }
+        let errors = issues(for: tasks[index], certificate: certificate).filter { $0.severity == .error }
+        guard errors.isEmpty else { return errors }
+        tasks[index].certificateID = certificateID
+        retry(id, playsHaptic: false)
+        return []
     }
 
     // MARK: Processing
 
-    private func process() async {
+    private func scheduleProcessing() {
+        guard automaticallyProcesses else { return }
+        Task { await process() }
+    }
+
+    /// Drains queued work. Tests can drive this directly with automatic scheduling disabled.
+    func process() async {
         guard !isProcessing else { return }
         isProcessing = true
         defer { isProcessing = false }
@@ -147,8 +238,10 @@ final class SigningQueue: ObservableObject {
         guard let task = tasks.first(where: { $0.id == id }) else { return }
         setStatus(id, .running, error: nil)
 
-        guard let certificate = certificates.certificates.first(where: { $0.id == task.certificateID }) ?? certificates.active else {
-            fail(id, "The certificate for this job was removed. Pick another and retry.")
+        // Never fall back to the active certificate: signing with an identity the user didn't
+        // choose for this job is a silent substitution (CODEX-REVIEW P1).
+        guard let certificate = certificates.certificates.first(where: { $0.id == task.certificateID }) else {
+            fail(id, "The certificate for this job was removed. Choose a certificate, then retry.")
             return
         }
 
@@ -191,12 +284,16 @@ final class SigningQueue: ObservableObject {
             profileURL: certificates.profileURL(for: certificate.id),
             password: certificates.password(for: certificate.id) ?? "",
             options: task.options,
-            store: signedApps
+            store: signedApps,
+            runWorker: runWorker,
+            logFolder: logFolder
         )
 
         guard job.result == .success, let signed = job.signedApp else {
             let reason = job.errorMessage ?? "Signing failed."
             AppLog.error("Signing failed for \(task.name): \(reason)")
+            results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: task.name,
+                                               outcome: .failed(message: reason), logURL: job.logFileURL, finishedAt: Date())
             fail(id, reason)
             return
         }
@@ -210,6 +307,10 @@ final class SigningQueue: ObservableObject {
            let app = library.apps.first(where: { $0.id == appID }) {
             library.delete(app)
         }
+        // Commit the result before the live job leaves, so observers never see neither.
+        results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: signed.name,
+                                           outcome: .succeeded(signedAppID: signed.id), logURL: job.logFileURL,
+                                           finishedAt: Date())
         withAnimation(Theme.spring) { tasks.removeAll { $0.id == id } }
         jobs[id] = nil
         save()

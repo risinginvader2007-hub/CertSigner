@@ -51,7 +51,7 @@ final class SelfUpdateSigningTests: XCTestCase {
                 .write(to: fixtures.appendingPathComponent(output + ".log"), atomically: true, encoding: .utf8)
         }
         let result = try SigningWorker.run(input) { event in
-            if case .log(let text, let isError) = event { lines.add((isError ? "[error] " : "") + text) }
+            if let entry = event.logEntry { lines.add((entry.isError ? "[error] " : "") + entry.text) }
         }
         return (result, lines.items)
     }

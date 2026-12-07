@@ -32,7 +32,8 @@ struct SignAppSheet: View {
     /// Passed checks start collapsed; failing / unchecked ones are always open.
     @State private var expandedChecks: Set<String> = []
     /// True once the job is queued (the staged IPA must then be kept).
-    @State private var started = false
+    @State private var submission: SubmissionGate<UUID>?
+    private var started: Bool { submission?.hasSubmitted == true }
     @State private var shakes = 0
     @State private var appeared = false
 
@@ -91,7 +92,8 @@ struct SignAppSheet: View {
                         if !warnings.isEmpty { issueList(warnings, icon: "exclamationmark.triangle.fill", color: Theme.warning) }
                         if !errors.isEmpty { errorsSection }
                         afterSigningSection
-                        PrimaryButton(title: hasErrors ? "Fix the issues above" : "Sign", systemImage: "signature") { start() }
+                        PrimaryButton(title: hasErrors ? "Fix the issues above" : "Sign", systemImage: "signature",
+                                      playsActivationHaptic: false) { start() }
                             .disabled(hasErrors)
                             .shake(shakes)
                     }
@@ -463,6 +465,9 @@ struct SignAppSheet: View {
     }
 
     private func start() {
+        // One submission per presented request: a second tap (or Quick Sign's onAppear firing
+        // again) before the sheet finishes dismissing must not queue a duplicate job.
+        guard !started else { return }
         guard !hasErrors, let certificate else {
             Haptics.error()
             withAnimation(.linear(duration: 0.45)) { shakes += 1 }
@@ -476,9 +481,10 @@ struct SignAppSheet: View {
             finalOptions.bundleID = ""
             finalOptions.removeExtensions = false
         }
-        started = true
+        var gate = submission ?? SubmissionGate(request: app.id)
+        guard gate.submit(request: app.id, isEnabled: true) else { return }
+        submission = gate
         queue.enqueue(app: app, certificateID: certificate.id, options: finalOptions, installWhenDone: installAfter)
-        Haptics.impact(.medium)
         toasts.show("Signing \(app.name)…", kind: .info)
         router.attentionOnly = false
         withAnimation(Theme.spring) { router.tab = .library }

@@ -21,7 +21,15 @@ enum SigningError: LocalizedError {
 enum SigningEvent: Sendable {
     case step(SigningStep)
     case progress(Double)
+    case signerLog(String, isError: Bool)
     case log(String, isError: Bool)
+
+    var logEntry: (text: String, isError: Bool)? {
+        switch self {
+        case .log(let text, let isError), .signerLog(let text, let isError): return (text, isError)
+        default: return nil
+        }
+    }
 }
 
 struct SigningInput: Sendable {
@@ -56,7 +64,7 @@ extension SigningInput {
     }
 }
 
-/// Persisted signing logs: Documents/Logs/Signing/<signed app id>.log (failures: failed-<date>.log).
+/// Persisted signing logs live in Documents/Logs/Signing and are named by app or failed attempt.
 enum SigningLogStore {
     static var folder: URL {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -74,10 +82,19 @@ enum SigningLogStore {
     static func shareableCopy(of url: URL, appName: String) -> URL? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let safe = appName.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
-        let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(safe.isEmpty ? "App" : safe)-signing-log.txt")
-        try? FileManager.default.removeItem(at: destination)
-        return (try? FileManager.default.copyItem(at: url, to: destination)) != nil ? destination : nil
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CertSigner-LogShares", isDirectory: true)
+            .appendingPathComponent(url.deletingPathExtension().lastPathComponent, isDirectory: true)
+        let destination = directory.appendingPathComponent("\(safe.isEmpty ? "App" : safe)-signing-log.txt")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.copyItem(at: url, to: destination)
+            }
+            return destination
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -87,6 +104,8 @@ struct SigningOutput: Sendable {
     let version: String
     let size: Int64
 }
+
+typealias SigningWorkerRun = @Sendable (SigningInput, @escaping (SigningEvent) -> Void) throws -> SigningOutput
 
 /// Thread-safe "only report meaningful changes" helper for progress callbacks.
 private final class ProgressThrottle: @unchecked Sendable {
@@ -204,7 +223,7 @@ enum SigningWorker {
             ) { line, isError in
                 let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
-                log(text, error: isError)
+                emit(.signerLog(text, isError: isError))
                 counterLock.lock()
                 lines += 1
                 let value = 0.40 + 0.45 * (1 - exp(-lines / 25))
@@ -219,10 +238,9 @@ enum SigningWorker {
         // What each bundle was actually signed as, read back from its executable's signature.
         log("Signed identity per bundle:")
         for line in SignedIdentity.summaryLines(appURL: appURL) { log("  \(line)") }
-        throttle.report(0.85)
-
         // 4. Packaging (85 – 100%)
         emit(.step(.packaging))
+        throttle.report(0.85)
         log("Compressing Payload…")
         do {
             try? fm.removeItem(at: input.outputURL)
@@ -250,7 +268,11 @@ enum SigningWorker {
 /// Observable state for one signing run, driven by `SigningWorker`.
 @MainActor
 final class SigningJob: ObservableObject {
+    /// One job object per signing attempt; a retry creates a new job and a new attempt ID.
+    let attemptID = UUID()
     @Published private(set) var step: SigningStep?
+    /// Attempt-wide progress. Stays below 1 until the signed app is committed to the store, so a
+    /// full bar always means a real result (CODEX-REVIEW P1).
     @Published private(set) var progress: Double = 0
     @Published private(set) var log: [LogLine] = []
     @Published private(set) var result: AnimatedResultIcon.Result?
@@ -259,6 +281,15 @@ final class SigningJob: ObservableObject {
     @Published private(set) var isRunning = false
     /// The saved signing log once the job finished (success or failure).
     @Published private(set) var logFileURL: URL?
+    /// Monotonic time of the last real zsign line, or of entry into the signer phase.
+    private(set) var lastSignerActivity: TimeInterval?
+
+    /// The highest progress the worker can report before the result is committed.
+    static let uncommittedCeiling = 0.99
+
+    /// zsign gives no measurable progress: its stage is estimated from log output, so screens show
+    /// it as indeterminate (or explicitly labelled) rather than as a measured percentage.
+    var isProgressEstimated: Bool { isRunning && step == .signing }
 
     func reset() {
         step = nil
@@ -268,6 +299,7 @@ final class SigningJob: ObservableObject {
         errorMessage = nil
         signedApp = nil
         logFileURL = nil
+        lastSignerActivity = nil
     }
 
     func run(
@@ -279,9 +311,11 @@ final class SigningJob: ObservableObject {
         profileURL: URL,
         password: String,
         options: SigningOptions,
-        store: SignedAppsStore
+        store: SignedAppsStore,
+        runWorker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) },
+        logFolder: URL? = nil
     ) async {
-        guard !isRunning else { return }
+        guard !isRunning, result == nil else { return }
         reset()
         isRunning = true
         defer { isRunning = false }
@@ -298,13 +332,23 @@ final class SigningJob: ObservableObject {
 
         let worker = Task.detached(priority: .userInitiated) { () throws -> SigningOutput in
             defer { sink?.finish() }
-            return try SigningWorker.run(input) { event in _ = sink?.yield(event) }
+            return try runWorker(input) { event in _ = sink?.yield(event) }
         }
 
         for await event in events {
             switch event {
-            case .step(let newStep): step = newStep
-            case .progress(let value): progress = value
+            case .step(let newStep):
+                if newStep == .signing { lastSignerActivity = ProcessInfo.processInfo.systemUptime }
+                step = newStep
+            case .progress(let value):
+                // Monotonic within the attempt, and never complete before the commit below.
+                if step != .signing, value.isFinite {
+                    let next = max(progress, min(value, Self.uncommittedCeiling))
+                    if next != progress { progress = next }
+                }
+            case .signerLog(let text, isError: let isError):
+                lastSignerActivity = ProcessInfo.processInfo.systemUptime
+                log.append(LogLine(text: text, isError: isError))
             case .log(let text, isError: let isError): log.append(LogLine(text: text, isError: isError))
             }
         }
@@ -325,21 +369,19 @@ final class SigningJob: ObservableObject {
                 size: output.size,
                 sourceAppID: app.id
             )
-            store.add(record, iconSource: iconURL)
+            try store.add(record, iconSource: iconURL)
             signedApp = record
             progress = 1
             result = .success
-            Haptics.success()
-            saveLog(app: app, to: SigningLogStore.url(forSignedApp: signedID))
+            saveLog(app: app, to: (logFolder ?? SigningLogStore.folder).appendingPathComponent("\(signedID.uuidString).log"))
         } catch {
             store.discard(signedID)
             let message = error.localizedDescription
             log.append(LogLine(text: "error: \(message)", isError: true))
             errorMessage = message
             result = .failure
-            Haptics.error()
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-            saveLog(app: app, to: SigningLogStore.folder.appendingPathComponent("failed-\(stamp).log"))
+            saveLog(app: app, to: (logFolder ?? SigningLogStore.folder).appendingPathComponent("failed-\(stamp)-\(attemptID.uuidString).log"))
         }
     }
 
