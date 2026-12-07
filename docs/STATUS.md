@@ -170,7 +170,8 @@ Full list: `gh run list -R risinginvader2007-hub/CertSigner -w "Build IPA" -b ma
 - The build → commit mapping is recoverable from `gh run list` (table above), contrary to §11.
 - backloop.dev's certificate is expired (not mentioned in the handover).
 - Node is not on the Bash tool's PATH in the Claude Code environment.
-- A local `latest` tag may lag behind GitHub's; trust `gh release view latest`.
+- Releases after build 115 get their own tag (`build-N`) and earlier ones are kept; `gh release view`
+  (no tag) shows the release marked Latest, which is what the in-app updater reads.
 - `DESIGN.md` (and commit `5bf84b8`'s message) said the background holds still during accent
   changes; the code keeps drifting and redraws for the fade. `DESIGN.md` was corrected.
 

@@ -35,6 +35,18 @@ final class UpdateServiceTests: XCTestCase {
         XCTAssertNil(try UpdateRules.update(release: release(), manifest: manifest(build: 91), installedBuild: 92))
     }
 
+    /// Releases are kept, one tag per build (build-N); the API's latest release is offered from its own tag,
+    /// and a kept older release is never offered as an update.
+    func testPerBuildReleaseTagsAreTrustedAndNeverDowngrade() throws {
+        let base = "https://github.com/risinginvader2007-hub/CertSigner/releases/download/"
+        let update = try UpdateRules.update(release: release(url: base + "build-120/CertSigner.ipa"),
+                                            manifest: manifest(build: 120), installedBuild: 115)
+        XCTAssertEqual(update?.build, 120)
+        XCTAssertEqual(update?.ipaURL.deletingLastPathComponent().lastPathComponent, "build-120")
+        XCTAssertNil(try UpdateRules.update(release: release(url: base + "build-115/CertSigner.ipa"),
+                                            manifest: manifest(build: 115), installedBuild: 120))
+    }
+
     func testBuildsBeforeTheUpdaterCountAsOlder() {
         XCTAssertEqual(UpdateRules.build(from: "1"), 1)
         XCTAssertEqual(UpdateRules.build(from: nil), 0)

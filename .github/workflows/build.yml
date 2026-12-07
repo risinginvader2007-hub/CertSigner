@@ -65,7 +65,7 @@ jobs:
           if [ -f .github/release-notes.md ]; then
             cp .github/release-notes.md notes.txt
           else
-            prev=$(gh release view latest -R "${{ github.repository }}" --json targetCommitish -q .targetCommitish 2>/dev/null || true)
+            prev=$(gh release view -R "${{ github.repository }}" --json targetCommitish -q .targetCommitish 2>/dev/null || true)
             if [ -n "$prev" ] && [ "$prev" != "$GITHUB_SHA" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
               git log --no-merges --format='%s' "$prev..$GITHUB_SHA" > notes.txt
             else
@@ -87,8 +87,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest -R "${{ github.repository }}" --yes --cleanup-tag || true
-          gh release create latest CertSigner.ipa update.json -R "${{ github.repository }}" \
+          # Every build keeps its own release (tag build-N), so earlier builds stay available for rollback.
+          # --latest makes it the release the in-app updater reads (api .../releases/latest); the updater only
+          # offers a higher build number, so kept releases are never offered as a downgrade.
+          gh release create "build-${{ github.run_number }}" CertSigner.ipa update.json -R "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "CertSigner (build ${{ github.run_number }})" \
             --notes-file release-body.md \
@@ -115,7 +117,7 @@ jobs:
         if: needs.build.result != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download latest -R "${{ github.repository }}" -p CertSigner.ipa -D web/site/app
+        run: gh release download -R "${{ github.repository }}" -p CertSigner.ipa -D web/site/app
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 3.1.74

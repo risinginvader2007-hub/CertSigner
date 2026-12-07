@@ -149,8 +149,8 @@ on mismatch (the original behaviour).
 ## 4b. In-app updates (`UpdateService`, `UpdateSheet`)
 
 - **Release side:** `build.yml` stamps `CFBundleVersion` = the Build IPA run number
-  (`CURRENT_PROJECT_VERSION`) and publishes `update.json` next to `CertSigner.ipa` on the `latest`
-  release (`.github/scripts/make-update-json.py`): `schema`, `build`, `version`, `commit`,
+  (`CURRENT_PROJECT_VERSION`) and publishes `update.json` next to `CertSigner.ipa` on a new
+  release per build (tag `build-<run_number>`, marked Latest) (`.github/scripts/make-update-json.py`): `schema`, `build`, `version`, `commit`,
   `bundleID`, `minimumOS`, `ipa {name, size, sha256}`, `published`, `notes` (commits since the
   previous release, or `.github/release-notes.md` when present). The step fails if the IPA's build
   number isn't the run number.
@@ -174,7 +174,8 @@ on mismatch (the original behaviour).
   install; on the next launch, if the running build is ≥ it, "Updated to build N" is shown and
   `Caches/Updates` is deleted.
 - **Limits:** the user confirms the iOS prompt (no silent install, no private APIs); builds before
-  the updater report build 1 and must be updated once by hand; no rollback (one rolling release).
+  the updater report build 1 and must be updated once by hand; no in-app rollback (the updater only offers a higher build); earlier releases
+  are kept, so a previous build can be reinstalled from its release.
 
 ## 5. Theme and background
 
@@ -232,8 +233,8 @@ in the README.
 
 - **`build.yml` ("Build IPA")** — push to `main`, or `workflow_dispatch` (input `web_only`):
   - `build` (macos-latest): xcodegen → unsigned Release `xcodebuild -sdk iphoneos` → zip `Payload/`
-    → `CertSigner.ipa`. On `main` it replaces the `latest` release ("CertSigner (build
-    <run_number>)").
+    → `CertSigner.ipa`. On `main` it creates release `build-<run_number>` ("CertSigner (build
+    <run_number>)", marked Latest); earlier releases are kept for rollback.
   - `web` (ubuntu): IPA (from this build, or from the latest release when web-only) → WASM build
     (OpenSSL cached) → Playwright → fixtures → `node --test tests/*.test.mjs`. Artifacts
     `web-site`, `web-test-screenshots`.
@@ -252,7 +253,7 @@ in the README.
 
 ## 8. Infrastructure and external services
 
-- **GitHub:** public repo `risinginvader2007-hub/CertSigner`; Releases (`latest`), Pages (source:
+- **GitHub:** public repo `risinginvader2007-hub/CertSigner`; Releases (one per build, `build-N`; build 115 and earlier use the old `latest` tag), Pages (source:
   GitHub Actions), Actions. Repository **variable** `RELAY_URL =
   https://get-certsigner.risinginvader2007.workers.dev`. No repository secrets.
 - **Cloudflare:** Worker `get-certsigner` on the `risinginvader2007` workers.dev subdomain, KV
