@@ -13,6 +13,7 @@ struct SearchView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var repositories: RepositoryStore
     @State private var query = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
@@ -51,63 +52,85 @@ struct SearchView: View {
                             title: "Search",
                             message: "Find signed apps by name or bundle ID, certificates by nickname or team, and apps in your sources."
                         )
-                        .listRowBackground(Color.clear)
+                        .padding(.top, Space.x6)
+                        .prismPlainRow()
                     }
                 } else if apps.isEmpty && matchingCertificates.isEmpty && sourceApps.isEmpty {
                     Section {
-                        Text("No results for “\(query)”.")
-                            .foregroundColor(.secondary)
+                        VStack(spacing: Space.x2) {
+                            Image(systemName: "magnifyingglass").font(.title2.weight(.light)).foregroundStyle(Prism.ink3)
+                            Text("No results for \u{201C}\(query)\u{201D}.")
+                                .font(.subheadline)
+                                .foregroundStyle(Prism.ink2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Space.x8)
+                        .prismPlainRow()
                     }
                 } else {
                     if !apps.isEmpty {
-                        Section("Signed Apps") {
+                        Section {
                             ForEach(apps) { app in
                                 NavigationLink(value: Route.app(app.id)) {
                                     HStack(spacing: Space.x3) {
-                                        AppIconView(image: signedApps.icons[app.id], name: app.name, size: 40)
-                                        VStack(alignment: .leading, spacing: Space.hair) {
-                                            Text(app.name).font(.body.weight(.semibold))
-                                            Text(app.bundleID).font(.caption).foregroundColor(.secondary).identifierText()
+                                        PrismLitIcon(id: app.id, image: signedApps.icons[app.id], name: app.name, size: 40)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(app.name).font(.body.weight(.medium)).foregroundStyle(Prism.ink).lineLimit(1)
+                                            Text(app.bundleID).font(Prism.Typeface.footnote).foregroundStyle(Prism.ink2).identifierText()
                                         }
-                                        Spacer()
-                                        CertificateStatusBadge(status: app.status())
+                                        Spacer(minLength: Space.x2)
+                                        PrismValidity(days: Self.days(app.expiresAt), warnBelow: CertificateStatus.warningThresholdDays)
                                     }
+                                    .frame(minHeight: 52)
                                 }
+                                .prismSourceRow()
                             }
+                        } header: {
+                            SectionHeader("Signed apps")
                         }
                     }
                     if !sourceApps.isEmpty {
-                        Section("Sources") {
+                        Section {
                             ForEach(sourceApps) { entry in
                                 NavigationLink(value: Route.sourceApp(entry.repo.id, entry.app.id)) {
                                     SourceAppRow(repo: entry.repo, app: entry.app, showsSource: true)
                                 }
+                                .prismSourceRow()
                             }
+                        } header: {
+                            SectionHeader("In your sources")
                         }
                     }
                     if !matchingCertificates.isEmpty {
-                        Section("Certificates") {
+                        Section {
                             ForEach(matchingCertificates) { certificate in
                                 NavigationLink(value: Route.certificate(certificate.id)) {
                                     HStack(spacing: Space.x3) {
-                                        CertificateGlyph(seed: certificate.nickname, size: 36)
-                                        VStack(alignment: .leading, spacing: Space.hair) {
-                                            Text(certificate.displayName).font(.body.weight(.semibold)).identifierText(minimumScale: 0.85)
+                                        PrismSealTile(side: 36)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(certificate.displayName).font(.body.weight(.medium)).foregroundStyle(Prism.ink)
+                                                .identifierText(minimumScale: 0.85)
                                             Text(certificate.profile?.teamName ?? "Unknown team")
-                                                .font(.caption).foregroundColor(.secondary)
+                                                .font(Prism.Typeface.footnote).foregroundStyle(Prism.ink2)
                                         }
-                                        Spacer()
-                                        CertificateStatusBadge(status: certificate.status())
+                                        Spacer(minLength: Space.x2)
+                                        PrismValidity(days: Self.days(certificate.expirationDate), warnBelow: CertificateStatus.warningThresholdDays)
                                     }
+                                    .frame(minHeight: 52)
                                 }
+                                .prismSourceRow()
                             }
+                        } header: {
+                            SectionHeader("Certificates")
                         }
                     }
                 }
                 }
-                .softRowSeparators()
             }
-            .animation(Theme.spring, value: trimmed)
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(PrismGround())
+            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: trimmed.isEmpty)
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Apps, certificates and sources")
             .onChange(of: query) { sourceSearch.query = $0 }
@@ -115,6 +138,7 @@ struct SearchView: View {
                 sourceSearch.update(list.flatMap { repo in repo.apps.map { SourceEntry(repo: repo, app: $0) } })
             }
             .navigationDestination(for: Route.self) { route in
+                // (Search results push without a zoom: the list rows are not shared elements.)
                 switch route {
                 case .app(let id): SignedAppDetailView(appID: id)
                 case .certificate(let id): CertificateDetailView(certificateID: id)
@@ -122,5 +146,12 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    /// Whole days left, −1 once expired (PrismValidity).
+    static func days(_ date: Date?) -> Int? {
+        guard let date else { return nil }
+        if date < Date() { return -1 }
+        return max(0, Int(ceil(date.timeIntervalSinceNow / 86_400)))
     }
 }
