@@ -75,8 +75,6 @@ struct LibraryView: View {
     @EnvironmentObject private var toasts: ToastCenter
     @EnvironmentObject private var router: TabRouter
     @EnvironmentObject private var importer: ImportCoordinator
-    @Environment(\.themeAccent) private var accent
-
     @AppStorage("library.signedSort") private var sort: SignedSort = .date
     @State private var statusFilter: StatusFilter = .all
     @State private var certificateFilter: UUID?
@@ -87,6 +85,7 @@ struct LibraryView: View {
     @State private var logTarget: LogTarget?
     /// Rows currently playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
+    @State private var showPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var zoom
 
@@ -131,27 +130,30 @@ struct LibraryView: View {
             List {
                 Group {
                 if queue.tasks.isEmpty && signedApps.apps.isEmpty {
-                    Section {
-                        EmptyStateView(
-                            systemImage: "square.stack.3d.up",
-                            title: "Your library is empty",
-                            message: "Import an IPA from Home. While it signs it shows up here, then lands in Signed Apps.",
-                            actionTitle: "Go to Home",
-                            action: { withAnimation(Theme.spring) { router.tab = .home } }
-                        )
-                        .emptyStateEntrance()
-                        .listRowBackground(Color.clear)
-                    }
+                    EmptyStateView(
+                        systemImage: "square.and.arrow.down",
+                        title: "Your library is empty",
+                        message: "Import an IPA or get one from a source. Signed apps show up here with the days they have left.",
+                        actionTitle: "Import an IPA",
+                        actionSystemImage: "square.and.arrow.down",
+                        action: { showPicker = true },
+                        secondaryTitle: "Browse Sources",
+                        secondaryAction: { withAnimation(Theme.spring) { router.tab = .sources } }
+                    )
+                    .emptyStateEntrance()
+                    .padding(.top, Space.x8)
+                    .prismPlainRow()
                 } else {
+                    filterRow
+                        .prismPlainRow(top: Space.x2, bottom: Space.x2)
                     if !queue.tasks.isEmpty { signingSection }
                     signedSection(apps)
                 }
                 }
-                .softRowSeparators()
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(AuroraBackground(intensity: 0.55))
+            .background(PrismGround())
             .animation(Theme.spring, value: queue.tasks.map(\.id))
             .animation(DeleteMotion.collapse, value: apps.map(\.id))
             .librarySearchable(text: $search)
@@ -160,13 +162,27 @@ struct LibraryView: View {
             .toolbar { toolbar }
             .navigationDestination(for: UUID.self) { id in
                 SignedAppDetailView(appID: id)
-                    .zoomTransition(id: id, in: zoom)
+                    .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
             }
             .sheet(item: $installTarget) { app in
                 InstallSheet(app: app).sheetChrome()
             }
             .sheet(item: $logTarget) { target in
                 SigningLogSheet(taskID: target.id).sheetChrome()
+            }
+            .sheet(isPresented: $showPicker) {
+                DocumentPicker(
+                    contentTypes: [.item],
+                    onPick: { url in
+                        showPicker = false
+                        Task {
+                            await importer.importIPA(from: url, name: url.lastPathComponent, moveSource: true, quickSign: false,
+                                                     library: library, toasts: toasts)
+                        }
+                    },
+                    onCancel: { showPicker = false }
+                )
+                .ignoresSafeArea()
             }
             // Delete from the detail screen: it pops first, then the row leaves here.
             .onReceive(RowDeleteRequests.shared.$requested) { ids in
@@ -180,6 +196,21 @@ struct LibraryView: View {
                 }
             }
         }
+    }
+
+    /// Status segments with live counts (PrismF-Library): All · Expiring · Expired, plus Valid.
+    private var filterRow: some View {
+        let all = signedApps.apps
+        let count: (StatusFilter) -> Int = { filter in all.filter { filter.matches($0.status()) }.count }
+        return SlidingSegmentedControl(
+            selection: $statusFilter,
+            options: StatusFilter.allCases.map { filter in
+                let n = count(filter)
+                let title = filter == .valid || n == 0 && filter != .all ? filter.shortTitle : "\(filter.shortTitle) \(n)"
+                return .init(value: filter, title: title)
+            },
+            accessibilityTitle: "Status"
+        )
     }
 
     private func reload() async {
@@ -222,13 +253,15 @@ struct LibraryView: View {
 
     private var signingSection: some View {
         Section {
+            SectionHeader("Signing")
+                .prismPlainRow(top: Space.x3, bottom: Space.x1)
             ForEach(queue.tasks) { task in
                 SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task))
-                    .listRowBackground(RowSurface())
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if queue.jobs[task.id] != nil { logTarget = LogTarget(id: task.id) }
                     }
+                    .prismPlainRow()
                     .swipeActions(edge: .trailing) {
                         if task.status != .running {
                             Button(role: .destructive) {
@@ -240,8 +273,6 @@ struct LibraryView: View {
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-        } header: {
-            Text("Signing")
         }
     }
 
@@ -256,33 +287,53 @@ struct LibraryView: View {
 
     private func signedSection(_ apps: [SignedApp]) -> some View {
         Section {
+            if !queue.tasks.isEmpty && !signedApps.apps.isEmpty {
+                SectionHeader("Signed apps") {
+                    Text("\(apps.count)").monospacedDigit().numericTransition().foregroundStyle(Prism.ink2)
+                }
+                .opacity(lastSignedAppLeaving ? 0 : 1)
+                .prismPlainRow(top: Space.x4, bottom: Space.x1)
+            }
             if router.attentionOnly {
                 Button {
                     withAnimation(Theme.spring) { router.attentionOnly = false }
                 } label: {
-                    Label("Showing items that need attention. Tap to show all.", systemImage: "line.3.horizontal.decrease.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(Theme.warning)
+                    HStack(spacing: Space.x2) {
+                        Image(systemName: "clock")
+                        Text("Showing apps that need attention")
+                        Spacer(minLength: Space.x2)
+                        Text("Show All").foregroundStyle(Prism.ink)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Prism.warn)
+                    .padding(.horizontal, Space.x4)
+                    .frame(minHeight: 44)
+                    .prismContent(cornerRadius: Prism.Radius.row, shadowed: false)
                 }
+                .buttonStyle(PressableButtonStyle(scale: 0.98))
+                .prismPlainRow()
             }
             if apps.isEmpty {
                 if signedApps.apps.isEmpty {
                     Text("Nothing signed yet. Finished jobs appear here.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .padding(.vertical, Space.x2)
+                        .foregroundStyle(Prism.ink2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Space.x4)
                         .emptyStateEntrance()
+                        .prismPlainRow()
                 } else {
-                    VStack(spacing: Space.x2) {
-                        Image(systemName: "magnifyingglass").font(.title2).foregroundColor(.secondary)
-                        Text("No signed apps match your filters.")
+                    VStack(spacing: Space.x3) {
+                        Image(systemName: "magnifyingglass").font(.title2.weight(.light)).foregroundStyle(Prism.ink3)
+                        Text("No signed apps match.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Prism.ink2)
                         Button("Clear Filters") { clearFilters() }
-                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.app(.secondary, size: .compact))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.x3)
+                    .padding(.vertical, Space.x8)
+                    .prismPlainRow()
                 }
             } else {
                 ForEach(apps) { app in
@@ -292,11 +343,11 @@ struct LibraryView: View {
                         fileURL: signedApps.ipaURL(for: app),
                         onOpen: { path.append(app.id) },
                         onInstall: { installTarget = app },
-                        onResign: { resign(app) }
+                        onResign: { resign(app) },
+                        zoom: reduceMotion ? nil : zoom
                     )
                     .deleteExit(deletePhases[app.id])
-                    .zoomSource(id: app.id, in: zoom)
-                    .listRowBackground(RowSurface().deleteExit(deletePhases[app.id]))
+                    .prismPlainRow()
                     .swipeActions(edge: .trailing) {
                         // Not `role: .destructive`: that makes List remove the row itself before the dissolve plays.
                         Button {
@@ -310,24 +361,19 @@ struct LibraryView: View {
                         Button {
                             resign(app)
                         } label: {
-                            Label("Re-sign", systemImage: "arrow.triangle.2.circlepath")
+                            Label("Re-sign", systemImage: "checkmark.seal")
                         }
-                        .tint(.indigo)
+                        .tint(Prism.rgb(0x1B2134))
+                        Button {
+                            installTarget = app
+                        } label: {
+                            Label("Install", systemImage: "arrow.down.to.line")
+                        }
+                        .tint(Prism.rgb(0x4A5163))
                     }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
-        } header: {
-            HStack {
-                Text("Signed Apps")
-                Spacer()
-                if !signedApps.apps.isEmpty {
-                    Text("\(apps.count)")
-                        .monospacedDigit()
-                        .numericTransition()
-                }
-            }
-            .opacity(lastSignedAppLeaving ? 0 : 1)
         }
     }
 
@@ -358,16 +404,15 @@ struct LibraryView: View {
             Button {
                 showFilters = true
             } label: {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.body.weight(.semibold))
-                    .foregroundColor(isFiltering ? .white : accent)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(isFiltering ? accent : Color.clear))
+                Image(systemName: "arrow.up.arrow.down")
                     .glassIconButton()
-                    .clipShape(Circle())
-                    .contentShape(Circle())
+                    .overlay(alignment: .topTrailing) {
+                        if isFiltering {
+                            Circle().fill(Prism.ink).frame(width: 7, height: 7).offset(x: 2, y: -2)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
-            .buttonStyle(PressableButtonStyle(scale: 0.9))
             .sheet(isPresented: $showFilters) {
                 LibraryFilterSheet(
                     sort: $sort,
@@ -379,7 +424,15 @@ struct LibraryView: View {
                 )
                 .sheetChrome()
             }
-            .accessibilityLabel("Sort and filter")
+            .accessibilityLabel(isFiltering ? "Sort and filter, filters on" : "Sort and filter")
+        }
+        ToolbarItem(placement: .navigationBarTrailing) {
+            Button {
+                showPicker = true
+            } label: {
+                Image(systemName: "plus").glassIconButton()
+            }
+            .accessibilityLabel("Import an IPA")
         }
     }
 }
@@ -429,9 +482,9 @@ private struct SigningRowContent: View {
 
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeGradient) private var gradient
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var choosingCertificate = false
+    @State private var spin = false
 
     private var statusText: String {
         if failed { return task.errorMessage ?? "Failed" }
@@ -445,63 +498,50 @@ private struct SigningRowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             HStack(spacing: Space.x3) {
-                AppIconView(image: icon, name: task.name, size: 46)
-                VStack(alignment: .leading, spacing: Space.x1) {
+                AppIconView(image: icon, name: task.name, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(task.name)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Prism.ink)
                         .lineLimit(1)
                     Text(statusText)
-                        .font(.caption)
-                        .foregroundColor(failed ? Theme.danger : .secondary)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(failed ? Prism.bad : Prism.ink2)
                         .lineLimit(failed ? 3 : 1)
                 }
                 Spacer(minLength: 8)
                 if failed {
-                    Image(systemName: "exclamationmark.octagon.fill")
-                        .font(.title2)
-                        .foregroundColor(Theme.danger)
-                        .symbolBounce(value: failed)
-                        .ambientGlow(Theme.danger, radius: 8, opacity: 0.4)
+                    PrismCheck(state: .bad)
                         .transition(.scale)
                 } else if task.status == .running, let progress {
-                    ProgressRing(progress: progress, lineWidth: 5, showsPercentage: false)
-                        .frame(width: 34, height: 34)
+                    ProgressRing(progress: progress, lineWidth: 3.5, showsPercentage: false)
+                        .frame(width: 30, height: 30)
                         .overlay(
                             Text("\(Int(progress * 100))")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .font(.system(size: 10, weight: .semibold))
                                 .monospacedDigit()
+                                .foregroundStyle(Prism.ink)
                         )
                 } else if task.status == .running {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    PrismCheck(state: .now)
+                        .rotationEffect(.degrees(spin ? 360 : 0))
+                        .onAppear {
+                            guard !reduceMotion else { return }
+                            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { spin = true }
+                        }
+                        .accessibilityHidden(true)
                 } else {
                     Image(systemName: "clock")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                        .symbolPulse()
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Prism.ink3)
                 }
             }
-            if task.status == .running {
-                HStack(spacing: Space.x2) {
-                    ForEach(SigningStep.allCases) { candidate in
-                        if candidate == step {
-                            // Current step: gradient with a moving sheen.
-                            Capsule()
-                                .fill(LinearGradient(colors: gradient, startPoint: .leading, endPoint: .trailing))
-                                .frame(height: 5)
-                                .shimmering()
-                                .shadow(color: accent.opacity(0.45), radius: 4)
-                        } else {
-                            Capsule()
-                                .fill(stepColor(candidate))
-                                .frame(height: 5)
-                        }
-                    }
-                }
-                .animation(Theme.spring, value: step)
-                .accessibilityHidden(true)
+            if task.status == .running, let progress {
+                ProgressBar(progress: progress)
+                    .accessibilityHidden(true)
             }
             if failed {
-                HStack(spacing: Space.x3) {
+                HStack(spacing: Space.x2) {
                     // A job whose certificate is gone never retries with another identity on its
                     // own: the user picks one and the pre-sign checks run again.
                     let needsCertificate = queue.needsCertificate(task)
@@ -510,29 +550,28 @@ private struct SigningRowContent: View {
                     } label: {
                         Label(needsCertificate ? "Choose Certificate" : "Retry",
                               systemImage: needsCertificate ? "person.text.rectangle" : "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, Space.x3)
-                            .padding(.vertical, Space.x2)
-                            .background(Capsule().fill(accent.opacity(0.15)))
                     }
-                    Button(role: .destructive) {
+                    .buttonStyle(.app(.tinted, size: .compact))
+                    Button {
                         queue.remove(task.id)
                     } label: {
                         Label("Remove", systemImage: "trash")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, Space.x3)
-                            .padding(.vertical, Space.x2)
-                            .background(Capsule().fill(Theme.danger.opacity(0.12)))
                     }
-                    Spacer()
+                    .buttonStyle(.app(.tinted, size: .compact))
+                    .environment(\.themeAccent, Theme.danger)
+                    Spacer(minLength: 0)
                     Text("Tap for log")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .font(Prism.Typeface.caption)
+                        .foregroundStyle(Prism.ink3)
                 }
-                .buttonStyle(.borderless)
+                .padding(.leading, 56)
             }
         }
-        .padding(.vertical, Space.x1)
+        .padding(.leading, Space.x3)
+        .padding(.trailing, 14)
+        .padding(.vertical, Space.x3 - 2)
+        .frame(minHeight: Prism.Metrics.appRowHeight)
+        .prismContent(cornerRadius: Prism.Radius.row)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(task.name), \(statusText)")
         .sheet(isPresented: $choosingCertificate) {
@@ -544,14 +583,11 @@ private struct SigningRowContent: View {
         }
     }
 
-    private func stepColor(_ candidate: SigningStep) -> Color {
-        guard let step else { return Color.primary.opacity(0.1) }
-        if candidate.rawValue < step.rawValue { return Theme.success }
-        if candidate == step { return accent }
-        return Color.primary.opacity(0.1)
-    }
 }
 
+/// Prism app row (PrismF-Library): its own glass card, the icon lit by its colour, name, version ·
+/// certificate, and the days left (neutral when healthy, glyph + colour when it needs attention).
+/// Install / Re-sign / Share stay one gesture away: swipe and the context menu.
 struct SignedAppListRow: View {
     let app: SignedApp
     let icon: UIImage?
@@ -559,96 +595,94 @@ struct SignedAppListRow: View {
     let onOpen: () -> Void
     let onInstall: () -> Void
     let onResign: () -> Void
-
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeOnAccent) private var onAccent
-    @Environment(\.themeGradient) private var gradient
-
-    private var lifetimeRemaining: Double? {
-        guard let expires = app.expiresAt, expires > app.signedAt else { return nil }
-        let total = expires.timeIntervalSince(app.signedAt)
-        return max(0, min(1, expires.timeIntervalSinceNow / total))
-    }
+    /// The shared-element namespace: the icon zooms into the detail screen (iOS 18+).
+    var zoom: Namespace.ID? = nil
 
     private var daysLeft: Int? {
-        app.expiresAt.map { max(0, Int(ceil($0.timeIntervalSinceNow / 86_400))) }
+        guard let expires = app.expiresAt else { return nil }
+        if expires < Date() { return -1 }
+        return max(0, Int(ceil(expires.timeIntervalSinceNow / 86_400)))
     }
 
-    private var ringColor: Color {
-        switch app.status() {
-        case .valid: return Theme.success
-        case .expiringSoon: return Theme.warning
-        case .expired: return Theme.danger
-        case .unknown: return .secondary
-        }
+    private var meta: String {
+        "\(app.version) · \(Certificate.friendlyName(app.certificateName))"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
+        Button(action: onOpen) {
             HStack(spacing: Space.x3) {
-                AppIconView(image: icon, name: app.name, size: 52)
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(app.name)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(1)
-                    Text("v\(app.version) · \(Certificate.friendlyName(app.certificateName))")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .identifierText()
-                    HStack(spacing: Space.x2) {
-                        CertificateStatusBadge(status: app.status())
-                        if let expires = app.expiresAt {
-                            Text(expires.expiryCountdown())
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
+                Group {
+                    if let zoom {
+                        PrismLitIcon(id: app.id, image: icon, name: app.name, size: 44)
+                            .prismZoomSource(.appIcon(app.id), namespace: zoom, enabled: true)
+                    } else {
+                        PrismLitIcon(id: app.id, image: icon, name: app.name, size: 44)
                     }
                 }
-                Spacer(minLength: 4)
-                ExpiryRing(remaining: lifetimeRemaining, days: daysLeft, color: ringColor)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(.secondary.opacity(0.6))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Prism.ink)
+                        .lineLimit(1)
+                    Text(meta)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(Prism.ink2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: Space.x2)
+                PrismValidity(days: daysLeft, warnBelow: CertificateStatus.warningThresholdDays)
+                PrismChevron()
             }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onOpen)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Shows details")
-
-            HStack(spacing: Space.x2) {
-                Button(action: onInstall) {
-                    actionLabel("Install", systemImage: "arrow.down.app.fill", filled: true)
-                        .glassShine(in: Capsule(), sweep: false)
-                }
-                .buttonStyle(ShinePressStyle(shape: Capsule(), scale: 0.95))
-                Button(action: onResign) {
-                    actionLabel("Re-sign", systemImage: "arrow.triangle.2.circlepath", filled: false)
-                }
-                ShareLink(item: fileURL) {
-                    actionLabel("Share", systemImage: "square.and.arrow.up", filled: false)
-                }
-            }
-            .buttonStyle(.borderless)
+            .padding(.leading, Space.x3)
+            .padding(.trailing, 14)
+            .frame(minHeight: Prism.Metrics.appRowHeight)
+            .background(alignment: .topLeading) { PrismRowGlow(id: app.id, image: icon) }
+            .prismContent(cornerRadius: Prism.Radius.row)
+            .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.row, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.row, style: .continuous))
         }
-        .padding(.vertical, Space.x2)
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .contextMenu {
+            Button(action: onInstall) { Label("Install", systemImage: "arrow.down.to.line") }
+            Button(action: onResign) { Label("Re-sign", systemImage: "checkmark.seal") }
+            ShareLink(item: fileURL) { Label("Share IPA", systemImage: "square.and.arrow.up") }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows details. Swipe for Install, Re-sign and Delete.")
+        .accessibilityAction(named: "Install", onInstall)
+        .accessibilityAction(named: "Re-sign", onResign)
     }
+}
 
-    private func actionLabel(_ title: String, systemImage: String, filled: Bool) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.x2)
-            .foregroundColor(filled ? onAccent : accent)
-            .frame(minHeight: 36)
-            .background(
-                Capsule().fill(filled
-                    ? AnyShapeStyle(LinearGradient(colors: gradient, startPoint: .leading, endPoint: .trailing))
-                    : AnyShapeStyle(accent.opacity(0.14)))
-            )
-            .overlay(Capsule().strokeBorder(Color.white.opacity(filled ? 0.3 : 0.08), lineWidth: 0.75))
+/// The tinted light an app row's icon casts on its glass: one soft blurred ellipse, clamped so any
+/// icon colour stays calm.
+struct PrismRowGlow: View {
+    let id: UUID
+    let image: UIImage?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if !reduceTransparency, let color = IconLight.color(for: id, image: image) {
+            Ellipse()
+                .fill(color)
+                .frame(width: 140, height: 110)
+                .offset(x: -36, y: -26)
+                .blur(radius: 24)
+                .opacity(scheme == .dark ? 0.20 : 0.13)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// A row of a plain Prism list: no system background or separator, 16 pt side margins.
+    func prismPlainRow(top: CGFloat = 4, bottom: CGFloat = 4) -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: top, leading: Prism.Metrics.margin, bottom: bottom, trailing: Prism.Metrics.margin))
     }
 }
 
@@ -660,6 +694,7 @@ struct SigningLogSheet: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var signedApps: SignedAppsStore
     @EnvironmentObject private var toasts: ToastCenter
+    @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
     @State private var appName = "App"
     @State private var choosingCertificate = false
@@ -715,14 +750,22 @@ struct SigningLogSheet: View {
                             if missing { choosingCertificate = true } else { queue.retry(taskID) }
                         }
                     }
+                    if let footer {
+                        Text(footer)
+                            .font(Prism.Typeface.footnote)
+                            .foregroundStyle(Prism.ink2)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                .padding(Theme.padding)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.top, Space.x2)
+                .padding(.bottom, Space.x6)
             }
             .background(PrismGround())
             .onReceive(queue.$jobs) { jobs in
                 if let job = jobs[taskID] { heldJob = job }
             }
-            .navigationTitle(task?.name ?? result?.appName ?? "Signing")
+            .navigationTitle("Signing")
             .onAppear {
                 appName = task?.name ?? result?.appName ?? appName
                 switch task?.source {
@@ -739,10 +782,33 @@ struct SigningLogSheet: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                // Signing keeps running in the queue: "Hide" while it works, "Done" once settled.
+                if isSettled {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }.fontWeight(.semibold)
+                    }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Hide") { dismiss() }
+                    }
                 }
             }
+        }
+    }
+
+    private var isSettled: Bool {
+        if let result, task == nil || result.attemptID == displayedJob?.attemptID || displayedJob == nil { return true }
+        return task?.status == .failed || (task == nil && displayedJob == nil)
+    }
+
+    /// "With Personal Development · 212 days left" (fictional example): which identity signs.
+    private var footer: String? {
+        guard let task, !isSettled, let certificate = certificates.certificates.first(where: { $0.id == task.certificateID })
+        else { return nil }
+        switch certificate.status() {
+        case .valid(let days), .expiringSoon(let days): return "With \(certificate.displayName) · \(days) days left"
+        case .expired: return "With \(certificate.displayName) · expired"
+        case .unknown: return "With \(certificate.displayName)"
         }
     }
 }
@@ -790,7 +856,7 @@ private struct SigningResultActions: View {
                     ShareLink(item: signedApps.ipaURL(for: app)) {
                         Label("Share IPA", systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(.app(.secondary))
+                    .buttonStyle(.app(.plain, size: .medium))
                 } else {
                     EmptyStateView(systemImage: "checkmark.circle", title: "Finished", message: "The signed app was deleted.")
                 }
@@ -916,7 +982,6 @@ struct LibraryFilterSheet: View {
     let onClear: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.themeAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -945,13 +1010,12 @@ struct LibraryFilterSheet: View {
                             VStack(spacing: 0) {
                                 certificateRow(id: nil, name: "All Certificates")
                                 ForEach(certificates, id: \.id) { item in
-                                    SoftDivider()
+                                    PrismHairline(inset: 0)
                                     certificateRow(id: item.id, name: item.name)
                                 }
                             }
                             .padding(.horizontal, Space.x4)
-                            .cardBackground()
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                            .prismContent()
                         }
                     }
                     if isFiltering {
@@ -988,7 +1052,7 @@ struct LibraryFilterSheet: View {
                 Spacer(minLength: Space.x2)
                 Image(systemName: "checkmark")
                     .font(.body.weight(.bold))
-                    .foregroundColor(accent)
+                    .foregroundStyle(Prism.ink)
                     .scaleEffect(selected ? 1 : 0.3)
                     .opacity(selected ? 1 : 0)
                     .animation(reduceMotion ? Motion.fade : Motion.bouncy, value: selected)
