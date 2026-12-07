@@ -95,9 +95,10 @@ struct InstallSheet: View {
         .onChange(of: session.phase.isSuccess) { installed in
             autoCloseTask?.cancel()
             guard installed, autoClose, session.appID == app.id else { return }
+            let generation = session.generation
             autoCloseTask = Task {
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
-                guard !Task.isCancelled, session.phase.isSuccess else { return }
+                guard !Task.isCancelled, session.generation == generation, session.phase.isSuccess, session.appID == app.id else { return }
                 dismiss() // the success haptic already played when iOS took the app
 
             }

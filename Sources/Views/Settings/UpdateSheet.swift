@@ -23,6 +23,7 @@ struct UpdateSheet: View {
     /// The app log, for "Share Log" when the check itself fails.
     @State private var appLogURL: URL?
     @AppStorage(SettingsKeys.autoCloseInstall) private var autoClose = true
+    @State private var autoCloseTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -84,12 +85,18 @@ struct UpdateSheet: View {
         }
         // iOS has the update: close the sheet like the normal install sheet does (failures stay open).
         .onChange(of: install.phase) { phase in
-            guard autoClose, phase.isSuccess, updates.runState == .installing else { return }
-            Task {
+            autoCloseTask?.cancel()
+            guard autoClose, phase.isSuccess, updates.runState == .installing,
+                  let appID = updates.trackedInstallAppID, install.appID == appID else { return }
+            let generation = install.generation
+            autoCloseTask = Task {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
-                if install.phase.isSuccess { dismiss() }
+                guard !Task.isCancelled, install.generation == generation, install.phase.isSuccess,
+                      install.appID == appID, updates.trackedInstallAppID == appID else { return }
+                dismiss()
             }
         }
+        .onDisappear { autoCloseTask?.cancel() }
     }
 
     // MARK: Pieces

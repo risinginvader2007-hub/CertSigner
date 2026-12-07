@@ -81,7 +81,8 @@ final class InstallSession: ObservableObject {
     @Published private(set) var installHintIsWarning = false
 
     private var server: LocalHTTPServer?
-    private var generation = 0
+    private(set) var generation = 0
+    private var promptGeneration: Int?
     private var timers: [Task<Void, Never>] = []
     private var shutdownTask: Task<Void, Never>?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -111,8 +112,15 @@ final class InstallSession: ObservableObject {
         appID == id && phase.isActive
     }
 
-    /// User cancelled / closed: stop and forget, so the next Install starts fresh.
+    /// Opens the itms-services link. A seam for deterministic cancellation tests.
+    var openSystemURL: @MainActor (URL) async -> Bool = { await UIApplication.shared.open($0) }
+    /// Semi-Local's api.palera.in reachability check (nil = reachable). A seam for tests.
+    var checkManifestService: @MainActor () async -> String? = { await InstallManifest.checkManifestService() }
+
+    /// User cancelled / closed: stop and forget, so the next Install starts fresh. Advancing the
+    /// generation invalidates every suspended step of the cancelled session (CODEX-REVIEW P1).
     func cancel() {
+        generation += 1
         stop()
         phase = .idle
         appID = nil
@@ -148,16 +156,21 @@ final class InstallSession: ObservableObject {
             // 1. Pick the method and (for HTTPS) the server certificate.
             var certificate: ServerCertificate?
             if method != .semiLocal {
-                certificate = await serverCertificate(method: method, certificates: certificates)
+                certificate = await serverCertificate(method: method, certificates: certificates, session: session)
+                guard session == generation else { return }
                 if certificate == nil && method == .localHTTPS {
                     throw InstallError.noServerCertificate("Add your own certificate in Settings → Install, or switch to Semi-Local.")
                 }
             }
             if certificate == nil {
                 // Semi-Local depends on api.palera.in: check it answers before relying on it.
-                if let problem = await InstallManifest.checkManifestService() {
+                let problem = await checkManifestService()
+                guard session == generation else { return }
+                if let problem {
                     note("api.palera.in didn't respond: \(problem)", error: true)
-                    if paleraFallback, let local = await serverCertificate(method: .automatic, certificates: certificates, forceRefresh: true) {
+                    if paleraFallback, let local = await serverCertificate(method: .automatic, certificates: certificates,
+                                                                          session: session, forceRefresh: true) {
+                        guard session == generation else { return }
                         note("Falling back to Fully Local (\(local.hostname)) so the install doesn't depend on api.palera.in")
                         certificate = local
                     } else {
@@ -183,8 +196,8 @@ final class InstallSession: ObservableObject {
             }
             self.server = server
             let port = try await server.start(avoiding: lastPort)
-            lastPort = port
             guard session == generation else { server.stop(); return }
+            lastPort = port
 
             let token = UUID().uuidString.lowercased()
             manifestPath = "/\(token)/manifest.plist"
@@ -224,7 +237,7 @@ final class InstallSession: ObservableObject {
             // 3. Hand off to iOS.
             guard let itms = InstallManifest.itmsURL(manifestURL: manifestURL) else { throw InstallError.openFailed }
             itmsURL = itms
-            try await openPrompt(itms)
+            try await openPrompt(itms, session: session)
         } catch {
             guard session == generation else { return }
             fail(error.localizedDescription)
@@ -234,18 +247,34 @@ final class InstallSession: ObservableObject {
     /// Opens the same itms-services link again (the server is still listening).
     func reopenPrompt() {
         guard let itmsURL, server != nil else { return }
-        note("Reopening the install prompt")
+        let session = generation
         Task { @MainActor in
-            do { try await openPrompt(itmsURL) } catch { fail(error.localizedDescription) }
+            guard session == generation, case .stalled = phase else { return }
+            note("Reopening the install prompt")
+            do {
+                try await openPrompt(itmsURL, session: session)
+            } catch {
+                guard session == generation else { return }
+                fail(error.localizedDescription)
+            }
         }
     }
 
-    private func openPrompt(_ itms: URL) async throws {
+    /// Every step re-checks ownership after the suspension: a cancelled or replaced session never
+    /// changes phase, schedules timers or logs as if it were current.
+    private func openPrompt(_ itms: URL, session: Int) async throws {
+        guard session == generation, promptGeneration != session else { return }
+        promptGeneration = session
+        defer { if promptGeneration == session { promptGeneration = nil } }
         phase = .waitingForPrompt
-        let opened = await UIApplication.shared.open(itms)
+        startPromptTimers()
+        let opened = await openSystemURL(itms)
+        guard session == generation else { return }
+        // Network callbacks can move to manifest, transfer or a terminal phase before open returns.
+        // Leave those phases and their watchdogs alone even if UIKit reports a late failure.
+        guard phase == .waitingForPrompt else { return }
         guard opened else { throw InstallError.openFailed }
         note("Opened the install link; waiting for iOS to ask for the \(usesLocalManifest ? "manifest" : "app")…")
-        startPromptTimers()
     }
 
     func stop() {
@@ -271,7 +300,7 @@ final class InstallSession: ObservableObject {
 
     // MARK: Certificates
 
-    private func serverCertificate(method: InstallMethod, certificates: ServerCertificateStore,
+    private func serverCertificate(method: InstallMethod, certificates: ServerCertificateStore, session: Int,
                                    forceRefresh: Bool = false) async -> ServerCertificate? {
         if let preferred = certificates.preferred { return preferred }
         let recheckDue = certificates.lastBackloopAttempt
@@ -284,6 +313,7 @@ final class InstallSession: ObservableObject {
         do {
             _ = try await certificates.refreshBackloop(timeout: method == .automatic ? 8 : 20)
         } catch {
+            guard session == generation else { return nil }
             note(error.localizedDescription, error: method == .localHTTPS)
         }
         return certificates.preferred
@@ -330,7 +360,7 @@ final class InstallSession: ObservableObject {
                 }
             } else if path == payloadPath {
                 note("iOS requested the app (\(method))")
-                if method == "GET", !phase.isSuccess {
+                if method == "GET", phase.isActive {
                     cancelTimers()
                     lastProgressAt = Date()
                     phase = .downloading(lastProgress)
@@ -338,27 +368,29 @@ final class InstallSession: ObservableObject {
                 }
             }
         case .payloadProgress(let value):
-            guard !phase.isSuccess else { return }
-            if case .failed = phase { return }
+            guard phase.isActive else { return }
             lastProgressAt = Date()
             guard value - lastProgress >= 0.01 || value >= 1 else { return }
             lastProgress = value
             phase = .downloading(value)
         case .payloadCompleted:
+            guard phase.isActive else { return }
             note("App sent to iOS; iOS is installing it")
             phase = .installing
             Haptics.success()
             cancelTimers()
             confirmInstalled()
             // Keep the server briefly in case iOS retries, then shut down cleanly.
+            let session = generation
             shutdownTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
-                if Task.isCancelled { return }
-                self?.server?.stop()
-                self?.server = nil
-                self?.note("Server stopped")
+                guard let self, !Task.isCancelled, self.generation == session else { return }
+                self.server?.stop()
+                self.server = nil
+                self.note("Server stopped")
             }
         case .payloadFailed(let reason):
+            guard phase.isActive else { return }
             fail("Sending the app failed: \(reason)")
         case .requestDetail(let text):
             AppLog.info("install: request \(text)")
@@ -460,6 +492,7 @@ final class InstallSession: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        generation += 1
         note(message, error: true)
         phase = .failed(message)
         Haptics.error()
