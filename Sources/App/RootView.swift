@@ -182,7 +182,6 @@ private struct NativeTabShell: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .onChange(of: router.tab) { _ in Haptics.selection() }
     }
 }
 #endif

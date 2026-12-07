@@ -18,50 +18,20 @@ struct Card<Content: View>: View {
 }
 
 extension View {
-    /// Layered surface: depth fill, soft inner top highlight, gradient hairline border, gentle shadow.
+    /// Prism content glass (M1).
     func cardBackground(cornerRadius: CGFloat = Theme.corner) -> some View {
         modifier(CardSurface(cornerRadius: cornerRadius))
     }
 }
 
+/// Every card is Prism content glass (M1): a fill with a neutral rim and one shadow, no blur.
+/// `glow` is kept for source compatibility; Prism has no coloured glows on content.
 struct CardSurface: ViewModifier {
     var cornerRadius: CGFloat
     var glow: Color? = nil
 
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let dark = scheme == .dark
-        let strong = contrast == .increased
-        return content
-            .background(
-                ZStack {
-                    // The shadow belongs to the single base shape (cheap path shadow) rather than
-                    // to the layered group, which needed an offscreen pass per card.
-                    shape.fill(Theme.surface)
-                        .shadow(color: (glow ?? .black).opacity(glow == nil ? (dark ? 0.35 : 0.07) : 0.28),
-                                radius: glow == nil ? 14 : 18, x: 0, y: glow == nil ? 6 : 8)
-                    // Inner highlight: light catching the top edge.
-                    shape.fill(
-                        LinearGradient(colors: [Color.white.opacity(dark ? 0.055 : 0.5), .clear],
-                                       startPoint: .top, endPoint: .center)
-                    )
-                }
-            )
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: strong
-                            ? [Color.primary.opacity(0.35), Color.primary.opacity(0.25)]
-                            : [Color.white.opacity(dark ? 0.14 : 0.9), Color.primary.opacity(dark ? 0.04 : 0.07)],
-                        startPoint: .top, endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-                .allowsHitTesting(false)
-            )
+        content.modifier(PrismContentSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
 }
 

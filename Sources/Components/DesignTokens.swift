@@ -160,3 +160,87 @@ private struct ElevationShadow: ViewModifier {
         }
     }
 }
+
+// MARK: - Prism
+
+/// Prism design tokens (DESIGN.md, design-lab/PRISM-SPEC.md). Optical glass lit by one key light
+/// from the top-left: pearl ground in light mode, obsidian in dark. Spectral colour is reserved for
+/// signature objects (certificate slab, signing instrument, progress, the primary button's and the
+/// selected lens's lower-right rim). Every value here is a token; components never use raw ones.
+enum Prism {
+    // Ink: ink2 ≥ 7:1 and ink3 ≥ 4.5:1 on the ground.
+    static let ink = dynamic(light: 0x0B1020, dark: 0xF4F6FB)
+    static let ink2 = dynamic(light: 0x4A5163, dark: 0xA8AFC0)
+    static let ink3 = dynamic(light: 0x6B7285, dark: 0x878EA1)
+    static let ink4 = dynamic(light: 0x9AA0B0, dark: 0x5E6476)
+
+    /// Status colours are always paired with a glyph and a word (`PrismStatusLabel`).
+    static let ok = dynamic(light: 0x0E8A5F, dark: 0x4CD6A0)
+    static let warn = dynamic(light: 0xA35F00, dark: 0xFFBE5C)
+    static let bad = dynamic(light: 0xD12F45, dark: 0xFF6B7A)
+
+    /// The soft spectrum, in order (rose → amber → citrine → mint → sky → periwinkle → lilac).
+    static let spectrum: [Color] = [0xFF7C98, 0xFFC071, 0xF6DE6A, 0x6FDCA6, 0x5CCBF6, 0x7887FF, 0xB497FF].map(Prism.rgb)
+    /// Closed loop for angular gradients (first stop repeated).
+    static let spectrumLoop: [Color] = spectrum + [spectrum[0]]
+
+    /// Label on the primary crystal (white on smoked, ink on pearl).
+    static let onPrimary = dynamic(light: 0xFFFFFF, dark: 0x0B1020)
+
+    /// Hairlines between rows inside one surface.
+    static let line = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.075, darkAlpha: 0.075)
+    static let line2 = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.13, darkAlpha: 0.15)
+    /// Recessed wells: fields, segment tracks, progress tracks.
+    static let well = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
+    /// Opaque grounds for Reduce Transparency.
+    static let groundSolid = dynamic(light: 0xF2F3F8, dark: 0x0A0B10)
+    static let surfaceSolid = dynamic(light: 0xFFFFFF, dark: 0x15171F)
+
+    enum Radius {
+        static let tile: CGFloat = 8
+        static let field: CGFloat = 16
+        static let row: CGFloat = 20
+        static let smallCard: CGFloat = 22
+        static let card: CGFloat = 24
+        static let slab: CGFloat = 30
+    }
+
+    enum Metrics {
+        static let margin: CGFloat = 16
+        static let rowHeight: CGFloat = 52
+        static let appRowHeight: CGFloat = 64
+        static let minTarget: CGFloat = 44
+    }
+
+    /// Capsule button heights (the hit area is never below 44 pt).
+    enum ButtonHeight {
+        static let large: CGFloat = 54
+        static let medium: CGFloat = 44
+        static let small: CGFloat = 34
+    }
+
+    /// SF Pro through Dynamic Type text styles. Readouts scale with `@ScaledMetric` in their views.
+    enum Typeface {
+        static let largeTitle = Font.largeTitle.weight(.bold)
+        static let title2 = Font.title2.weight(.semibold)
+        static let title3 = Font.title3.weight(.semibold)
+        static let headline = Font.headline
+        static let body = Font.body
+        static let footnote = Font.footnote
+        static let section = Font.footnote.weight(.semibold)
+        static let caption = Font.caption.weight(.medium)
+        static let identifier = Font.system(.footnote, design: .monospaced)
+    }
+
+    static func rgb(_ hex: Int) -> Color {
+        Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
+    static func dynamic(light: Int, dark: Int, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        func ui(_ hex: Int, _ alpha: CGFloat) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+        }
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark, darkAlpha) : ui(light, lightAlpha) })
+    }
+}

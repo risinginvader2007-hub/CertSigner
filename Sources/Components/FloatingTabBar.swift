@@ -51,14 +51,9 @@ struct FloatingTabBar: View {
             }
         }
         .background {
-            // ONE pill that slides from tab to tab (gradient-tinted glass, lit edge, soft glow).
-            Capsule()
-                .fill(LinearGradient(colors: gradient.map { $0.opacity(0.22) },
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Capsule().strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.35), accent.opacity(0.25)],
-                                   startPoint: .top, endPoint: .bottom), lineWidth: Border.width))
-                .shadow(color: accent.opacity(0.3), radius: 10, y: 2)
+            // ONE Prism lens that slides from tab to tab; its spectral tint lives inside its own
+            // lower-right rim (no underline). iOS 26+ uses the system tab bar instead.
+            PrismLens()
                 .matchedGeometryEffect(id: selection, in: namespace, properties: .frame, isSource: false)
         }
         .animation(reduceMotion ? Motion.fade : Motion.selection, value: selection)
@@ -86,11 +81,11 @@ struct FloatingTabBar: View {
                         .frame(width: 30, height: 24)
                     if badge > 0 {
                         Text("\(badge)")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, Space.x1)
                             .frame(minWidth: 17, minHeight: 17)
-                            .background(Capsule().fill(Theme.danger))
+                            .background(Capsule().fill(Prism.bad))
                             .offset(x: 10, y: -6)
                             .transition(.scale.combined(with: .opacity))
                     }
@@ -98,9 +93,9 @@ struct FloatingTabBar: View {
                         .offset(x: 3, y: -1)
                 }
                 Text(tab.title)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
             }
-            .foregroundColor(selected ? accent : .secondary)
+            .foregroundStyle(selected ? Prism.ink : Prism.ink3)
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.vertical, Space.hair)
             .background(
@@ -119,22 +114,12 @@ struct FloatingTabBar: View {
 
 // MARK: - Glass styling
 
-/// Pre-iOS 26 stand-in for Liquid Glass: material, faint white stroke, top highlight, soft shadow.
+/// Pre-iOS 26 stand-in for Liquid Glass: Prism's functional-glass fallback (material, rim, glow).
 private struct LegacyGlass<S: InsettableShape>: ViewModifier {
     let shape: S
 
     func body(content: Content) -> some View {
-        content
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(
-                shape.fill(
-                    LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0)],
-                                   startPoint: .top, endPoint: .center)
-                )
-                .allowsHitTesting(false)
-            )
-            .overlay(shape.strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
-            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 5)
+        content.modifier(PrismGlass(shape: shape))
     }
 }
 
@@ -181,14 +166,10 @@ extension View {
         #endif
     }
 
-    /// SF Rounded everywhere (fontDesign needs iOS 16.1).
-    @ViewBuilder
+    /// The app-wide type design. Prism uses SF Pro (the system default design), so this is the one
+    /// place that would change it again; it no longer forces SF Rounded.
     func roundedDesign() -> some View {
-        if #available(iOS 16.1, *) {
-            self.fontDesign(.rounded)
-        } else {
-            self
-        }
+        self
     }
 }
 

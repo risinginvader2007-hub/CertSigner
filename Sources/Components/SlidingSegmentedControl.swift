@@ -1,17 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Segmented control: ONE highlight capsule slides between equal-width segments
-/// (matchedGeometryEffect follower), labels cross-fade between selected / secondary colours, a
-/// light haptic on tap, drag across to scrub, clipped to its capsule, 44 pt+ tall, read by
-/// VoiceOver as an adjustable picker. Reduce Motion: the highlight cross-fades instead of sliding.
-///
-/// Inside a scrolling form, a vertical (or mostly vertical) swipe that starts on the control
-/// scrolls the form on that same swipe and changes nothing: the control's pan recognizer declines
-/// such a pan before it begins (`SegmentGestureLayer`).
-///
-/// The highlight follows a local copy of the selection, so it animates even when the binding is
-/// backed by @AppStorage (whose writes don't carry the animation transaction).
+/// System segmented picker on iOS 26, Prism lens with the existing horizontal UIKit scrubber on older releases.
 struct SlidingSegmentedControl<Value: Hashable>: View {
     struct Option: Identifiable {
         let value: Value
@@ -22,139 +12,177 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
 
     @Binding var selection: Value
     let options: [Option]
-    /// VoiceOver name of the control ("Appearance", "Sort by"…).
     var accessibilityTitle: String = "Options"
 
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeGradient) private var gradient
-    @Environment(\.themeOnAccent) private var onAccent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var isEnabled
-    @Namespace private var namespace
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Picker(accessibilityTitle, selection: $selection) {
+                ForEach(options) { option in
+                    if let symbol = option.systemImage {
+                        Label(option.title, systemImage: symbol).tag(option.value)
+                    } else {
+                        Text(option.title).tag(option.value)
+                    }
+                }
+            }
+            .pickerStyle(.segmented)
+        } else {
+            legacy
+        }
+        #else
+        legacy
+        #endif
+    }
 
-    @State private var shown: Value?
+    private var legacy: some View {
+        LegacyPrismSegment(selection: $selection, options: options, accessibilityTitle: accessibilityTitle)
+    }
+}
+
+private struct LegacyPrismSegment<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [SlidingSegmentedControl<Value>.Option]
+    let accessibilityTitle: String
+    @State private var interaction: SelectionInteraction<Value>
+    @State private var slot: CGFloat?
     @State private var width: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var current: Value { shown ?? selection }
-    private var animation: Animation { reduceMotion ? Motion.fade : Motion.selection }
+    init(selection: Binding<Value>, options: [SlidingSegmentedControl<Value>.Option], accessibilityTitle: String) {
+        _selection = selection
+        _interaction = State(initialValue: SelectionInteraction(committed: selection.wrappedValue))
+        self.options = options
+        self.accessibilityTitle = accessibilityTitle
+    }
+
+    private var available: Bool { isEnabled && scenePhase == .active }
+    private var animation: Animation { PrismMotion.animation(.selection, reduceMotion: reduceMotion) }
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(options) { option in
-                segment(option)
+                let selected = option.value == interaction.displayed
+                HStack(spacing: Space.x1 + 2) {
+                    if let symbol = option.systemImage { Image(systemName: symbol) }
+                    Text(option.title).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .font(TypeScale.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? Prism.ink : Prism.ink2)
+                .padding(.horizontal, Space.x2)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if reduceMotion {
+                        PrismLens().opacity(selected ? 1 : 0).animation(animation, value: selected)
+                    }
+                }
             }
         }
         .background(alignment: .leading) {
-            if !reduceMotion, options.contains(where: { $0.value == current }) {
-                highlight
-                    .matchedGeometryEffect(id: current, in: namespace, properties: .frame, isSource: false)
+            if !reduceMotion, let selectedIndex = options.firstIndex(where: { $0.value == interaction.displayed }) {
+                GeometryReader { proxy in
+                    let segment = proxy.size.width / CGFloat(options.count)
+                    PrismLens(lifted: interaction.isDragging)
+                        .frame(width: segment, height: proxy.size.height)
+                        .offset(x: (direction == .rightToLeft ? -1 : 1) * segment * (slot ?? CGFloat(selectedIndex)))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .background(GeometryReader { proxy in
+            Color.clear.onAppear { width = proxy.size.width }
+                .onChange(of: proxy.size.width) { width = $0 }
+        })
+        .overlay {
+            if available && !options.isEmpty {
+                SegmentGestureLayer(onTap: { x in
+                    if let index = index(at: x) { commit(index) }
+                }, onScrub: scrub, onDragEnd: { x, velocity in
+                    if let index = index(at: x) { commit(index, dragVelocity: velocity) }
+                    else { cancel() }
+                })
+                .accessibilityHidden(true)
             }
         }
         .padding(Space.x1)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(SemanticColor.hairline, lineWidth: Border.width))
-        .clipShape(Capsule())
-        .contentShape(Capsule())
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { width = geo.size.width }
-                .onChange(of: geo.size.width) { width = $0 }
-        })
-        // Taps and scrubbing come from UIKit recognizers, so a vertical pan can be declined before
-        // it begins and the enclosing form scrolls on that same swipe.
-        .overlay(
-            SegmentGestureLayer(onTap: { x in commit(index(at: x)) }, onScrub: scrub)
-                .allowsHitTesting(isEnabled)
-        )
+        .prismGlass(in: Capsule())
         .opacity(isEnabled ? 1 : 0.5)
-        .onChange(of: selection) { newValue in
-            guard shown != newValue else { return }
-            withAnimation(animation) { shown = newValue }
+        .onChange(of: selection) { value in
+            guard interaction.committed != value else { return }
+            withAnimation(animation) { interaction.synchronize(to: value); slot = nil }
         }
+        .onChange(of: available) { if !$0 { cancel() } }
+        .onChange(of: options.map(\.value)) { _ in cancel() }
+        .onChange(of: reduceMotion) { _ in cancel() }
+        .onDisappear { interaction.cancel(); slot = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle)
-        .accessibilityValue(options.first { $0.value == current }?.title ?? "")
-        .accessibilityHint("Swipe up or down to change")
-        .accessibilityAdjustableAction { direction in
-            guard let index = options.firstIndex(where: { $0.value == current }) else { return }
-            switch direction {
-            case .increment: commit(min(index + 1, options.count - 1))
-            case .decrement: commit(max(index - 1, 0))
+        .accessibilityValue(options.first { $0.value == selection }?.title ?? "")
+        .accessibilityAdjustableAction { adjustment in
+            guard available, let index = options.firstIndex(where: { $0.value == selection }) else { return }
+            switch adjustment {
+            case .increment: if index + 1 < options.count { commit(index + 1) }
+            case .decrement: if index > 0 { commit(index - 1) }
             @unknown default: break
             }
         }
     }
 
-    private var highlight: some View {
-        Capsule()
-            .fill(LinearGradient(colors: gradient, startPoint: .leading, endPoint: .trailing))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: Border.width))
-            .shadow(color: accent.opacity(0.3), radius: 6, y: 2)
+    private func rawSlot(at x: CGFloat) -> CGFloat? {
+        guard available, !options.isEmpty, width > 0, x.isFinite else { return nil }
+        let logicalX = direction == .rightToLeft ? width - x : x
+        return min(CGFloat(options.count), max(0, logicalX / width * CGFloat(options.count)))
     }
 
-    private func segment(_ option: Option) -> some View {
-        let selected = option.value == current
-        return HStack(spacing: Space.x1 + 2) {
-            if let image = option.systemImage {
-                Image(systemName: image)
-                    .symbolBounce(value: selected)
-            }
-            Text(option.title)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .font(TypeScale.subheadline.weight(.semibold))
-        .foregroundColor(selected ? onAccent : SemanticColor.textSecondary)
-        .padding(.horizontal, Space.x2)
-        .frame(maxWidth: .infinity, minHeight: 40)
-        .background {
-            if reduceMotion {
-                highlight.opacity(selected ? 1 : 0)
-            }
-        }
-        .background(
-            Color.clear.matchedGeometryEffect(id: option.value, in: namespace, properties: .frame, isSource: true)
-        )
-        .contentShape(Rectangle())
+    private func index(at x: CGFloat) -> Int? {
+        rawSlot(at: x).map { min(Int($0), options.count - 1) }
     }
 
-    // MARK: Interaction
-
-    private func index(at x: CGFloat) -> Int {
-        guard !options.isEmpty, width > 0 else { return 0 }
-        let segmentWidth = width / CGFloat(options.count)
-        return min(max(Int(x / segmentWidth), 0), options.count - 1)
-    }
-
-    /// A deliberate horizontal pan (vertical ones never begin) previews the segment under the
-    /// finger, commits where it's released, and restores the highlight if the system cancels it.
     private func scrub(_ phase: SegmentGestureLayer.Phase, x: CGFloat) {
-        switch phase {
-        case .changed:
-            let target = options[index(at: x)].value
-            guard target != current else { return }
-            Haptics.selection()
-            withAnimation(animation) { shown = target }
-        case .ended:
-            commit(index(at: x))
-        case .cancelled:
-            restoreHighlight()
+        guard phase == .changed, let raw = rawSlot(at: x) else { cancel(); return }
+        let value = options[min(Int(raw), options.count - 1)].value
+        let position = min(CGFloat(options.count - 1), max(0, raw - 0.5))
+        if !interaction.isDragging {
+            withAnimation(animation) {
+                interaction.begin(at: value)
+                slot = reduceMotion ? nil : position
+            }
+        } else {
+            var tracking = Transaction()
+            tracking.disablesAnimations = !reduceMotion
+            withTransaction(tracking) {
+                interaction.move(to: value)
+                slot = reduceMotion ? nil : position
+            }
         }
     }
 
-    private func restoreHighlight() {
-        guard shown != selection else { return }
-        withAnimation(animation) { shown = selection }
-    }
-
-    private func commit(_ index: Int) {
+    private func commit(_ index: Int, dragVelocity: CGFloat? = nil) {
+        guard available, options.indices.contains(index),
+              dragVelocity == nil || interaction.isDragging else { return }
         let target = options[index].value
-        let changed = target != selection
-        if target != current || changed { Haptics.impact(.light) }
-        withAnimation(animation) {
-            shown = target
-            if changed { selection = target }
+        let settle: Animation
+        if let slot, let dragVelocity, width > 0 {
+            let velocity = (direction == .rightToLeft ? -dragVelocity : dragVelocity) * CGFloat(options.count) / width
+            settle = PrismMotion.selectionRelease(velocity: velocity, distance: CGFloat(index) - slot, reduceMotion: reduceMotion)
+        } else {
+            settle = animation
         }
+        let changed = withAnimation(settle) {
+            let changed = dragVelocity == nil ? interaction.activate(target) : interaction.finish(at: target)
+            slot = nil
+            if changed { selection = target }
+            return changed
+        }
+        if changed { Haptics.selection() }
+    }
+
+    private func cancel() {
+        withAnimation(animation) { interaction.cancel(); slot = nil }
     }
 }
 
@@ -178,10 +206,11 @@ enum ScrubIntent {
 /// The enclosing scroll view waits for this pan to decline (instantly for a vertical swipe), so a
 /// horizontal scrub doesn't also move the page. Hidden from VoiceOver (the control is adjustable).
 struct SegmentGestureLayer: UIViewRepresentable {
-    enum Phase { case changed, ended, cancelled }
+    enum Phase: Equatable { case changed, ended, cancelled }
 
     var onTap: (CGFloat) -> Void
     var onScrub: (Phase, CGFloat) -> Void
+    var onDragEnd: ((CGFloat, CGFloat) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -194,6 +223,7 @@ struct SegmentGestureLayer: UIViewRepresentable {
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        tap.require(toFail: pan)
         view.addGestureRecognizer(pan)
         view.addGestureRecognizer(tap)
         return view
@@ -217,7 +247,12 @@ struct SegmentGestureLayer: UIViewRepresentable {
             let x = recognizer.location(in: recognizer.view).x
             switch recognizer.state {
             case .began, .changed: layer.onScrub(.changed, x)
-            case .ended: layer.onScrub(.ended, x)
+            case .ended:
+                if let onDragEnd = layer.onDragEnd {
+                    onDragEnd(x, recognizer.velocity(in: recognizer.view).x)
+                } else {
+                    layer.onScrub(.ended, x)
+                }
             case .cancelled, .failed: layer.onScrub(.cancelled, x)
             default: break
             }

@@ -1,192 +1,106 @@
-# CertSigner design system
+# CertSigner design system: Prism
 
-Everything visual comes from a few files. Screens are assembled from the components below and the
-tokens in `Sources/Components/DesignTokens.swift`; no screen should hard-code a size, radius,
-colour or animation.
+Prism is the approved visual identity (owner approval 2026-12-07). Visual acceptance references
+are the local, Git-ignored renders in `design-lab/shots/PrismF-*.png`; the full specification is
+`design-lab/PRISM-SPEC.md`. The previous design lives in Git history (builds up to 115).
 
-## Tokens (`Components/DesignTokens.swift`)
+**Status:** native implementation in progress on branch `redesign`. Implemented: tokens,
+materials, the button family, the legacy tab-bar lens, cards, the Home slice, the signing
+instrument. Every other screen still shows the previous look until Milestone 6. Nothing here
+is verified on CI or on the iPhone yet (see `design-lab/PROGRESS.md`).
 
-### Spacing (4/8 pt grid)
+## Identity
 
-| Token | pt | Use |
-|---|---|---|
-| `Space.hair` | 2 | Line gap inside one text block (title / subtitle) only |
-| `Space.x1` / `xs` | 4 | Icon-to-badge, tight stacks |
-| `Space.x2` / `s` | 8 | Icon-to-label, rows inside a card |
-| `Space.x3` / `m` | 12 | Card content gaps |
-| `Space.x4` / `l` | 16 | Card padding, screen side margins (`Theme.padding`) |
-| `Space.x5` | 20 | Gap between top-level sections on a screen |
-| `Space.x6` / `xl` | 24 | Empty / error state padding |
-| `Space.x8` / `xxl` | 32 | Hero spacing |
+Engineered optical glass lit by one key light from the top-left. Content sits on a pearl (light)
+or obsidian (dark) ground. The functional layer that floats above content is Liquid Glass.
+**Spectral colour is earned**: only where light leaves glass on signature objects (certificate
+slab, signing instrument, progress) and as a faint tint inside the lower-right rim of the primary
+button and the selected lens. Never a separate line or underline.
 
-Values of 1 to 3 pt (hairline offsets) and fixed layout offsets (`.padding(.top, 60)` on empty
-states) are the only literals left.
+## Files (Claude owns appearance; Codex owns `MotionLab/`)
 
-### Corner radii (always `style: .continuous`)
+| File | Holds |
+|---|---|
+| `Components/DesignTokens.swift` → `enum Prism` | The one tokens file: ink, status, spectrum, lines, wells, radii, metrics, button heights, type |
+| `Components/Prism/PrismMaterials.swift` | M0 `PrismGround`, `PrismRim`, `PrismSpectralRim`, M1 `prismContent`, M2/M3 `prismGlass`, M4 `PrismLens`, `PrismTone`, `PrismStatusPill` |
+| `Components/Prism/PrismCertificateSlab.swift` | M5 certificate slab, lifetime timeline, `IconLight` + `PrismLitIcon` |
+| `Components/Prism/PrismSigningRing.swift` | Spectral signing instrument + `SigningJobMotion` adapter |
+| `Components/PrimaryButton.swift` | `AppButtonStyle` / `.app(...)` / `PrimaryButton`: the one capsule button family |
+| `Components/Card.swift` | `Card`, `cardBackground`, `CardSurface` → Prism M1 |
+| `MotionLab/Core`, `MotionLab/UI` | Codex's motion layer: `PrismMotion` timing, `PressPose`, `SigningMotionSession`, `PrismTransitionID` zooms |
 
-| Token | pt | Use |
-|---|---|---|
-| `Radius.xs` | 8 | Small icon tiles, skeleton blocks |
-| `Radius.sm` / `small` | 12 | Text fields, tonal strips, icon previews |
-| `Radius.md` / `medium` | 16 | Rows that leave during a delete |
-| `Radius.lg` / `large` | 22 | Every card and container (`Theme.corner`); rows live inside one clipped card |
-| `Radius.xl` | 28 | Sheets before iOS 26 (iOS 26 sheets use the system shape) |
-| `Radius.pill` / `Capsule()` | ∞ | Pills, badges, segmented controls, toasts |
+## Materials
 
-Nested shapes: `Radius.inner(outer, padding:)` = outer − padding (minimum 4). Icon tiles:
-`Radius.tile(side)` = 28 % of the side (app-icon squircle).
+| Tier | Use | iOS 26+ | iOS 16–25 | Reduce Transparency |
+|---|---|---|---|---|
+| M0 Ground | screen background | static washes + caustic, rasterized once | same | solid `groundSolid` |
+| M1 Content | cards, rows, groups | fill + neutral rim + one shadow (no blur) | same | solid `surfaceSolid` |
+| M2/M3 Functional | tab bar, search, toolbar, secondary + icon buttons, action groups, toasts | `glassEffect` (`.interactive()` when tappable); system tab bar, toolbars and sheets | `.ultraThinMaterial` + rim + top glow | solid surface |
+| M4 Lens | selected tab / segment in custom fallback controls | native selection glass only | `PrismLens` (spectral tint inside its own rim) | solid |
+| M5 Signature | certificate slab, signing instrument | custom (not system glass) | same | solid; spectrum removed |
 
-### Type scale (`TypeScale`, SF Rounded via `.roundedDesign()`, all Dynamic Type)
+One shadow per surface, never per row. No blur in lists. Liquid Glass never on content. An
+expired certificate's slab loses its spectrum (saturation 0) and says "Expired" with a glyph.
 
-`largeTitle` (bold) · `title` (title2 bold) · `headline` · `body` · `callout` · `subheadline` ·
-`caption` (medium) · `captionStrong` (semibold) · `sectionTitle` (caption semibold, uppercase,
-0.6 tracking) · `number` (rounded title, bold, tabular digits).
+## Tokens (`Prism`)
 
-### Semantic colours (`SemanticColor`, all dynamic light / dark)
-
-`surface`, `elevatedSurface`, `background`, `textPrimary`, `textSecondary`, `success`, `warning`,
-`danger`, `hairline`. The accent comes from `@Environment(\.themeAccent)` (and
-`\.themeGradient`) so it follows the active theme. Storage categories have five fixed hues
-(`StorageCategory.color`) that are identical in the ring, the cards and the detail screens.
-
-### Borders & elevation
-
-`Border.width` 1 pt (cards, controls), `Border.hairlineWidth` 0.75 pt (badges, tiles).
-`.elevation(.flat | .raised | .floating)`: no shadow / card shadow / floating shadow.
-
-### Motion (`Motion`)
-
-| Token | Spec | Use |
-|---|---|---|
-| `snappy` | spring 0.28 / 0.82 | Taps, toggles, press states |
-| `selection` | spring 0.35 / 0.82 | Sliding highlights (segmented controls, swatch rings, tab bar) |
-| `smooth` | spring 0.45 / 0.86 | Layout changes, cards appearing |
-| `bouncy` | spring 0.42 / 0.68 | Checkmarks, badges popping in |
-| `fade` | ease-in-out 0.25 s | Opacity; the Reduce Motion replacement for movement |
-| `color` / `themeCrossfade` | ease-in-out 0.35 s | Accent and appearance cross-fades |
-| `gentle` | ease-in-out 0.6 s | Ambient loops only (glows, breathing) |
-| `DeleteMotion` | press 0.18 → slide 0.22 → collapse spring 0.4 / 0.85 | Every delete |
-
-Staggered entrances: 0.04 s per item, capped at 0.16 s so a list is fully in by about 0.3 s.
-
-**Theme changes.** An accent change publishes once from `ThemeStore`, inside one 0.35 s
-ease-in-out animation, so each view re-renders once and SwiftUI interpolates the colours; the
-background Canvas blends its own colours from `ThemeFade`. System / Light / Dark switches use
-`AppearanceCrossfade`: a snapshot of the screen fades out over the new appearance, so there is
-never a white or black flash, even when switching quickly and repeatedly.
-
-**Background glows** (`AuroraStyle` in `Components/AuroraStyle.swift`, the only place their
-numbers live; `AuroraBackground` draws them):
-
-| | Dark (unchanged) | Light |
-|---|---|---|
-| Blend | `plusLighter` (lights add up) | normal (glows tint the surface) |
-| Peak opacity per blob × `strength` | 0.85 × 1 / 0.85 / 0.6 / 0.35 | 1 × 0.65 / 0.6 / 0.52 / 0.45 |
-| Blob size | × 1 | × 1.2 |
-| Colours | the accent's gradient | the same stops, saturation × 1.25 |
-| Base | `Theme.background` | `Theme.background` light + 6 % of the accent's mid colour |
-| Vignette | none | slate, 0 at 55 % of the half-diagonal → 0.07 at the corners |
-| Readability cap | — | each blob limited so the background behind it keeps luminance ≥ 0.33 (black text ≥ 7.6:1 behind one blob; tested ≥ 4.5:1 everywhere, overlaps included) |
-
-Opacity is also scaled by the screen's intensity (`0.55 + 0.45 × intensity`), the ±17 % pulse,
-and the user's **Glow intensity** (Low 0.6 / Normal 1 / High 1.3, stored per appearance).
-A light ↔ dark switch (in the app or from the system) fades the old background into the new one
-over 0.35 s with the theme curve (`SchemeFade`).
-
-**Reduce Motion** swaps every slide, scale and sweep for a short fade (`Motion.adaptive`,
-`reduceMotion ? Motion.fade : …`). The background drift stops and the shine sweep is removed.
+- **Ink** `ink`/`ink2`/`ink3`/`ink4`: light `#0B1020 #4A5163 #6B7285 #9AA0B0`, dark `#F4F6FB #A8AFC0 #878EA1 #5E6476`.
+- **Status** `ok`/`warn`/`bad` (light/dark): `#0E8A5F/#4CD6A0`, `#A35F00/#FFBE5C`, `#D12F45/#FF6B7A`. Always glyph + word + colour.
+- **Spectrum** `#FF7C98 #FFC071 #F6DE6A #6FDCA6 #5CCBF6 #7887FF #B497FF` (`spectrumLoop` for angular gradients).
+- **Radii** tile 8 · field 16 · row 20 · small card 22 · card 24 · slab 30 · capsule for every control.
+- **Spacing** the existing `Space` grid (4 · 8 · 12 · 16 · 20 · 24 · 32); margin 16; rows ≥ 52 (64 app rows); targets ≥ 44.
+- **Type** SF Pro (system default; `roundedDesign()` no longer forces Rounded), Dynamic Type text styles.
+  Readouts: light weight, tabular, −2.2 tracking, sized by `@ScaledMetric`. Identifiers: monospaced footnote.
+- **Buttons** large 54 · medium 44 · small 34 (44 pt hit area).
 
 ## Components
 
-| Component | File | Notes |
-|---|---|---|
-| `Card`, `CardSection`, `.cardBackground()` | `Card.swift` | Layered surface, top highlight, gradient hairline border |
-| `SectionHeader` | `Components.swift` | Uppercase section title + optional trailing accessory |
-| `ListRow` | `Components.swift` | Icon tile, title, subtitle, trailing; 44 pt minimum |
-| `InfoRow` | `Card.swift` | Label / value; values are one line with middle truncation |
-| `Pill` (= `StatusBadge`) | `StatusBadge.swift` | success / warning / danger / info / neutral |
-| `IconTile` | `Components.swift` | Rounded coloured square with an SF Symbol (filled or tinted) |
-| `StatTile` | `Components.swift` | Number + label + icon with numeric transition |
-| `EmptyState` (= `EmptyStateView`) | `EmptyStateView.swift` | Icon, title, one line, one action; `.emptyStateEntrance()` |
-| `ErrorState` | `Components.swift` | Plain-language title and message, Retry, "Details" disclosure; full or compact |
-| `LoadingSkeleton`, `SkeletonBlock` | `Components.swift`, `Effects.swift` | Shimmering placeholder rows |
-| `ToastView` / `ToastCenter` | `ToastView.swift` | Below the nav bar; optional action (Undo) |
-| `AppButtonStyle`, `PrimaryButton`, `.buttonRow()` | `PrimaryButton.swift` | The only action button: 52 pt capsule (primary / secondary / destructive; compact 36 pt inside a row); `.buttonRow()` puts it under a card in a List |
-| `SlidingSegmentedControl` | `SlidingSegmentedControl.swift` | One sliding highlight, equal segments, scrub, adjustable for VoiceOver |
-| `CertificatePickerSheet` | `Views/Certificates` | Long-list picker as a bottom sheet with spring checkmark |
-| `StorageRing`, `StorageSummaryCard`, `StorageCategoryRow` | `Views/Settings/StorageDashboard.swift` | Storage dashboard |
-| `.deleteExit(_:)`, `DeleteMotion.run` | `DesignSystem.swift` | The one delete animation |
-| `.glassShine()`, `ShinePressStyle`, `PressableButtonStyle` | `GlassShine.swift`, `Theme.swift` | Reflection, press flash, press scale |
-| `.identifierText()` | `CertificatePickerSheet.swift` | Long IDs: one line, slight shrink, middle truncation |
+- **Buttons** (`.buttonStyle(.app(kind, size:))`, `PrimaryButton`): `primary` smoked crystal
+  (light) / pearl crystal (dark) with the rim tint, one per screen; `secondary` glass (red label
+  and rim in a red-tinted context = destructive glass); `destructive` filled confirm. Press: scale
+  0.97 + gloss dims + shadow contracts, driven by Codex's `PressPose` from `isPressed` (retargets,
+  never jumps); Reduce Motion keeps the gloss change without scaling. Disabled: well fill, ink4.
+- **Tab bar**: iOS 26 system `TabView` (native Liquid Glass, Search role). iOS 16–25:
+  `FloatingTabBar` with one sliding `PrismLens`. No underline.
+- **Certificate slab** (`PrismCertificateSlab`): header tile + "Active certificate" + status pill,
+  name, days-left readout, team ID + expiry, 12-segment lifetime (elapsed ink, remaining spectral).
+  On Home it is one link to the certificate detail (zoom on iOS 18+).
+- **Signing instrument** (`PrismSigningRing`): tick bezel, recessed track and optical well drawn
+  once; spectral arc with light core and bead; indeterminate comet while zsign runs (its progress is
+  not measurable); success only from the committed signed app (ring closes, one sweep, badge).
+- **Recently signed**: 128 × 168 M1 cards with the icon lit by its own average colour.
+- **Status pill**: dot (healthy) or glyph (warn/bad) + word on a faint tone wash.
 
 ## Rules
 
-1. **Selection** always slides: any 2 to 5 option choice is a `SlidingSegmentedControl`; swatch
-   pickers move one ring; long lists open a sheet whose checkmark springs in. No system `Menu` for
-   choices with long labels.
-2. **Two shapes only.** Actions (primary, secondary, destructive, Share) are `AppButtonStyle`
-   capsules; navigation and information are rows inside a card. Buttons in a List sit under the
-   card (`.buttonRow()`), never as the card's last row, so every card keeps four rounded corners.
-   Buttons use `AppButtonStyle`, `ShinePressStyle` or `PressableButtonStyle`. Everything inside
-   a button (background, border, glow, shine) is clipped to the button's own shape and its hit
-   area is `.contentShape(shape)`. Minimum 44 pt hit target. Icon-only buttons have a VoiceOver label.
-3. **Text** never wraps mid-word: identifiers use `.identifierText()`; certificates show
-   `displayName`, never a raw ID, with the ID as small secondary text.
-4. **Copy** is short and plain ("Couldn't refresh this source. Check your connection and try
-   again."). Technical detail goes into the `ErrorState` "Details" disclosure.
-5. **States**: every list has a loading skeleton, an empty state (icon, title, one line, one
-   action) and an error state with Retry.
-6. **Numbers** that change use `.numericTransition()` (iOS 17+) and tabular digits; sizes use
-   `StorageService.format` (locale-aware, "Empty" for zero).
-7. **Deletes** use `DeleteMotion.run` + `.deleteExit` on the row and its row background.
-8. **Haptics**: `Haptics.selection()` for selection changes, `.impact(.light)` for taps and
-   deletes, `.success()` / `.warning()` / `.error()` via toasts.
-9. **iOS 26**: Liquid Glass (`glassEffect`) where available, the material fallbacks before.
+1. Status never by colour alone: glyph + word. Healthy rows show plain days; warn = clock + amber;
+   expired = x + red.
+2. Two shapes: actions are capsules (`AppButtonStyle`); navigation and information are rows in
+   M1 cards. 44 pt targets; icon-only buttons have VoiceOver labels.
+3. Identifiers use `.identifierText()`; certificates show `displayName`, the ID as secondary text.
+4. Every list has loading, empty and error states. Copy is short and plain.
+5. Numbers that change use `.numericTransition()` and tabular digits.
+6. Native first on iOS 26: system tab bar, toolbars, sheets, `Picker(.segmented)`, `Toggle`,
+   `Slider`, `glassEffect`. Never rebuild by hand what the system draws; if a Prism detail fights
+   native glass, the detail goes. iOS 16–25 get the material fallbacks with the same structure.
+7. Accessibility: Dynamic Type (rows are minimums, layouts wrap via `ViewThatFits`), VoiceOver
+   labels and one element per action, Reduce Motion (cross-fades, no compression or sweeps),
+   Reduce Transparency (opaque surfaces), Increased Contrast (ink rims).
 
-## What changed in the design pass
+## Motion (with Codex; timing in `MotionLab/UI/PrismMotion.swift`)
 
-- **Design system**:
-  - New: `DesignTokens.swift`, `Components.swift`, `SlidingSegmentedControl.swift`.
-  - `AppearanceCrossfade` added.
-  - Theme cross-fade shortened to 0.35 s.
-  - Literal spacing, padding and radii replaced with tokens in every screen.
-- **Sliding selection**:
-  - Settings:
-    - Appearance (with the cross-fade).
-    - Signing mode.
-    - Install method (short titles).
-    - Accent swatches (sliding ring).
-    - App icon swatches (sliding ring).
-  - Review & Sign:
-    - Signing mode.
-  - Library:
-    - Sort & Filter is now a sheet with sliding Sort and Status controls.
-    - Its certificate list has a spring checkmark.
-  - Tab bar (iOS 16–25): one sliding pill. iOS 26 keeps the native Liquid Glass tab bar.
-  - Certificate picker sheet: spring checkmark.
-- **Storage**: dashboard with:
-  - a ring chart;
-  - device free space and the app's share of it;
-  - a Reclaim pill;
-  - five category cards, each with a detail screen (sort, swipe delete, Delete All);
-  - sized action buttons (Clear Cache, Remove Unused IPAs, Clear Log) with "Freed …" toasts;
-  - tips, the largest item and the oldest signed app;
-  - recursive on-disk sizes, calculated off the main thread and cached.
-- **Audit**:
-  - Toasts use certificate display names.
-  - Download errors are in plain language.
-  - Source errors use `ErrorState` with Retry and Details.
-  - Source screen has loading and empty states.
-  - Counts animate with numeric transitions.
-  - Staggered entrances are capped at 0.16 s.
+Springs retarget from the current value; one owner per animated value; transforms and opacity
+only. Press 90 ms ease-out / release spring 0.32/0.72; selection 0.38/0.78; navigation and shared
+elements 0.46/0.88. No decorative loops: the only loop is the indeterminate comet while real work
+runs. Nothing animates hidden, inactive, in Low Power (decorative) or offscreen. Business
+operations never wait for animations; completion effects play once per committed attempt.
+Haptics: one owner per event (signing success/error stays with `SigningJob`).
 
 ## Performance rules
 
-- Never publish per frame from an `ObservableObject` the whole tree reads. Animate one value
-  with `withAnimation`; views that draw every frame (Canvas) interpolate locally.
-- The background is one Canvas at 30 fps that holds still while scrolling, with a sheet up,
-  in Low Power Mode, with Reduce Motion, with the background animation setting off and on hidden
-  tabs (`BackgroundActivity`, `AuroraClock` holds). An accent change redraws it for the 0.35 s fade
-  (colours blended from `ThemeFade`) even while the drift is held.
-- Shadows go on a single base shape, not on layered groups. No looping effects (shine sweep)
-  on repeated list rows.
+- Static optics are rasterized once (`drawingGroup` on the ground, the slab surface and the dial
+  face); only the arc, bead and readout update while signing, inside a `TimelineView` that pauses
+  when nothing moves.
+- One blur per floating control, none in lists. Shadows on one base shape, never per row.
+- Never publish per frame from an `ObservableObject` the whole tree reads.
+- 120 Hz is a target, claimed only after Instruments on the iPhone 16 Pro Max.
