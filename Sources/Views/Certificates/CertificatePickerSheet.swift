@@ -85,7 +85,6 @@ struct CertificatePickerSheet: View {
 
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.themeAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: UUID?
 
@@ -95,13 +94,14 @@ struct CertificatePickerSheet: View {
                 // One card holding every row (clipped to the card), like grouped settings rows.
                 VStack(spacing: 0) {
                     ForEach(Array(certificates.certificates.enumerated()), id: \.element.id) { index, certificate in
-                        if index > 0 { SoftDivider().padding(.leading, Space.x4 + 38 + Space.x3) }
+                        if index > 0 { PrismHairline(inset: Space.x4 + 38 + Space.x3) }
                         row(certificate)
                     }
                 }
-                .cardBackground()
-                .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-                .padding(Theme.padding)
+                .prismContent(cornerRadius: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x3)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -132,32 +132,35 @@ struct CertificatePickerSheet: View {
                 VStack(alignment: .leading, spacing: Space.hair) {
                     Text(certificate.displayName)
                         .font(.body.weight(.semibold))
-                        .foregroundColor(.primary)
+                        .foregroundStyle(Prism.ink)
                         .identifierText(minimumScale: 0.85)
                     Text(certificate.typeAndExpiry)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(certificate.status() == .expired ? Prism.bad : Prism.ink2)
                         .lineLimit(1)
                     if let raw = certificate.rawIDLine {
                         Text(raw)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(.secondary.opacity(0.8))
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Prism.ink3)
                             .identifierText()
                     }
                 }
                 Spacer(minLength: Space.x2)
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(accent)
-                    .scaleEffect(selected ? 1 : 0.3)
-                    .opacity(selected ? 1 : 0)
-                    .animation(reduceMotion ? Motion.fade : Motion.bouncy, value: selected)
+                ZStack {
+                    Circle().strokeBorder(Prism.line2, lineWidth: 1.5).opacity(selected ? 0 : 1)
+                    Circle().fill(Prism.ink).opacity(selected ? 1 : 0)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(Prism.onPrimary)
+                        .scaleEffect(selected ? 1 : 0.3)
+                        .opacity(selected ? 1 : 0)
+                }
+                .frame(width: 26, height: 26)
+                .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: selected)
             }
             .padding(.horizontal, Space.x4)
             .padding(.vertical, Space.x3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Rectangle().fill(selected ? accent.opacity(0.12) : Color.clear))
-            .animation(reduceMotion ? Motion.fade : Motion.selection, value: selected)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())

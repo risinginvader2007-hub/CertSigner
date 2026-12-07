@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Certificates (PrismF-Certificates): the active certificate as the signature slab, "Other
+/// certificates" as their own cards with a selection ring, then Import and Make Active. Choosing
+/// a ring only marks a candidate; Make Active commits it (nothing is re-signed).
 struct CertificatesView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var toasts: ToastCenter
@@ -9,75 +12,130 @@ struct CertificatesView: View {
     @State private var deletePhases: [UUID: DeletePhase] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    /// The certificate picked with a ring, not yet active.
+    @State private var candidate: UUID?
+    @Namespace private var zoom
+
+    private var active: Certificate? { certificates.active }
+    private var others: [Certificate] { certificates.certificates.filter { $0.id != certificates.activeID } }
 
     /// Pushed from Settings / Home, so no NavigationStack of its own.
     var body: some View {
-        Group {
-            ScrollView {
-                VStack(spacing: Space.x3) {
-                    if certificates.certificates.isEmpty {
-                        EmptyStateView(
-                            systemImage: "checkmark.seal",
-                            title: "No certificates",
-                            message: "Import your .p12 and matching .mobileprovision to start signing apps.",
-                            actionTitle: "Import Certificate",
-                            action: { importer.showCertificateImport = true }
-                        )
-                        .padding(.top, 60)
-                        .emptyStateEntrance()
-                    } else {
-                        ForEach(Array(certificates.certificates.enumerated()), id: \.element.id) { index, certificate in
-                            // View-based link: works from every stack that pushes this list (Home, Settings),
-                            // without needing a UUID navigationDestination visible from that stack.
-                            NavigationLink {
-                                CertificateDetailView(certificateID: certificate.id)
-                            } label: {
-                                CertificateCard(certificate: certificate, isActive: certificate.id == certificates.activeID)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.x4) {
+                if certificates.certificates.isEmpty {
+                    EmptyStateView(
+                        systemImage: "checkmark.seal",
+                        title: "No certificates",
+                        message: "Import your .p12 and matching .mobileprovision to start signing apps.",
+                        actionTitle: "Import Certificate",
+                        actionSystemImage: "square.and.arrow.down",
+                        action: { importer.showCertificateImport = true }
+                    )
+                    .padding(.top, 60)
+                    .emptyStateEntrance()
+                } else {
+                    if let active {
+                        NavigationLink {
+                            CertificateDetailView(certificateID: active.id)
+                                .prismZoomDestination(.certificate(active.id), namespace: zoom, enabled: !reduceMotion)
+                        } label: {
+                            PrismCertificateSlab(certificate: active)
+                                .prismZoomSource(.certificate(active.id), namespace: zoom, enabled: !reduceMotion)
+                        }
+                        .buttonStyle(PressableButtonStyle(scale: 0.985))
+                        .deleteExit(deletePhases[active.id], cornerRadius: Prism.Radius.slab, clip: false)
+                        .contextMenu { menu(for: active) }
+                        .id(active.id)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                    }
+                    if !others.isEmpty {
+                        SectionHeader(active == nil ? "Certificates" : "Other certificates")
+                            .padding(.top, Space.x3)
+                        ForEach(Array(others.enumerated()), id: \.element.id) { index, certificate in
+                            CertificateRow(certificate: certificate, selected: candidate == certificate.id) {
+                                Haptics.selection()
+                                withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) {
+                                    candidate = candidate == certificate.id ? nil : certificate.id
+                                }
                             }
                             .staggeredEntrance(index, active: appeared)
-                            .deleteExit(deletePhases[certificate.id], cornerRadius: Theme.corner, clip: false)
-                            .buttonStyle(PressableButtonStyle(scale: 0.98))
-                            .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .identity))
+                            .deleteExit(deletePhases[certificate.id], cornerRadius: Prism.Radius.row, clip: false)
                             .contextMenu { menu(for: certificate) }
-                        }
-                        if udid.isEmpty {
-                            hint
+                            .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
                         }
                     }
-                }
-                .padding(Theme.padding)
-                .animation(DeleteMotion.collapse, value: certificates.certificates.map(\.id))
-                .animation(Theme.spring, value: certificates.activeID)
-            }
-            .background(AuroraBackground(intensity: 0.6))
-            .refreshable { await reload() }
-            .onAppear { appeared = true }
-            .navigationTitle("Certificates")
-            .navigationBarTitleDisplayMode(.inline)
-            // Delete from the detail screen: it pops first, then the card leaves here.
-            .onReceive(RowDeleteRequests.shared.$requested) { ids in
-                for id in ids where certificates.certificates.contains(where: { $0.id == id }) {
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: DeleteMotion.popNanoseconds)
-                        guard let certificate = certificates.certificates.first(where: { $0.id == id }),
-                              RowDeleteRequests.shared.claim(id) else { return }
-                        dissolveDelete(certificate)
+                    Text(udid.isEmpty
+                         ? "Signing uses the active certificate. Add your device UDID in Settings to check whether this iPhone is in each profile."
+                         : "Signing uses the active certificate. Pick another one to make it active; nothing is re-signed until you ask.")
+                        .font(Prism.Typeface.footnote)
+                        .foregroundStyle(Prism.ink2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Space.x4)
+                        .padding(.top, Space.x2)
+                    HStack(spacing: Space.x3) {
+                        Button {
+                            importer.showCertificateImport = true
+                        } label: {
+                            Label("Import", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.app(.secondary))
+                        if !others.isEmpty {
+                            Button {
+                                makeActive()
+                            } label: {
+                                Text("Make Active").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.app(.primary))
+                            .disabled(candidate == nil)
+                        }
                     }
+                    .padding(.top, Space.x2)
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        importer.showCertificateImport = true
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .font(.title3)
-                    }
-                    .accessibilityLabel("Import certificate")
+            .padding(.horizontal, Prism.Metrics.margin)
+            .padding(.top, Space.x2)
+            .padding(.bottom, Space.x8)
+            .animation(DeleteMotion.collapse, value: certificates.certificates.map(\.id))
+            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: certificates.activeID)
+        }
+        .background(PrismGround())
+        .refreshable { await reload() }
+        .onAppear { appeared = true }
+        .onChange(of: certificates.activeID) { _ in candidate = nil }
+        .navigationTitle("Certificates")
+        .navigationBarTitleDisplayMode(.inline)
+        // Delete from the detail screen: it pops first, then the card leaves here.
+        .onReceive(RowDeleteRequests.shared.$requested) { ids in
+            for id in ids where certificates.certificates.contains(where: { $0.id == id }) {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: DeleteMotion.popNanoseconds)
+                    guard let certificate = certificates.certificates.first(where: { $0.id == id }),
+                          RowDeleteRequests.shared.claim(id) else { return }
+                    dissolveDelete(certificate)
                 }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    importer.showCertificateImport = true
+                } label: {
+                    Image(systemName: "plus").glassIconButton()
+                }
+                .accessibilityLabel("Import certificate")
+            }
+        }
+    }
+
+    private func makeActive() {
+        guard let id = candidate, let certificate = certificates.certificates.first(where: { $0.id == id }) else { return }
+        Haptics.success()
+        withAnimation(PrismMotion.animation(.success, reduceMotion: reduceMotion)) {
+            certificates.setActive(id)
+        }
+        toasts.show("\(certificate.displayName) is now active", kind: .success)
     }
 
     /// No confirmation: the shared delete animation plays, then the unchanged delete runs and the
@@ -99,10 +157,10 @@ struct CertificatesView: View {
     private func menu(for certificate: Certificate) -> some View {
         if certificate.id != certificates.activeID {
             Button {
-                certificates.setActive(certificate.id)
+                withAnimation(PrismMotion.animation(.success, reduceMotion: reduceMotion)) { certificates.setActive(certificate.id) }
                 toasts.show("\(certificate.displayName) is now active", kind: .success)
             } label: {
-                Label("Set as Active", systemImage: "star")
+                Label("Set as Active", systemImage: "checkmark.seal")
             }
         }
         Button(role: .destructive) {
@@ -111,17 +169,75 @@ struct CertificatesView: View {
             Label("Delete", systemImage: "trash")
         }
     }
+}
 
-    private var hint: some View {
-        HStack(alignment: .top, spacing: Space.x3) {
-            Image(systemName: "iphone.gen3")
-                .foregroundColor(.secondary)
-            Text("Add your device UDID in Settings to check whether this iPhone is included in each profile.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
+/// One non-active certificate (PrismF-Certificates): its own card, seal tile, name, "Type ·
+/// Wildcard", the days left and a selection ring. Tapping the card opens the certificate; the
+/// ring marks it as the candidate for Make Active.
+private struct CertificateRow: View {
+    let certificate: Certificate
+    let selected: Bool
+    let onSelect: () -> Void
+
+    private var days: Int? {
+        guard let date = certificate.expirationDate else { return nil }
+        if date < Date() { return -1 }
+        return max(0, Int(ceil(date.timeIntervalSinceNow / 86_400)))
+    }
+
+    private var detail: String {
+        guard let profile = certificate.profile else { return "Profile unreadable" }
+        return [profile.type.rawValue, profile.isWildcard ? "Wildcard" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: Space.x3) {
+            NavigationLink {
+                CertificateDetailView(certificateID: certificate.id)
+            } label: {
+                HStack(spacing: Space.x3) {
+                    PrismSealTile(side: 40)
+                        .saturation(days == -1 ? 0 : 1)
+                        .opacity(days == -1 ? 0.7 : 1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(certificate.displayName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Prism.ink)
+                            .identifierText(minimumScale: 0.85)
+                        Text(detail)
+                            .font(Prism.Typeface.footnote)
+                            .foregroundStyle(Prism.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: Space.x2)
+                    PrismValidity(days: days)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.985))
+            Button(action: onSelect) {
+                ZStack {
+                    Circle().strokeBorder(selected ? Prism.ink : Prism.line2, lineWidth: selected ? 0 : 1.5)
+                    if selected {
+                        Circle().fill(Prism.ink)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(Prism.onPrimary)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .frame(width: 26, height: 26)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.88))
+            .accessibilityLabel(selected ? "Selected to make active" : "Select to make active")
+            .accessibilityAddTraits(selected ? .isSelected : [])
         }
-        .padding(.horizontal, Space.x1)
-        .padding(.top, Space.x2)
+        .padding(.leading, Space.x4)
+        .padding(.trailing, Space.x2)
+        .frame(minHeight: 72)
+        .prismContent(cornerRadius: Prism.Radius.row)
     }
 }
 
@@ -142,123 +258,13 @@ struct CertificateStatusBadge: View {
     }
 }
 
-struct CertificateCard: View {
-    let certificate: Certificate
-    let isActive: Bool
-
-    @Environment(\.themeAccent) private var accent
-    @Environment(\.themeGradient) private var gradient
-
-    private var lifetimeRemaining: Double? {
-        guard let start = certificate.profile?.creationDate,
-              let end = certificate.expirationDate, end > start else { return nil }
-        let total = end.timeIntervalSince(start)
-        return min(max(end.timeIntervalSinceNow / total, 0), 1)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
-            HStack(alignment: .top, spacing: Space.x4) {
-                CertificateGlyph(seed: certificate.nickname, size: 48)
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(certificate.displayName)
-                        .font(.headline)
-                        .foregroundColor(.primary)
-                        .identifierText(minimumScale: 0.85)
-                    if let raw = certificate.rawIDLine {
-                        Text(raw)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(.secondary)
-                            .identifierText()
-                    }
-                    Text(certificate.profile?.teamName ?? "Profile unreadable")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    HStack(spacing: Space.x2) {
-                        CertificateStatusBadge(status: certificate.status())
-                        if let type = certificate.profile?.type {
-                            StatusBadge(text: type.rawValue, kind: .neutral)
-                        }
-                    }
-                    .padding(.top, Space.hair)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundColor(isActive ? accent : .secondary.opacity(0.4))
-                    .symbolReplace()
-                    .symbolBounce(value: isActive)
-                    .ambientGlow(isActive ? accent : .clear, radius: 8, opacity: 0.5)
-                    .scaleEffect(isActive ? 1 : 0.85)
-                    .accessibilityHidden(true)
-            }
-
-            if let expiration = certificate.expirationDate {
-                VStack(alignment: .leading, spacing: Space.x2) {
-                    if let lifetimeRemaining {
-                        ProgressBar(progress: lifetimeRemaining, height: 6, color: barColor)
-                    }
-                    Text(expiration.expiryCountdown())
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
-        .padding(Theme.padding)
-        .modifier(CardSurface(cornerRadius: Theme.corner, glow: isActive ? accent : nil))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .strokeBorder(LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing),
-                              lineWidth: isActive ? 2 : 0)
-                .opacity(isActive ? 1 : 0)
-        )
-        .background(alignment: .top) {
-            // Card-stack depth: a tinted sheet peeking out behind the active card.
-            if isActive {
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .fill(LinearGradient(colors: gradient.map { $0.opacity(0.35) }, startPoint: .leading, endPoint: .trailing))
-                    .padding(.horizontal, Space.x3)
-                    .offset(y: 7)
-                    .transition(.opacity)
-            }
-        }
-        .scaleEffect(isActive ? 1 : 0.985)
-        .padding(.bottom, isActive ? 6 : 0)
-        .animation(Motion.bouncy, value: isActive)
-        .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(certificate.nickname), \(certificate.status().title)\(isActive ? ", active" : "")")
-    }
-
-    private var barColor: Color {
-        switch certificate.status() {
-        case .valid: return Theme.success
-        case .expiringSoon: return Theme.warning
-        case .expired, .unknown: return Theme.danger
-        }
-    }
-}
-
+/// A certificate's tile: the Prism seal (pearl / graphite bevel, ink glyph). `seed` kept for call sites.
 struct CertificateGlyph: View {
     let seed: String
     var size: CGFloat = 48
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(LinearGradient(colors: Theme.palette(for: seed), startPoint: .topLeading, endPoint: .bottomTrailing))
-            // Glossy top highlight
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.35), .clear], startPoint: .top, endPoint: .center))
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.75)
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .foregroundColor(.white)
-        }
-        .frame(width: size, height: size)
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-        .accessibilityHidden(true)
+        PrismSealTile(side: size)
+            .accessibilityHidden(true)
     }
 }

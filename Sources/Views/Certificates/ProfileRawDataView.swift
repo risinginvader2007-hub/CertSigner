@@ -28,12 +28,12 @@ struct ProfileRawDataView: View {
                 } label: {
                     Text("Entitlements (\(profile.entitlements.count))")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Prism.ink2)
                 }
             } else {
                 Text("Entitlements (\(profile.entitlements.count))")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Prism.ink2)
                     .padding(.top, Space.x1)
                 entitlementsList
             }
@@ -43,7 +43,7 @@ struct ProfileRawDataView: View {
     private var entitlementsList: some View {
         VStack(alignment: .leading, spacing: Space.x2) {
             if profile.entitlements.isEmpty {
-                Text("None").font(.caption).foregroundColor(.secondary)
+                Text("None").font(.caption).foregroundStyle(Prism.ink2)
             }
             ForEach(profile.fullEntitlements) { item in
                 VStack(alignment: .leading, spacing: Space.hair) {
@@ -51,7 +51,7 @@ struct ProfileRawDataView: View {
                         .font(.system(.caption, design: .monospaced).weight(.semibold))
                     Text(item.value)
                         .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Prism.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .textSelection(.enabled)
@@ -65,13 +65,13 @@ struct ProfileRawDataView: View {
         VStack(alignment: .leading, spacing: Space.hair) {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Prism.ink2)
             Text(value)
                 .font(.system(.footnote, design: .monospaced))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if let note {
-                Text(note).font(.caption2).foregroundColor(.secondary)
+                Text(note).font(.caption2).foregroundStyle(Prism.ink2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
