@@ -105,7 +105,8 @@ struct SettingsView: View {
                     Text(certificates.active?.displayName ?? "None")
                         .font(.body)
                         .foregroundStyle(Prism.ink2)
-                        .identifierText(minimumScale: 0.9)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .layoutPriority(-1)
                 }
             }
