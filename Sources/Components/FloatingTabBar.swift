@@ -40,73 +40,57 @@ struct FloatingTabBar: View {
     var dots: Set<AppTab> = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: Space.x1) {
-            ForEach(AppTab.barTabs) { tab in
-                item(tab)
-            }
+        PrismSelection(selection: $selection, options: AppTab.barTabs, spacing: Space.x1,
+                       accessibilityTitle: "Tabs", title: announcement,
+                       onCommit: { _ in Haptics.selection() }) { tab, selected in
+            item(tab, selected: selected)
+        } lens: { lifted in
+            PrismLens(lifted: lifted)
         }
-        .background {
-            // ONE Prism lens that slides from tab to tab; its spectral tint lives inside its own
-            // lower-right rim (no underline). iOS 26+ uses the system tab bar instead.
-            PrismLens()
-                .matchedGeometryEffect(id: selection, in: namespace, properties: .frame, isSource: false)
-        }
-        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: selection)
         .padding(Space.x2)
         .glassCapsule()
         .padding(.horizontal, Space.x8)
         .padding(.bottom, Space.x1)
     }
 
-    private func item(_ tab: AppTab) -> some View {
-        let selected = tab == selection
+    private func announcement(_ tab: AppTab) -> String {
+        let count = badges[tab] ?? 0
+        if count > 0 { return "\(tab.title), \(count) need attention" }
+        return dots.contains(tab) ? "\(tab.title), update available" : tab.title
+    }
+
+    private func item(_ tab: AppTab, selected: Bool) -> some View {
         let badge = badges[tab] ?? 0
         let dot = dots.contains(tab)
-        return Button {
-            guard tab != selection else { return }
-            Haptics.selection()
-            withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { selection = tab }
-        } label: {
-            VStack(spacing: Space.x1) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: tab.systemImage)
-                        .font(.system(size: 19, weight: .semibold))
-                        .symbolBounce(value: selected)
-                        .scaleEffect(selected && !reduceMotion ? 1.08 : 1)
-                        .frame(width: 30, height: 24)
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, Space.x1)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(Capsule().fill(Prism.bad))
-                            .offset(x: 10, y: -6)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                    NotificationDot(visible: badge == 0 && dot)
-                        .offset(x: 3, y: -1)
+        return VStack(spacing: Space.x1) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 19, weight: .semibold))
+                    .symbolBounce(value: !reduceMotion && tab == selection)
+                    .scaleEffect(selected && !reduceMotion ? 1.08 : 1)
+                    .frame(width: 30, height: 24)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, Space.x1)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Capsule().fill(Prism.bad))
+                        .offset(x: 10, y: -6)
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
-                Text(tab.title)
-                    .font(.system(size: 11, weight: .semibold))
+                NotificationDot(visible: badge == 0 && dot)
+                    .offset(x: 3, y: -1)
             }
-            .foregroundStyle(selected ? Prism.ink : Prism.ink3)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.vertical, Space.hair)
-            .background(
-                // Where the single sliding selection pill sits for this tab.
-                Color.clear.matchedGeometryEffect(id: tab, in: namespace, properties: .frame, isSource: true)
-            )
-            .contentShape(Capsule())
-            .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: badge)
+            Text(tab.title)
+                .font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .accessibilityLabel(badge > 0 ? "\(tab.title), \(badge) need attention"
-                            : dot ? "\(tab.title), update available" : tab.title)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .foregroundStyle(selected ? Prism.ink : Prism.ink3)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.vertical, Space.hair)
+        .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: badge)
     }
 }
 

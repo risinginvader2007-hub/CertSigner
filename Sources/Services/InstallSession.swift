@@ -35,6 +35,33 @@ enum InstallPhase: Equatable {
     var isSuccess: Bool { self == .installing || self == .installed }
 }
 
+/// Presentation follows accepted server phases. Callback generation can advance on failure
+/// while the visible attempt retains its identity until an explicit new start.
+struct InstallMotionSession {
+    enum Feedback: Equatable { case success, failure }
+
+    private(set) var attempt = UUID()
+    private(set) var curve = ProgressCurve(fraction: 0, at: 0)
+    private(set) var outcome: Feedback?
+
+    mutating func receive(_ phase: InstallPhase, for id: UUID, at time: TimeInterval) -> Feedback? {
+        guard id == attempt, outcome == nil else { return nil }
+        switch phase {
+        case .downloading(let fraction):
+            guard fraction.isFinite else { return nil }
+            curve.retarget(to: min(0.99, fraction), at: time)
+        case .installing, .installed:
+            curve.retarget(to: 1, at: time)
+            outcome = .success
+        case .failed:
+            outcome = .failure
+        case .idle, .preparing, .manifestSent, .waitingForPrompt, .stalled:
+            break
+        }
+        return outcome
+    }
+}
+
 enum InstallError: LocalizedError {
     case noServerCertificate(String)
     case openFailed
@@ -69,7 +96,16 @@ final class InstallSession: ObservableObject {
     static let shared = InstallSession()
 
     @Published private(set) var phase: InstallPhase = .idle {
-        didSet { changes.send((appID, phase)) }
+        didSet {
+            let id = motion.attempt
+            let cue = motion.receive(phase, for: id, at: ProcessInfo.processInfo.systemUptime)
+            switch cue {
+            case .success?: Haptics.success()
+            case .failure?: Haptics.error()
+            case nil: break
+            }
+            changes.send((appID, phase))
+        }
     }
     /// Every phase change with the app it belongs to (read at the change, so a cancel still names
     /// the app it cancelled). The in-app updater follows its own session through this.
@@ -80,6 +116,7 @@ final class InstallSession: ObservableObject {
     @Published private(set) var installHint: String?
     @Published private(set) var installHintIsWarning = false
 
+    private(set) var motion = InstallMotionSession()
     private var server: LocalHTTPServer?
     private(set) var generation = 0
     private var promptGeneration: Int?
@@ -134,6 +171,7 @@ final class InstallSession: ObservableObject {
         let session = generation
         log = []
         lastProgress = 0
+        motion = InstallMotionSession()
         startedAt = Date()
         appID = app.id
         bundleID = app.bundleID
@@ -363,21 +401,20 @@ final class InstallSession: ObservableObject {
                 if method == "GET", phase.isActive {
                     cancelTimers()
                     lastProgressAt = Date()
-                    phase = .downloading(lastProgress)
+                    phase = .downloading(min(lastProgress, 0.99))
                     startTransferWatch()
                 }
             }
         case .payloadProgress(let value):
-            guard phase.isActive else { return }
+            guard phase.isActive, value.isFinite, (0...1).contains(value) else { return }
             lastProgressAt = Date()
             guard value - lastProgress >= 0.01 || value >= 1 else { return }
             lastProgress = value
-            phase = .downloading(value)
+            phase = .downloading(min(value, 0.99))
         case .payloadCompleted:
             guard phase.isActive else { return }
             note("App sent to iOS; iOS is installing it")
             phase = .installing
-            Haptics.success()
             cancelTimers()
             confirmInstalled()
             // Keep the server briefly in case iOS retries, then shut down cleanly.
@@ -495,7 +532,6 @@ final class InstallSession: ObservableObject {
         generation += 1
         note(message, error: true)
         phase = .failed(message)
-        Haptics.error()
         stop()
     }
 

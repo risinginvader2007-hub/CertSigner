@@ -148,7 +148,6 @@ struct SignAppSheet: View {
         }
         .onChange(of: keepOriginalBundleID) { keep in
             options.bundleID = keep ? "" : SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
-            Haptics.selection()
         }
     }
 

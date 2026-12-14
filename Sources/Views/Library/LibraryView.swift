@@ -67,6 +67,49 @@ enum StatusFilter: String, CaseIterable, Identifiable {
 
 private struct LogTarget: Identifiable { let id: UUID }
 
+/// The queue and signed store use different UUIDs. Keep one List identity for each
+/// successful handoff while the signed app keeps its own navigation and storage ID.
+enum LibraryMotionRow: Identifiable {
+    enum ID: Hashable { case signingHeader, signedHeader, attention, empty, task(UUID), app(UUID) }
+    case signingHeader, signedHeader, attention, empty
+    case signing(SigningTask)
+    case signed(SignedApp, taskID: UUID?)
+
+    var id: ID {
+        switch self {
+        case .signingHeader: return .signingHeader
+        case .signedHeader: return .signedHeader
+        case .attention: return .attention
+        case .empty: return .empty
+        case .signing(let task): return .task(task.id)
+        case .signed(let app, let taskID): return taskID.map(ID.task) ?? .app(app.id)
+        }
+    }
+
+    static func rows(tasks: [SigningTask], apps: [SignedApp], results: [UUID: SigningAttemptResult],
+                     hasSignedApps: Bool, attentionOnly: Bool, reduceMotion: Bool) -> [Self] {
+        var rows: [Self] = []
+        if !tasks.isEmpty {
+            rows.append(.signingHeader)
+            rows.append(contentsOf: tasks.map(Self.signing))
+            if hasSignedApps { rows.append(.signedHeader) }
+        }
+        if attentionOnly { rows.append(.attention) }
+        if apps.isEmpty { rows.append(.empty) }
+        let pending = Set(tasks.map(\.id))
+        var origins: [UUID: UUID] = [:]
+        for result in results.values {
+            if let appID = result.signedAppID { origins[appID] = result.taskID }
+        }
+        for app in apps {
+            let origin = origins[app.id]
+            if let origin, pending.contains(origin) { continue }
+            rows.append(.signed(app, taskID: reduceMotion ? nil : origin))
+        }
+        return rows
+    }
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var signedApps: SignedAppsStore
     @EnvironmentObject private var queue: SigningQueue
@@ -85,6 +128,7 @@ struct LibraryView: View {
     @State private var logTarget: LogTarget?
     /// Rows currently playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
+    @State private var deleteTokens: [UUID: UUID] = [:]
     @State private var showPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var zoom
@@ -126,6 +170,9 @@ struct LibraryView: View {
 
     var body: some View {
         let apps = visibleApps
+        let rows = LibraryMotionRow.rows(tasks: queue.tasks, apps: apps, results: queue.results,
+                                         hasSignedApps: !signedApps.apps.isEmpty,
+                                         attentionOnly: router.attentionOnly, reduceMotion: reduceMotion)
         NavigationStack(path: $path) {
             List {
                 Group {
@@ -146,16 +193,22 @@ struct LibraryView: View {
                 } else {
                     filterRow
                         .prismPlainRow(top: Space.x2, bottom: Space.x2)
-                    if !queue.tasks.isEmpty { signingSection }
-                    signedSection(apps)
+                    Section {
+                        ForEach(rows) { row in
+                            libraryRow(row, count: apps.count)
+                        }
+                    }
                 }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(PrismGround())
-            .animation(Theme.spring, value: queue.tasks.map(\.id))
-            .animation(DeleteMotion.collapse, value: apps.map(\.id))
+            // Deletions and Undo supply their own transaction. One queue change owns the
+            // section headers, row move and content swap, even when a filter hides the result.
+            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: queue.tasks.map(\.id))
+            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: statusFilter)
+            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: sort)
             .librarySearchable(text: $search)
             .refreshable { await reload() }
             .navigationTitle("Library")
@@ -219,62 +272,49 @@ struct LibraryView: View {
     }
 
     /// Removes the app from the list (inside the collapse animation) and shows "Deleted <app>" with Undo.
-    static func deleteWithUndo(_ app: SignedApp, signedApps: SignedAppsStore, toasts: ToastCenter) {
-        let pending = signedApps.removeForUndo(app)
-        Haptics.success()
+    static func deleteWithUndo(_ app: SignedApp, signedApps: SignedAppsStore, toasts: ToastCenter,
+                               reduceMotion: Bool = false, onRestore: @escaping () -> Void = {}) {
+        guard let pending = signedApps.removeForUndo(app) else { return }
         toasts.show(
             "Deleted \(app.name)", kind: .success, actionTitle: "Undo", duration: 5,
             action: {
-                guard let pending else { return }
-                withAnimation(DeleteMotion.collapse) { signedApps.restore(pending) }
+                withAnimation(reduceMotion ? Motion.fade : DeleteMotion.collapse) {
+                    onRestore()
+                    signedApps.restore(pending)
+                }
                 Haptics.impact(.light)
             },
             onExpire: {
-                if let pending { signedApps.finalizeDeletion(pending) }
+                signedApps.finalizeDeletion(pending)
             }
         )
     }
 
     /// No confirmation: the shared delete animation plays, then the app leaves the list.
     private func animatedDelete(_ app: SignedApp) {
-        guard deletePhases[app.id] == nil else { return }
-        DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { deletePhases[app.id] = $0 }) {
-            Self.deleteWithUndo(app, signedApps: signedApps, toasts: toasts)
+        guard deleteTokens[app.id] == nil else { return }
+        let token = UUID()
+        deleteTokens[app.id] = token
+        DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { phase in
+            guard deleteTokens[app.id] == token else { return }
+            deletePhases[app.id] = phase
+            if phase == nil { deleteTokens[app.id] = nil }
+        }) {
+            Self.deleteWithUndo(app, signedApps: signedApps, toasts: toasts, reduceMotion: reduceMotion) {
+                // An immediate Undo can precede DeleteMotion's delayed cleanup.
+                deleteTokens[app.id] = nil
+                deletePhases[app.id] = nil
+            }
         }
     }
 
     /// The last signed app is leaving: the "Signed Apps" header fades out with it.
     private var lastSignedAppLeaving: Bool {
-        !deletePhases.isEmpty && queue.tasks.isEmpty
+        !deletePhases.isEmpty && !queue.tasks.isEmpty
             && signedApps.apps.allSatisfy { deletePhases[$0.id] == .leaving }
     }
 
-    // MARK: Signing
-
-    private var signingSection: some View {
-        Section {
-            SectionHeader("Signing")
-                .prismPlainRow(top: Space.x3, bottom: Space.x1)
-            ForEach(queue.tasks) { task in
-                SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task))
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if queue.jobs[task.id] != nil { logTarget = LogTarget(id: task.id) }
-                    }
-                    .prismPlainRow()
-                    .swipeActions(edge: .trailing) {
-                        if task.status != .running {
-                            Button(role: .destructive) {
-                                queue.remove(task.id)
-                            } label: {
-                                Label("Remove", systemImage: "trash")
-                            }
-                        }
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-    }
+    // MARK: Library rows
 
     private func icon(for task: SigningTask) -> UIImage? {
         switch task.source {
@@ -283,97 +323,111 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Signed
-
-    private func signedSection(_ apps: [SignedApp]) -> some View {
-        Section {
-            if !queue.tasks.isEmpty && !signedApps.apps.isEmpty {
-                SectionHeader("Signed apps") {
-                    Text("\(apps.count)").monospacedDigit().numericTransition().foregroundStyle(Prism.ink2)
+    @ViewBuilder
+    private func libraryRow(_ row: LibraryMotionRow, count: Int) -> some View {
+        switch row {
+        case .signingHeader:
+            SectionHeader("Signing")
+                .prismPlainRow(top: Space.x3, bottom: Space.x1)
+        case .signing(let task):
+            SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if queue.jobs[task.id] != nil { logTarget = LogTarget(id: task.id) }
                 }
-                .opacity(lastSignedAppLeaving ? 0 : 1)
-                .prismPlainRow(top: Space.x4, bottom: Space.x1)
-            }
-            if router.attentionOnly {
-                Button {
-                    withAnimation(Theme.spring) { router.attentionOnly = false }
-                } label: {
-                    HStack(spacing: Space.x2) {
-                        Image(systemName: "clock")
-                        Text("Showing apps that need attention")
-                        Spacer(minLength: Space.x2)
-                        Text("Show All").foregroundStyle(Prism.ink)
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Prism.warn)
-                    .padding(.horizontal, Space.x4)
-                    .frame(minHeight: 44)
-                    .prismContent(cornerRadius: Prism.Radius.row, shadowed: false)
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.98))
                 .prismPlainRow()
+                .swipeActions(edge: .trailing) {
+                    if task.status != .running {
+                        Button(role: .destructive) {
+                            queue.remove(task.id)
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
+                }
+                .transition(.opacity)
+        case .signedHeader:
+            SectionHeader("Signed apps") {
+                Text("\(count)").monospacedDigit().numericTransition().foregroundStyle(Prism.ink2)
             }
-            if apps.isEmpty {
-                if signedApps.apps.isEmpty {
-                    Text("Nothing signed yet. Finished jobs appear here.")
+            .opacity(lastSignedAppLeaving ? 0 : 1)
+            .prismPlainRow(top: Space.x4, bottom: Space.x1)
+        case .attention:
+            Button {
+                withAnimation(Theme.spring) { router.attentionOnly = false }
+            } label: {
+                HStack(spacing: Space.x2) {
+                    Image(systemName: "clock")
+                    Text("Showing apps that need attention")
+                    Spacer(minLength: Space.x2)
+                    Text("Show All").foregroundStyle(Prism.ink)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Prism.warn)
+                .padding(.horizontal, Space.x4)
+                .frame(minHeight: 44)
+                .prismContent(cornerRadius: Prism.Radius.row, shadowed: false)
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.98))
+            .prismPlainRow()
+        case .empty:
+            if signedApps.apps.isEmpty {
+                Text("Nothing signed yet. Finished jobs appear here.")
+                    .font(.subheadline)
+                    .foregroundStyle(Prism.ink2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Space.x4)
+                    .emptyStateEntrance()
+                    .prismPlainRow()
+            } else {
+                VStack(spacing: Space.x3) {
+                    Image(systemName: "magnifyingglass").font(.title2.weight(.light)).foregroundStyle(Prism.ink3)
+                    Text("No signed apps match.")
                         .font(.subheadline)
                         .foregroundStyle(Prism.ink2)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Space.x4)
-                        .emptyStateEntrance()
-                        .prismPlainRow()
-                } else {
-                    VStack(spacing: Space.x3) {
-                        Image(systemName: "magnifyingglass").font(.title2.weight(.light)).foregroundStyle(Prism.ink3)
-                        Text("No signed apps match.")
-                            .font(.subheadline)
-                            .foregroundStyle(Prism.ink2)
-                        Button("Clear Filters") { clearFilters() }
-                            .buttonStyle(.app(.secondary, size: .compact))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.x8)
-                    .prismPlainRow()
+                    Button("Clear Filters") { clearFilters() }
+                        .buttonStyle(.app(.secondary, size: .compact))
                 }
-            } else {
-                ForEach(apps) { app in
-                    SignedAppListRow(
-                        app: app,
-                        icon: signedApps.icons[app.id],
-                        fileURL: signedApps.ipaURL(for: app),
-                        onOpen: { path.append(app.id) },
-                        onInstall: { installTarget = app },
-                        onResign: { resign(app) },
-                        zoom: reduceMotion ? nil : zoom
-                    )
-                    .deleteExit(deletePhases[app.id])
-                    .prismPlainRow()
-                    .swipeActions(edge: .trailing) {
-                        // Not `role: .destructive`: that makes List remove the row itself before the dissolve plays.
-                        Button {
-                            animatedDelete(app)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                        .tint(Theme.danger)
-                    }
-                    .swipeActions(edge: .leading) {
-                        Button {
-                            resign(app)
-                        } label: {
-                            Label("Re-sign", systemImage: "checkmark.seal")
-                        }
-                        .tint(Prism.rgb(0x1B2134))
-                        Button {
-                            installTarget = app
-                        } label: {
-                            Label("Install", systemImage: "arrow.down.to.line")
-                        }
-                        .tint(Prism.rgb(0x4A5163))
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Space.x8)
+                .prismPlainRow()
             }
+        case .signed(let app, _):
+            SignedAppListRow(
+                app: app,
+                icon: signedApps.icons[app.id],
+                fileURL: signedApps.ipaURL(for: app),
+                onOpen: { path.append(app.id) },
+                onInstall: { installTarget = app },
+                onResign: { resign(app) },
+                zoom: reduceMotion ? nil : zoom
+            )
+            .deleteExit(deletePhases[app.id])
+            .prismPlainRow()
+            .swipeActions(edge: .trailing) {
+                // Not `role: .destructive`: that makes List remove the row itself before the dissolve plays.
+                Button {
+                    animatedDelete(app)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .tint(Theme.danger)
+            }
+            .swipeActions(edge: .leading) {
+                Button {
+                    resign(app)
+                } label: {
+                    Label("Re-sign", systemImage: "checkmark.seal")
+                }
+                .tint(Prism.rgb(0x1B2134))
+                Button {
+                    installTarget = app
+                } label: {
+                    Label("Install", systemImage: "arrow.down.to.line")
+                }
+                .tint(Prism.rgb(0x4A5163))
+            }
+            .transition(.opacity)
         }
     }
 
@@ -384,7 +438,6 @@ struct LibraryView: View {
             return
         }
         queue.enqueueResign(app, certificateID: active.id)
-        Haptics.impact(.medium)
         toasts.show("Re-signing \(app.name) with \(active.displayName)", kind: .info)
     }
 
@@ -484,7 +537,6 @@ private struct SigningRowContent: View {
     @EnvironmentObject private var toasts: ToastCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var choosingCertificate = false
-    @State private var spin = false
 
     private var statusText: String {
         if failed { return task.errorMessage ?? "Failed" }
@@ -512,7 +564,7 @@ private struct SigningRowContent: View {
                 Spacer(minLength: 8)
                 if failed {
                     PrismCheck(state: .bad)
-                        .transition(.scale)
+                        .transition(reduceMotion ? .opacity : .scale)
                 } else if task.status == .running, let progress {
                     ProgressRing(progress: progress, lineWidth: 3.5, showsPercentage: false)
                         .frame(width: 30, height: 30)
@@ -523,12 +575,7 @@ private struct SigningRowContent: View {
                                 .foregroundStyle(Prism.ink)
                         )
                 } else if task.status == .running {
-                    PrismCheck(state: .now)
-                        .rotationEffect(.degrees(spin ? 360 : 0))
-                        .onAppear {
-                            guard !reduceMotion else { return }
-                            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { spin = true }
-                        }
+                    StageCheck(state: .now)
                         .accessibilityHidden(true)
                 } else {
                     Image(systemName: "clock")
@@ -887,6 +934,7 @@ private struct ObservedSigningProgress: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var visible = false
     @State private var ringOnscreen = true
+    @Environment(\.auroraActive) private var activeTab
 
     init(job: SigningJob, appName: String, icon: UIImage?, isQueued: Bool) {
         _job = ObservedObject(wrappedValue: job)
@@ -897,7 +945,7 @@ private struct ObservedSigningProgress: View {
     }
 
     private var context: MotionContext {
-        MotionContext(isVisible: visible && ringOnscreen, isSceneActive: scenePhase == .active, reduceMotion: reduceMotion,
+        MotionContext(isVisible: visible && ringOnscreen && activeTab, isSceneActive: scenePhase == .active, reduceMotion: reduceMotion,
                       isLowPower: power.lowPower)
     }
 
@@ -916,7 +964,7 @@ private struct ObservedSigningProgress: View {
     }
 
     private var instrument: some View {
-        PrismSigningRing(session: motion.session, context: context, title: title, status: status) {
+        PrismSigningRing(session: motion.session, context: context, title: title, status: status, queuedRetry: isQueued) {
             AppIconView(image: icon, name: appName, size: 96)
         }
     }

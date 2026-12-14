@@ -10,6 +10,7 @@ struct PrismSigningRing<Icon: View>: View {
     var context: MotionContext
     let title: String
     let status: String
+    var queuedRetry = false
     @ViewBuilder var icon: () -> Icon
 
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 64
@@ -65,11 +66,9 @@ struct PrismSigningRing<Icon: View>: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 ZStack {
-                    if fade > 0, let outgoing = snapshot.outgoing {
-                        readout(outgoing.fraction).opacity(fade)
-                    }
-                    readout(frame.fraction).opacity(1 - fade)
+                    readout(queuedRetry ? nil : frame.fraction).opacity(1 - fade)
                 }
+                .animation(.easeInOut(duration: PrismMotion.retryFade), value: queuedRetry)
                 Text(description)
                     .font(Prism.Typeface.body)
                     .foregroundStyle(Prism.ink2)
@@ -121,11 +120,12 @@ struct PrismSigningRing<Icon: View>: View {
 
     private func accessibilityValue(_ presentation: SigningPresentation) -> String {
         let description = statusText(presentation)
-        guard !presentation.phase.isTerminal, let sample = presentation.measuredFraction else { return description }
+        guard !queuedRetry, !presentation.phase.isTerminal, let sample = presentation.measuredFraction else { return description }
         return description + ", " + sample.formatted(.percent.precision(.fractionLength(0)))
     }
 
     private func statusText(_ presentation: SigningPresentation) -> String {
+        if queuedRetry { return status }
         if case .waiting = presentation.phase { return "Waiting for the signer…" }
         return status
     }

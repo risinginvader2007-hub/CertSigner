@@ -33,6 +33,9 @@ struct PrismCertificateSlab<Actions: View>: View {
             }
             actions()
         }
+        .id(certificate.id)
+        .transition(.opacity)
+        .animation(.easeInOut(duration: PrismMotion.retryFade), value: certificate.id)
         .padding(Space.x5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { surface }

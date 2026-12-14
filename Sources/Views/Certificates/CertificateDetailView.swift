@@ -98,7 +98,7 @@ struct CertificateDetailView: View {
                     entitlementsRow(profile)
                 }
                 VStack(spacing: Space.x3) {
-                    PrimaryButton(title: "Sign an App", systemImage: "checkmark.seal") {
+                    PrimaryButton(title: "Sign an App", systemImage: "checkmark.seal", playsActivationHaptic: isActive) {
                         if !isActive { makeActive(certificate) }
                         showPicker = true
                     }
@@ -178,8 +178,7 @@ struct CertificateDetailView: View {
     }
 
     private func makeActive(_ certificate: Certificate) {
-        Haptics.success()
-        withAnimation(PrismMotion.animation(.success, reduceMotion: reduceMotion)) { certificates.setActive(certificate.id) }
+        guard certificates.activateFromUI(certificate.id) else { return }
         toasts.show("\(certificate.displayName) is now active", kind: .success)
     }
 

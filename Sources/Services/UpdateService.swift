@@ -295,6 +295,25 @@ final class LineCollector: @unchecked Sendable {
     }
 }
 
+/// Per-stage presentation. SigningWorker's zsign line counts are estimates, never measurements.
+struct UpdateStageProgress: Equatable {
+    private(set) var curve = ProgressCurve(fraction: 0, at: 0)
+    private(set) var step: SigningStep?
+    var indeterminate: Bool { step == .signing }
+
+    mutating func receive(_ event: SigningEvent, at time: TimeInterval) {
+        switch event {
+        case .step(let next):
+            if let step, next.rawValue < step.rawValue { return }
+            step = next
+        case .progress(let value):
+            guard !indeterminate, value.isFinite else { return }
+            curve.retarget(to: min(0.99, value), at: time)
+        case .log, .signerLog: break
+        }
+    }
+}
+
 // MARK: - Service
 
 /// Checks GitHub for a newer CertSigner, then downloads it, verifies it, signs it with the
@@ -345,6 +364,7 @@ final class UpdateService: ObservableObject {
     @Published private(set) var checkState: CheckState = .idle
     @Published private(set) var runState: RunState = .idle {
         didSet {
+            if runState == .idle { runUpdate = nil }
             if runState != .installing { installingBuild = nil; trackedInstallAppID = nil }
             if (oldValue == .installing) != (runState == .installing) { logDot(source: "install") }
         }
@@ -367,7 +387,9 @@ final class UpdateService: ObservableObject {
     private var runTask: Task<Void, Never>?
     /// The only run allowed to change state, publish a signed IPA or start the install
     /// (nil after Cancel). A cancelled run that is still finishing changes nothing.
-    private var runAttempt: UUID?
+    private(set) var runAttempt: UUID?
+    private(set) var runUpdate: AvailableUpdate?
+    @Published private(set) var stageProgress = UpdateStageProgress()
     private var cancelledRunPending = false
     /// The check in progress (nil when none).
     private var checkTask: Task<Void, Never>?
@@ -388,7 +410,7 @@ final class UpdateService: ObservableObject {
     /// The signed app handed to the install session, while `runState` is `.installing`.
     private(set) var trackedInstallAppID: UUID?
     /// iOS got the whole app for that session (it then closes CertSigner to install it).
-    private var trackedInstallReachedIOS = false
+    @Published private(set) var trackedInstallReachedIOS = false
     private var trackedInstallSeen = false
     private var installObservation: AnyCancellable?
 
@@ -493,7 +515,8 @@ final class UpdateService: ObservableObject {
     }
 
     var sheetContent: SheetContent {
-        Self.sheetContent(checkState: checkState, cache: cache, installedBuild: installedBuild)
+        if let runUpdate { return .update(runUpdate) }
+        return Self.sheetContent(checkState: checkState, cache: cache, installedBuild: installedBuild)
     }
 
     var available: AvailableUpdate? {
@@ -775,10 +798,13 @@ final class UpdateService: ObservableObject {
 
     func start(_ update: AvailableUpdate, plan: UpdatePlan, certificates: CertificateStore,
                serverCertificates: ServerCertificateStore, method: InstallMethod, paleraFallback: Bool) {
-        guard !isRunning, plan.canUpdate, let certificate = plan.certificate else { return }
+        guard !isRunning, runState != .installing, plan.canUpdate, let certificate = plan.certificate else { return }
         // Reserve the run now, so a second tap can't start another one.
         let attempt = UUID()
         runAttempt = attempt
+        runUpdate = update
+        stageProgress = UpdateStageProgress()
+        logFileURL = nil
         log = []
         runState = .running(.download, 0)
         let previous = runTask
@@ -890,6 +916,7 @@ final class UpdateService: ObservableObject {
             //    reads and hashes the whole IPA, so it runs off the main actor.
             var cached = false
             if FileManager.default.fileExists(atPath: downloaded.path) {
+                runState = .running(.verify, 0)
                 cached = (try? await steps.verify(downloaded, update.manifest)) != nil
             }
             try checkStillOwned(attempt)
@@ -907,11 +934,11 @@ final class UpdateService: ObservableObject {
                             self.note(line)
                         }
                     }, { [weak self] received, expected in
-                        let whole = Double(expected ?? Int64(total))
+                        let whole = expected.flatMap { $0 > 0 ? Double($0) : nil } ?? total
                         let fraction = whole > 0 ? min(1, Double(received) / whole) : 0
                         Task { @MainActor in
                             guard let self, self.owns(attempt), case .running(.download, _) = self.runState else { return }
-                            self.runState = .running(.download, fraction)
+                            self.advanceProgress(.progress(fraction), stage: .download)
                         }
                     })
                 } catch is CancellationError {
@@ -948,6 +975,7 @@ final class UpdateService: ObservableObject {
             //    (SigningInput.make + SigningWorker.run), keeping this copy's bundle ID.
             //    Every attempt starts clean: no signed copy or partial file from an earlier try.
             stage = .sign
+            stageProgress = UpdateStageProgress()
             runState = .running(.sign, 0)
             let partial = signed.appendingPathExtension("partial")
             try? FileManager.default.removeItem(at: signed)
@@ -969,13 +997,29 @@ final class UpdateService: ObservableObject {
             let zsignLines = LineCollector()
             let output: SigningOutput
             do {
-                output = try await steps.sign(input) { [weak self] event in
-                    if let entry = event.logEntry { zsignLines.add(entry.text, isError: entry.isError) }
-                    Task { @MainActor in
-                        guard let self, self.owns(attempt) else { return }
+                // Consume in emission order. A separate Task for every callback could deliver
+                // estimated samples before their step or append old lines after the handoff.
+                var continuation: AsyncStream<SigningEvent>.Continuation?
+                let stream = AsyncStream<SigningEvent> { continuation = $0 }
+                let sink = continuation
+                let consumer = Task { @MainActor in
+                    for await event in stream {
+                        guard self.owns(attempt) else { return }
                         self.handle(event)
                     }
                 }
+                do {
+                    output = try await steps.sign(input) { event in
+                        if let entry = event.logEntry { zsignLines.add(entry.text, isError: entry.isError) }
+                        _ = sink?.yield(event)
+                    }
+                } catch {
+                    sink?.finish()
+                    await consumer.value
+                    throw error
+                }
+                sink?.finish()
+                await consumer.value
             } catch {
                 // A cancelled attempt's partial file may already belong to the next attempt.
                 guard owns(attempt) else { throw Superseded() }
@@ -1127,10 +1171,18 @@ final class UpdateService: ObservableObject {
         if (try? Data(text.utf8).write(to: url, options: .atomic)) != nil { logFileURL = url }
     }
 
+    private func advanceProgress(_ event: SigningEvent, stage: Stage) {
+        guard case .running(let current, let value) = runState, current == stage else { return }
+        var next = stageProgress
+        next.receive(event, at: ProcessInfo.processInfo.systemUptime)
+        guard next != stageProgress else { return }
+        stageProgress = next
+        if next.curve.target != value { runState = .running(stage, next.curve.target) }
+    }
+
     private func handle(_ event: SigningEvent) {
         switch event {
-        case .step: break
-        case .progress(let value): if case .running(.sign, _) = runState { runState = .running(.sign, value) }
+        case .step, .progress: advanceProgress(event, stage: .sign)
         case .log(let text, let isError), .signerLog(let text, let isError):
             log.append(LogLine(text: text, isError: isError))
         }

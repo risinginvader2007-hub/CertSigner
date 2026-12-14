@@ -55,7 +55,7 @@ struct SourceAppDetailView: View {
                     .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion),
                                value: store.anyDownload(repoID: repo.id, app: app)?.state.importing)
                     .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion),
-                               value: store.anyDownload(repoID: repo.id, app: app) == nil)
+                               value: store.anyDownload(repoID: repo.id, app: app)?.state.attempt)
                 }
                 .background(PrismGround())
                 .navigationTitle(app.name)
@@ -111,22 +111,33 @@ struct SourceAppDetailView: View {
         if let running = store.anyDownload(repoID: repo.id, app: app) {
             let download = running.state
             HStack(spacing: Space.x2) {
-                ZStack {
-                    if let progress = download.progress, !download.importing {
-                        ProgressRing(progress: progress, lineWidth: 4, showsPercentage: false)
-                        Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Prism.ink)
-                    } else {
-                        PrismCheck(state: .now, size: 40)
+                Button {
+                    store.cancelDownload(repoID: repo.id, app: app, version: running.version, attempt: download.attempt)
+                } label: {
+                    ZStack {
+                        if download.progress != nil && !download.importing {
+                            PrismProgressFrames(curve: download.curve) { fraction, _ in
+                                ProgressRing(progress: fraction, lineWidth: 4, showsPercentage: false, interpolated: true)
+                            }
+                            Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Prism.ink)
+                        } else {
+                            StageCheck(state: .now, size: 40)
+                        }
                     }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: 44, height: 44)
+                .buttonStyle(PressableButtonStyle(scale: 0.9))
+                .disabled(download.importing)
+                .accessibilityLabel(download.importing ? "Importing" : "Cancel download")
                 Text(download.importing ? "Importing" : download.progress.map { "\(Int($0 * 100)) %" } ?? "Starting")
                     .font(.subheadline)
                     .monospacedDigit()
                     .foregroundStyle(Prism.ink2)
                     .transaction { $0.animation = nil }
             }
-            .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .id(download.attempt)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
         } else {
             Button {
                 get(app, version: nil, repo: repo, signAndInstall: true)
@@ -137,7 +148,7 @@ struct SourceAppDetailView: View {
             .disabled(store.unavailableReason(app.latest) != nil)
             .accessibilityLabel("Get \(app.name)")
             .accessibilityHint("Downloads, signs with your active certificate and shows the install prompt.")
-            .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
         }
     }
 
@@ -215,18 +226,19 @@ struct SourceAppDetailView: View {
                     Spacer()
                     if !download.importing {
                         Button("Cancel") {
-                            store.cancelDownload(repoID: repo.id, app: app, version: running.version)
+                            store.cancelDownload(repoID: repo.id, app: app, version: running.version, attempt: download.attempt)
                         }
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Prism.bad)
                         .frame(minHeight: 44)
                     }
                 }
-                if let progress = download.progress, !download.importing {
-                    ProgressBar(progress: progress)
+                if download.progress != nil && !download.importing {
+                    PrismProgressFrames(curve: download.curve) { fraction, _ in
+                        ProgressBar(progress: fraction, interpolated: true)
+                    }
                 } else {
-                    ProgressBar(progress: 1)
-                        .opacity(0.5)
+                    PrismWaitingBar()
                 }
                 if !download.importing {
                     HStack {
@@ -243,11 +255,12 @@ struct SourceAppDetailView: View {
             }
             .padding(Space.x4)
             .prismContent(cornerRadius: 24)
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .id(download.attempt)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         } else {
             let reason = store.unavailableReason(app.latest)
             VStack(spacing: Space.x2) {
-                PrimaryButton(title: "Download & Review", systemImage: "slider.horizontal.3", style: .tinted) {
+                PrimaryButton(title: "Download & Review", systemImage: "slider.horizontal.3", style: .tinted, playsActivationHaptic: false) {
                     get(app, version: nil, repo: repo, signAndInstall: false)
                 }
                 .disabled(reason != nil)

@@ -150,15 +150,9 @@ private struct StepRow: View {
     let title: String
     let state: PrismCheck.Kind
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
-
     var body: some View {
         HStack(spacing: Space.x3) {
-            PrismCheck(state: state)
-                .rotationEffect(.degrees(state == .now && spin ? 360 : 0))
-                .id(state)
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            StageCheck(state: state)
             Text(title)
                 .font(.body.weight(state == .now ? .semibold : .medium))
                 .foregroundStyle(state == .wait ? Prism.ink3 : (state == .bad ? Prism.bad : Prism.ink))
@@ -167,18 +161,8 @@ private struct StepRow: View {
         }
         .padding(.horizontal, Space.x4)
         .frame(minHeight: 50)
-        .onAppear { startSpin() }
-        .onChange(of: state) { _ in startSpin() }
         .accessibilityElement(children: .combine)
         .accessibilityValue(label)
-    }
-
-    private func startSpin() {
-        // The active ring turns slowly while its step runs; it is the step's progress signal, not
-        // decoration, and stops for Reduce Motion.
-        guard state == .now, !reduceMotion else { spin = false; return }
-        spin = false
-        withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { spin = true }
     }
 
     private var label: String {

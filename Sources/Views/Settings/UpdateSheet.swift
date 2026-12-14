@@ -15,6 +15,16 @@ struct UpdateSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var plan: UpdatePlan?
+    @State private var submission = SubmissionGate(request: UUID())
+    @State private var preflight: Task<Void, Never>?
+
+    /// Never borrow another app's progress or completion from the shared install server.
+    private var updatePhase: InstallPhase {
+        guard updates.runState == .installing, let id = updates.trackedInstallAppID else { return .idle }
+        if id == install.appID { return install.phase }
+        return updates.trackedInstallReachedIOS ? .installing : .preparing
+    }
+
     @State private var showAllNotes = false
     @State private var showLog = false
     /// A certificate picked on this sheet (nil = the best match for the installed copy).
@@ -34,7 +44,7 @@ struct UpdateSheet: View {
                         header(update)
                         if updates.runState == .idle {
                             notes(update)
-                            signing
+                            signing.disabled(submission.hasSubmitted)
                         } else {
                             progress(update)
                         }
@@ -62,6 +72,7 @@ struct UpdateSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
+                        cancelPreflight()
                         if updates.isRunning { updates.cancel() }
                         dismiss()
                     }
@@ -78,17 +89,23 @@ struct UpdateSheet: View {
             // check, or one still running): load them, or wait for the running check.
             if updates.available == nil { await updates.check() }
             appLogURL = AppLog.exportCopy()
-            plan = await updates.plan(certificates: certificates, udid: udid)
+        }
+        .task(id: preferredCertificateID) {
+            let fresh = await updates.plan(certificates: certificates, udid: udid, preferredID: preferredCertificateID)
+            guard !Task.isCancelled, !submission.hasSubmitted else { return }
+            plan = fresh
         }
         .sheet(isPresented: $showCertificatePicker) {
             CertificatePickerSheet(title: "Sign the Update With", selectedID: plan?.certificate?.id) { id in
-                preferredCertificateID = id
-                Task { plan = await updates.plan(certificates: certificates, udid: udid, preferredID: id) }
+                if id != preferredCertificateID {
+                    plan = nil
+                    preferredCertificateID = id
+                }
             }
             .sheetChrome()
         }
         // iOS has the update: close the sheet like the normal install sheet does (failures stay open).
-        .onChange(of: install.phase) { phase in
+        .onChange(of: updatePhase) { phase in
             autoCloseTask?.cancel()
             guard autoClose, phase.isSuccess, updates.runState == .installing,
                   let appID = updates.trackedInstallAppID, install.appID == appID else { return }
@@ -100,7 +117,10 @@ struct UpdateSheet: View {
                 dismiss()
             }
         }
-        .onDisappear { autoCloseTask?.cancel() }
+        .onDisappear {
+            autoCloseTask?.cancel()
+            cancelPreflight()
+        }
     }
 
     // MARK: Pieces
@@ -277,22 +297,25 @@ struct UpdateSheet: View {
                 }
                 .padding(.horizontal, Space.x1)
                 .padding(.top, Space.x2)
+                .transition(.opacity)
             }
             if case .failed(let stage, let message) = updates.runState {
                 ErrorState(title: stage == .sign ? "Signing the update failed" : "Update didn\u{2019}t finish", message: message,
                            details: updates.log.suffix(30).map { ($0.isError ? "⚠︎ " : "") + $0.text }.joined(separator: "\n"),
                            compact: true)
             }
-            if case .failed(let message) = install.phase, updates.runState == .installing {
+            if case .failed(let message) = updatePhase {
                 ErrorState(title: "Install didn\u{2019}t finish", message: message, compact: true)
             }
         }
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: updates.runState == .installing)
+        .animation(.easeInOut(duration: PrismMotion.retryFade), value: updates.runAttempt)
     }
 
     private func stageRow(_ stage: UpdateService.Stage) -> some View {
         let state = stageState(stage)
         return HStack(alignment: .center, spacing: Space.x3) {
-            PrismCheck(state: {
+            StageCheck(state: {
                 switch state {
                 case .done: return .ok
                 case .active: return .now
@@ -304,21 +327,48 @@ struct UpdateSheet: View {
                 Text(stage.title)
                     .font(.body.weight(state == .active ? .semibold : .medium))
                     .foregroundStyle(state == .waiting ? Prism.ink3 : Prism.ink)
-                if case .running(stage, let value) = updates.runState, stage != .verify {
-                    ProgressBar(progress: value)
+                if case .running(let current, _) = updates.runState, current == stage, stage != .verify {
+                    if updates.stageProgress.indeterminate {
+                        PrismWaitingBar()
+                    } else {
+                        PrismProgressFrames(curve: updates.stageProgress.curve) { fraction, _ in
+                            ProgressBar(progress: fraction, interpolated: true)
+                        }
+                        .id(updates.runAttempt)
+                    }
                 }
-                if stage == .install, case .downloading(let value) = install.phase {
-                    ProgressBar(progress: value)
+                if stage == .install, case .downloading = updatePhase {
+                    PrismProgressFrames(curve: install.motion.curve) { fraction, _ in
+                        ProgressBar(progress: fraction, interpolated: true)
+                    }
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.x4)
         .frame(minHeight: 52)
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: state)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(stageDescription(stage, state: state))
     }
 
-    private enum StageState { case waiting, active, done, failed }
+    private func stageDescription(_ stage: UpdateService.Stage, state: StageState) -> String {
+        guard state == .active else { return state.rawValue }
+        if stage == .install, case .downloading(let fraction) = updatePhase {
+            return fraction.formatted(.percent.precision(.fractionLength(0)))
+        }
+        if stage == .verify || stage == .install || updates.stageProgress.indeterminate {
+            return state.rawValue
+        }
+        return updates.stageProgress.curve.target.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private enum StageState: String {
+        case waiting = "Waiting"
+        case active = "In progress"
+        case done = "Complete"
+        case failed = "Failed"
+    }
 
     private func stageState(_ stage: UpdateService.Stage) -> StageState {
         switch updates.runState {
@@ -327,15 +377,15 @@ struct UpdateSheet: View {
             return stage.rawValue < current.rawValue ? .done : stage == current ? .active : .waiting
         case .installing:
             if stage != .install { return .done }
-            if case .failed = install.phase { return .failed }
-            return install.phase.isSuccess ? .done : .active
+            if case .failed = updatePhase { return .failed }
+            return updatePhase.isSuccess ? .done : .active
         case .failed(let current, _):
             return stage.rawValue < current.rawValue ? .done : stage == current ? .failed : .waiting
         }
     }
 
     private var installHeadline: String {
-        switch install.phase {
+        switch updatePhase {
         case .idle, .preparing: return "Preparing the install…"
         case .waitingForPrompt, .manifestSent: return "Tap “Install” on the iOS prompt"
         case .stalled(.noManifest): return "iOS hasn't asked for the update yet"
@@ -347,7 +397,7 @@ struct UpdateSheet: View {
     }
 
     private var installDetail: String {
-        switch install.phase {
+        switch updatePhase {
         case .installing, .installed:
             return "CertSigner closes now. Open it again from the Home Screen to finish."
         case .stalled:
@@ -411,35 +461,36 @@ struct UpdateSheet: View {
 
     @ViewBuilder
     private var actions: some View {
-        if let update = updates.available {
+        if case .update(let update) = updates.sheetContent {
+            let request = submission.request
             VStack(spacing: Space.x2) {
                 switch updates.runState {
                 case .idle:
-                    PrimaryButton(title: "Update to Build \(update.build)", systemImage: "arrow.down.to.line") { start(update) }
-                        .disabled(!(plan?.canUpdate ?? false))
+                    PrimaryButton(title: "Update to Build \(update.build)", systemImage: "arrow.down.to.line",
+                                  isLoading: submission.hasSubmitted, playsActivationHaptic: false) {
+                        start(update, request: request)
+                    }
+                    .disabled(!(plan?.canUpdate ?? false))
                     if updates.skippedBuild != update.build {
                         Button("Skip This Build") {
                             updates.skip(update)
                             dismiss()
                         }
                         .buttonStyle(.app(.plain, size: .medium))
+                        .disabled(submission.hasSubmitted)
                     }
                 case .running:
                     Button("Cancel") { updates.cancel() }
                         .buttonStyle(.app(.secondary))
                         .environment(\.themeAccent, Theme.danger)
                 case .installing:
-                    if case .stalled = install.phase {
+                    if case .stalled = updatePhase {
                         PrimaryButton(title: "Reopen Prompt", systemImage: "hand.tap") { install.reopenPrompt() }
                     }
-                    if case .failed = install.phase {
-                        PrimaryButton(title: "Try Again", systemImage: "arrow.clockwise") { updates.resetRun(); start(update) }
-                        shareLog
-                    }
                 case .failed:
-                    PrimaryButton(title: "Try Again", systemImage: "arrow.clockwise") {
-                        updates.resetRun()
-                        start(update)
+                    PrimaryButton(title: "Try Again", systemImage: "arrow.clockwise",
+                                  isLoading: submission.hasSubmitted, playsActivationHaptic: false) {
+                        start(update, request: request)
                     }
                     shareLog
                 }
@@ -457,11 +508,32 @@ struct UpdateSheet: View {
         }
     }
 
-    private func start(_ update: AvailableUpdate) {
-        Task {
-            let fresh = await updates.plan(certificates: certificates, udid: udid, preferredID: preferredCertificateID)
+    private func cancelPreflight() {
+        preflight?.cancel()
+        preflight = nil
+        submission.startRequest(UUID())
+    }
+
+    private func start(_ update: AvailableUpdate, request: UUID) {
+        let initial = updates.runState
+        guard submission.submit(request: request, isEnabled: !updates.isRunning && initial != .installing) else { return }
+        let preferred = preferredCertificateID ?? plan?.certificate?.id
+        preflight = Task { @MainActor in
+            let fresh = await updates.plan(certificates: certificates, udid: udid, preferredID: preferred)
+            guard !Task.isCancelled, request == submission.request else { return }
+            defer {
+                preflight = nil
+                submission.startRequest(UUID())
+            }
+            guard updates.runState == initial else { return }
+            guard updates.available == update else {
+                updates.resetRun()
+                return
+            }
             plan = fresh
-            guard fresh.canUpdate else {
+            guard fresh.canUpdate, preferred == nil || preferred == fresh.certificate?.id else {
+                preferredCertificateID = nil
+                updates.resetRun()
                 Haptics.warning()
                 return
             }

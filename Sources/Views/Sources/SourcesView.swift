@@ -13,7 +13,7 @@ struct SourcesView: View {
 
     /// No confirmation: the shared delete animation plays, then the unchanged removal runs.
     private func animatedRemove(_ id: UUID) {
-        guard deletePhases[id] == nil else { return }
+        guard deletePhases[id] == nil, store.repository(id) != nil else { return }
         DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { deletePhases[id] = $0 }) {
             store.remove(id)
         }
@@ -22,6 +22,7 @@ struct SourcesView: View {
     private var offline: Bool { connectivity.isOffline && !store.repositories.isEmpty }
 
     var body: some View {
+        let order = store.repositories.map(\.id)
         NavigationStack {
             List {
                 Group {
@@ -102,7 +103,9 @@ struct SourcesView: View {
                                 }
                             }
                         }
-                        .onMove { store.move(from: $0, to: $1) }
+                        .onMove { offsets, destination in
+                            store.move(from: offsets, to: destination, snapshot: order, deleting: !deletePhases.isEmpty)
+                        }
                     } header: {
                         SectionHeader("Your sources")
                     } footer: {
@@ -122,7 +125,6 @@ struct SourcesView: View {
             .scrollContentBackground(.hidden)
             .background(PrismGround())
             .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: offline)
-            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: store.repositories.map(\.id))
             .refreshable { await store.refreshAll() }
             .navigationTitle("Sources")
             .toolbar {
@@ -230,7 +232,6 @@ struct RepositoryRow: View {
     var onRetry: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
 
     private var neverLoaded: Bool { repo.apps.isEmpty && repo.lastUpdated == nil }
 
@@ -251,19 +252,13 @@ struct RepositoryRow: View {
             }
             Spacer(minLength: Space.x2)
             if refreshing {
-                PrismCheck(state: .now)
-                    .rotationEffect(.degrees(spin ? 360 : 0))
-                    .onAppear {
-                        guard !reduceMotion else { return }
-                        withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { spin = true }
-                    }
-                    .onDisappear { spin = false }
+                StageCheck(state: .now)
                     .accessibilityLabel("Refreshing")
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             } else if showsError, let onRetry {
                 Button("Retry", action: onRetry)
                     .buttonStyle(.app(.tinted, size: .compact))
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             }
         }
         .frame(minHeight: 52)
@@ -306,6 +301,7 @@ struct AddSourceSheet: View {
 
     @State private var text = ""
     @State private var adding = false
+    @State private var addTask: Task<Void, Never>?
     @State private var error: String?
     @State private var shakes = 0
     @FocusState private var focused: Bool
@@ -380,10 +376,14 @@ struct AddSourceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        addTask?.cancel()
+                        dismiss()
+                    }
                 }
             }
             .onAppear { focused = true }
+            .onDisappear { addTask?.cancel() }
         }
     }
 
@@ -392,13 +392,14 @@ struct AddSourceSheet: View {
         focused = false
         adding = true
         error = nil
-        Task {
+        addTask = Task { @MainActor in
             do {
-                let repo = try await store.add(text)
+                let repo = try await store.add(text, animation: PrismMotion.animation(.listEdit, reduceMotion: reduceMotion))
                 adding = false
                 toasts.show("Added \(repo.name) · \(repo.apps.count) app\(repo.apps.count == 1 ? "" : "s")", kind: .success)
                 dismiss()
             } catch {
+                guard !Task.isCancelled else { return }
                 adding = false
                 self.error = error.localizedDescription
                 Haptics.error()
@@ -680,13 +681,15 @@ struct GetButton: View {
         Group {
             if let download = store.download(repoID: repo.id, app: app, version: build) {
                 Button {
-                    if !download.importing { store.cancelDownload(repoID: repo.id, app: app, version: build) }
+                    if !download.importing { store.cancelDownload(repoID: repo.id, app: app, version: build, attempt: download.attempt) }
                 } label: {
                     ZStack {
                         if download.importing || download.progress == nil {
-                            PrismCheck(state: .now, size: 28)
+                            StageCheck(state: .now, size: 28)
                         } else {
-                            ProgressRing(progress: download.progress ?? 0, lineWidth: 3, showsPercentage: false)
+                            PrismProgressFrames(curve: download.curve) { fraction, _ in
+                                ProgressRing(progress: fraction, lineWidth: 3, showsPercentage: false, interpolated: true)
+                            }
                             Image(systemName: "stop.fill")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(Prism.ink)
@@ -697,8 +700,10 @@ struct GetButton: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.9))
+                .id(download.attempt)
+                .disabled(download.importing)
                 .accessibilityLabel(download.importing ? "Importing" : "Cancel download")
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             } else {
                 let reason = store.unavailableReason(build)
                 Button {
@@ -712,11 +717,11 @@ struct GetButton: View {
                 .disabled(reason != nil)
                 .accessibilityLabel(version == nil ? "Get \(app.name)" : "Get \(app.name) \(build.version)")
                 .accessibilityHint(reason ?? "")
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion),
-                   value: store.download(repoID: repo.id, app: app, version: build) != nil)
+                   value: store.download(repoID: repo.id, app: app, version: build)?.attempt)
         .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion),
                    value: store.download(repoID: repo.id, app: app, version: build)?.importing)
     }
@@ -733,7 +738,8 @@ enum SourceActions {
             importer.showCertificateImport = true
             return
         }
-        Haptics.impact(.medium)
+        guard store.download(repoID: repo.id, app: app, version: version) == nil else { return }
+        if store.unavailableReason(version ?? app.latest) == nil { Haptics.impact(.medium) }
         store.get(app, version: version, from: repo, signAndInstall: signAndInstall,
                   importer: importer, library: library, toasts: toasts)
     }

@@ -103,6 +103,9 @@ struct SettingsView: View {
                     rowLabel("Active certificate", systemImage: "checkmark.seal", tint: certificates.active == nil ? Prism.ink3 : Prism.ok)
                     Spacer(minLength: Space.x2)
                     Text(certificates.active?.displayName ?? "None")
+                        .id(certificates.activeID)
+                        .transition(.opacity)
+                        .animation(.easeInOut(duration: PrismMotion.retryFade), value: certificates.activeID)
                         .font(.body)
                         .foregroundStyle(Prism.ink2)
                         .lineLimit(1)
@@ -126,9 +129,8 @@ struct SettingsView: View {
                 }
                 .buttonStyle(RowPressStyle())
                 .sheet(isPresented: $showCertificatePicker) {
-                    CertificatePickerSheet(title: "Active Certificate", selectedID: certificates.activeID) { id in
-                        withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { certificates.setActive(id) }
-                        Haptics.success()
+                    CertificatePickerSheet(title: "Active Certificate", selectedID: certificates.activeID, playsSelectionHaptic: false) { id in
+                        if certificates.activateFromUI(id) { Haptics.success() }
                     }
                     .sheetChrome()
                 }
@@ -187,8 +189,6 @@ struct SettingsView: View {
         } footer: {
             footer("Applies to every signing job (Quick Sign, Sources, re-sign); Review & Sign can override it per app.")
         }
-        .onChange(of: autoInstall) { _ in Haptics.selection() }
-        .onChange(of: deleteOriginal) { _ in Haptics.selection() }
     }
 
     private var installSection: some View {
@@ -207,7 +207,6 @@ struct SettingsView: View {
             Toggle(isOn: $autoCloseInstall) {
                 rowLabel("Close install sheet", systemImage: "checkmark.rectangle.stack", subtitle: "Automatically, once installed")
             }
-            .onChange(of: autoCloseInstall) { _ in Haptics.selection() }
         } header: {
             header("Install")
         }

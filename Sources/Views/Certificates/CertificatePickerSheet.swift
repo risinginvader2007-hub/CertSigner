@@ -81,6 +81,7 @@ extension View {
 struct CertificatePickerSheet: View {
     var title = "Switch Certificate"
     let selectedID: UUID?
+    var playsSelectionHaptic = true
     let onSelect: (UUID) -> Void
 
     @EnvironmentObject private var certificates: CertificateStore
@@ -113,19 +114,20 @@ struct CertificatePickerSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .task(id: picked) {
+            guard picked != nil else { return }
+            do { try await Task.sleep(nanoseconds: 260_000_000) } catch { return }
+            if !Task.isCancelled { dismiss() }
+        }
     }
 
     private func row(_ certificate: Certificate) -> some View {
         let selected = certificate.id == (picked ?? selectedID)
         return Button {
-            Haptics.impact(.light)
+            guard picked == nil, certificates.certificates.contains(where: { $0.id == certificate.id }) else { return }
             picked = certificate.id
+            if playsSelectionHaptic { Haptics.impact(.light) }
             onSelect(certificate.id)
-            // Let the checkmark spring in before the sheet closes.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 260_000_000)
-                dismiss()
-            }
         } label: {
             HStack(spacing: Space.x3) {
                 CertificateGlyph(seed: certificate.nickname, size: 38)
@@ -152,7 +154,7 @@ struct CertificatePickerSheet: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 12, weight: .heavy))
                         .foregroundStyle(Prism.onPrimary)
-                        .scaleEffect(selected ? 1 : 0.3)
+                        .scaleEffect(selected || reduceMotion ? 1 : 0.3)
                         .opacity(selected ? 1 : 0)
                 }
                 .frame(width: 26, height: 26)

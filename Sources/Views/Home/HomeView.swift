@@ -112,8 +112,8 @@ struct HomeView: View {
                 .ignoresSafeArea()
             }
             .sheet(isPresented: $showCertificatePicker) {
-                CertificatePickerSheet(selectedID: certificates.activeID) { id in
-                    withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { certificates.setActive(id) }
+                CertificatePickerSheet(selectedID: certificates.activeID, playsSelectionHaptic: false) { id in
+                    if certificates.activateFromUI(id) { Haptics.success() }
                 }
                 .sheetChrome()
             }
@@ -237,7 +237,6 @@ struct HomeView: View {
             return
         }
         queue.enqueueResign(app, certificateID: active.id)
-        Haptics.impact(.medium)
         toasts.show("Re-signing \(app.name) with \(active.displayName)", kind: .info)
     }
 

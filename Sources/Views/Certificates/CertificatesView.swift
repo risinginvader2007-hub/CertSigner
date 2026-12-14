@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension CertificateStore {
+    /// Only an accepted user switch earns feedback. Reload, import and automatic defaults
+    /// continue to use the store's original setActive path.
+    func activateFromUI(_ id: UUID) -> Bool {
+        guard id != activeID, certificates.contains(where: { $0.id == id }) else { return false }
+        setActive(id)
+        return true
+    }
+}
+
 /// Certificates (PrismF-Certificates): the active certificate as the signature slab, "Other
 /// certificates" as their own cards with a selection ring, then Import and Make Active. Choosing
 /// a ring only marks a candidate; Make Active commits it (nothing is re-signed).
@@ -46,8 +56,7 @@ struct CertificatesView: View {
                         .buttonStyle(PressableButtonStyle(scale: 0.985))
                         .deleteExit(deletePhases[active.id], cornerRadius: Prism.Radius.slab, clip: false)
                         .contextMenu { menu(for: active) }
-                        .id(active.id)
-                        .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                        .transition(.opacity)
                     }
                     if !others.isEmpty {
                         SectionHeader(active == nil ? "Certificates" : "Other certificates")
@@ -62,7 +71,8 @@ struct CertificatesView: View {
                             .staggeredEntrance(index, active: appeared)
                             .deleteExit(deletePhases[certificate.id], cornerRadius: Prism.Radius.row, clip: false)
                             .contextMenu { menu(for: certificate) }
-                            .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                            .transition(reduceMotion ? .opacity : .asymmetric(
+                                insertion: .offset(y: -12).combined(with: .opacity), removal: .opacity))
                         }
                     }
                     Text(udid.isEmpty
@@ -97,7 +107,7 @@ struct CertificatesView: View {
             .padding(.horizontal, Prism.Metrics.margin)
             .padding(.top, Space.x2)
             .padding(.bottom, Space.x8)
-            .animation(DeleteMotion.collapse, value: certificates.certificates.map(\.id))
+            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: certificates.certificates.count)
             .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: certificates.activeID)
         }
         .background(PrismGround())
@@ -131,10 +141,13 @@ struct CertificatesView: View {
 
     private func makeActive() {
         guard let id = candidate, let certificate = certificates.certificates.first(where: { $0.id == id }) else { return }
-        Haptics.success()
-        withAnimation(PrismMotion.animation(.success, reduceMotion: reduceMotion)) {
-            certificates.setActive(id)
-        }
+        activate(certificate)
+    }
+
+    private func activate(_ certificate: Certificate) {
+        let id = certificate.id
+        guard deletePhases[id] == nil, certificates.activateFromUI(id) else { return }
+        candidate = nil
         toasts.show("\(certificate.displayName) is now active", kind: .success)
     }
 
@@ -157,8 +170,7 @@ struct CertificatesView: View {
     private func menu(for certificate: Certificate) -> some View {
         if certificate.id != certificates.activeID {
             Button {
-                withAnimation(PrismMotion.animation(.success, reduceMotion: reduceMotion)) { certificates.setActive(certificate.id) }
-                toasts.show("\(certificate.displayName) is now active", kind: .success)
+                activate(certificate)
             } label: {
                 Label("Set as Active", systemImage: "checkmark.seal")
             }
@@ -178,6 +190,7 @@ private struct CertificateRow: View {
     let certificate: Certificate
     let selected: Bool
     let onSelect: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var days: Int? {
         guard let date = certificate.expirationDate else { return nil }
@@ -223,7 +236,7 @@ private struct CertificateRow: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 12, weight: .heavy))
                             .foregroundStyle(Prism.onPrimary)
-                            .transition(.scale.combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                     }
                 }
                 .frame(width: 26, height: 26)

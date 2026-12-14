@@ -34,11 +34,11 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      # Codex-owned motion layer (see MotionLab/MOTION-HANDOFF.md). Its fixture playground,
-      # fallback scrub control and reference instrument stay out of the app.
+      # Codex-owned motion layer (see MotionLab/MOTION-HANDOFF.md). Its fixture playground
+      # and reference signing instrument stay out of the app.
       - path: MotionLab/Core
       - path: MotionLab/UI
-        excludes: [PrismSelection.swift, PrismSigningInstrument.swift]
+        excludes: [PrismSigningInstrument.swift]
     dependencies:
       - package: ZIPFoundation
       - package: OpenSSL

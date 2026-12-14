@@ -19,12 +19,10 @@ extension View {
     /// Call on the destination root. Legacy routes keep system navigation and fade the destination content.
     @ViewBuilder
     func prismZoomDestination(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
-        if #available(iOS 18.0, *) {
-            if enabled {
-                navigationTransition(.zoom(sourceID: id, in: namespace))
-            } else {
-                modifier(PrismDestinationFade())
-            }
+        if !enabled {
+            self
+        } else if #available(iOS 18.0, *) {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
         } else {
             modifier(PrismDestinationFade())
         }

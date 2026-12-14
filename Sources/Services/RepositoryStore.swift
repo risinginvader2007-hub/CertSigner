@@ -3,6 +3,10 @@ import SwiftUI
 
 /// Live state of an IPA being downloaded from a source.
 struct RepoDownload: Equatable {
+    let attempt = UUID()
+    private(set) var curve = ProgressCurve(fraction: 0, at: 0)
+
+    init(expected: Int64?) { self.expected = expected }
     var received: Int64 = 0
     var expected: Int64?
     /// True once the file is on disk and being imported into the library.
@@ -18,7 +22,18 @@ struct RepoDownload: Equatable {
 
     var progress: Double? {
         guard let expected, expected > 0 else { return nil }
-        return min(1, Double(received) / Double(expected))
+        return min(0.99, max(0, Double(received) / Double(expected)))
+    }
+
+    mutating func receive(_ bytes: Int64, expected total: Int64?, for id: UUID, at time: TimeInterval) {
+        guard id == attempt, !importing, bytes >= received else { return }
+        received = bytes
+        if let total, total > 0 { expected = total }
+        if let progress {
+            // A corrected response length supersedes a source's advertised size.
+            if progress < curve.target { curve = ProgressCurve(fraction: progress, at: time) }
+            curve.retarget(to: progress, at: time)
+        }
     }
 }
 
@@ -105,12 +120,13 @@ final class RepositoryStore: ObservableObject {
     }
 
     @discardableResult
-    func add(_ input: String) async throws -> Repository {
+    func add(_ input: String, animation: Animation? = nil) async throws -> Repository {
         let url = try Self.normalizedURL(input)
         if let existing = repositories.first(where: { Self.sameSource($0.url, url) }) {
             throw RepositoryError.duplicate(existing.name)
         }
         let parsed = try await fetch(url)
+        try Task.checkCancellation()
         // Added meanwhile (e.g. tapped twice while the first fetch was running): never twice.
         if let existing = repositories.first(where: { Self.sameSource($0.url, url) }) {
             throw RepositoryError.duplicate(existing.name)
@@ -122,7 +138,7 @@ final class RepositoryStore: ObservableObject {
             id: UUID(), url: url, name: parsed.name, subtitle: parsed.subtitle, iconURL: parsed.iconURL,
             website: parsed.website, apps: parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date()
         )
-        withAnimation(Theme.spring) { repositories.append(repo) }
+        withAnimation(animation) { repositories.append(repo) }
         save()
         AppLog.info("Added source \(repo.name) (\(url.absoluteString)), \(repo.apps.count) apps")
         return repo
@@ -132,12 +148,21 @@ final class RepositoryStore: ObservableObject {
         guard let index = repositories.firstIndex(where: { $0.id == id }) else { return }
         let repo = repositories[index]
         for (key, task) in downloadTasks where key.hasPrefix(id.uuidString) { task.cancel() }
-        withAnimation(DeleteMotion.collapse) { _ = repositories.remove(at: index) }
+        repositories.remove(at: index)
         save()
         AppLog.info("Removed source \(repo.name)")
     }
 
-    func move(from offsets: IndexSet, to destination: Int) {
+    /// A drag's List offsets are only meaningful for the order that supplied them.
+    nonisolated static func canMove(from offsets: IndexSet, to destination: Int,
+                                    snapshot: [UUID], current: [UUID], deleting: Bool) -> Bool {
+        !deleting && !offsets.isEmpty && snapshot == current && (0...current.count).contains(destination)
+            && offsets.allSatisfy { current.indices.contains($0) }
+    }
+
+    func move(from offsets: IndexSet, to destination: Int, snapshot: [UUID], deleting: Bool) {
+        guard Self.canMove(from: offsets, to: destination, snapshot: snapshot,
+                           current: repositories.map(\.id), deleting: deleting) else { return }
         repositories.move(fromOffsets: offsets, toOffset: destination)
         save()
     }
@@ -355,22 +380,24 @@ final class RepositoryStore: ObservableObject {
         }
         guard let link = build.downloadURL else { return }
 
-        downloads[key] = RepoDownload(received: 0, expected: build.size, startedAt: Date())
+        let download = RepoDownload(expected: build.size)
+        let attempt = download.attempt
+        downloads[key] = download
         AppLog.info("Downloading \(app.name) \(build.version) from \(repo.name): \(link.absoluteString)")
 
         downloadTasks[key] = Task { [weak self] in
             let downloader = FileDownloader(log: { AppLog.info($0) }) { received, expected in
                 Task { @MainActor [weak self] in
-                    guard var state = self?.downloads[key] else { return }
-                    state.received = received
-                    if let expected { state.expected = expected }
-                    self?.downloads[key] = state
+                    guard let self, self.downloads[key]?.attempt == attempt else { return }
+                    self.downloads[key]?.receive(received, expected: expected, for: attempt,
+                                                 at: ProcessInfo.processInfo.systemUptime)
                 }
             }
             do {
                 let file = try await downloader.start(link)
-                guard let self, !Task.isCancelled else {
+                guard let self, !Task.isCancelled, self.downloads[key]?.attempt == attempt else {
                     try? FileManager.default.removeItem(at: file)
+                    self?.finishDownload(key, attempt: attempt)
                     return
                 }
                 self.downloads[key]?.importing = true
@@ -378,10 +405,10 @@ final class RepositoryStore: ObservableObject {
                 await importer.importIPA(from: file, name: "\(safeName) \(build.version).ipa", moveSource: true,
                                          quickSign: signAndInstall, installWhenDone: signAndInstall,
                                          library: library, toasts: toasts)
-                self.finishDownload(key)
+                self.finishDownload(key, attempt: attempt)
             } catch {
-                guard let self else { return }
-                self.finishDownload(key)
+                guard let self, self.downloads[key]?.attempt == attempt else { return }
+                self.finishDownload(key, attempt: attempt)
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     toasts.show("Download of \(app.name) cancelled.", kind: .info)
                 } else if case RepositoryError.http(let code)? = error as? RepositoryError, code == 404 || code == 410 {
@@ -397,12 +424,16 @@ final class RepositoryStore: ObservableObject {
         }
     }
 
-    func cancelDownload(repoID: UUID, app: RepoApp, version: RepoVersion? = nil) {
+    func cancelDownload(repoID: UUID, app: RepoApp, version: RepoVersion? = nil, attempt: UUID) {
         let key = Self.downloadKey(repoID: repoID, app: app, version: version)
+        guard let download = downloads[key], download.attempt == attempt, !download.importing else { return }
         downloadTasks[key]?.cancel()
+        finishDownload(key, attempt: attempt)
+        Haptics.impact(.light)
     }
 
-    private func finishDownload(_ key: String) {
+    private func finishDownload(_ key: String, attempt: UUID) {
+        guard downloads[key]?.attempt == attempt else { return }
         downloads[key] = nil
         downloadTasks[key] = nil
     }

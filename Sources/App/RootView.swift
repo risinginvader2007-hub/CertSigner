@@ -111,7 +111,6 @@ struct RootView: View {
             let result = try await certificateStore.importCertificate(nickname: payload.name, p12Data: payload.p12,
                                                                       profileData: payload.profile, password: payload.password)
             certificateStore.setActive(result.certificate.id)
-            Haptics.success()
             toasts.show(result.warning ?? "Imported \(result.certificate.displayName). Ready to sign.", kind: result.warning == nil ? .success : .warning)
             AppLog.info("web import: imported \(result.certificate.displayName)")
         } catch {
@@ -198,6 +197,7 @@ private struct LegacyTabShell: View {
     @EnvironmentObject private var signedApps: SignedAppsStore
     @ObservedObject private var updates = UpdateService.shared
     @State private var keyboardVisible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -206,7 +206,7 @@ private struct LegacyTabShell: View {
                 tabScreen(tab)
                     .environment(\.auroraActive, selected)
                     .opacity(selected ? 1 : 0)
-                    .scaleEffect(selected ? 1 : 0.985)
+                    .scaleEffect(selected || reduceMotion ? 1 : 0.985)
                     .allowsHitTesting(selected)
                     .accessibilityHidden(!selected)
             }
@@ -215,10 +215,10 @@ private struct LegacyTabShell: View {
             if !keyboardVisible {
                 FloatingTabBar(selection: $router.tab, badges: [.library: signedApps.attentionCount],
                                dots: updates.showsDot ? [.settings] : [])
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(Theme.spring, value: keyboardVisible)
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: keyboardVisible)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
         }

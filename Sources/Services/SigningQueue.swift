@@ -132,7 +132,7 @@ final class SigningQueue: ObservableObject {
     }
 
     private func add(_ task: SigningTask) {
-        withAnimation(Theme.spring) { tasks.append(task) }
+        tasks.append(task)
         save()
         AppLog.info("Queued signing: \(task.name) (\(task.bundleID))")
         scheduleProcessing()
@@ -158,7 +158,7 @@ final class SigningQueue: ObservableObject {
         if case .library(let appID) = task.source, let app = library.apps.first(where: { $0.id == appID }) {
             library.delete(app)
         }
-        withAnimation(Theme.spring) { tasks.removeAll { $0.id == id } }
+        tasks.removeAll { $0.id == id }
         jobs[id] = nil
         results[id] = nil
         save()
@@ -311,7 +311,7 @@ final class SigningQueue: ObservableObject {
         results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: signed.name,
                                            outcome: .succeeded(signedAppID: signed.id), logURL: job.logFileURL,
                                            finishedAt: Date())
-        withAnimation(Theme.spring) { tasks.removeAll { $0.id == id } }
+        tasks.removeAll { $0.id == id }
         jobs[id] = nil
         save()
         toasts.show("Signed \(signed.name)", kind: .success)

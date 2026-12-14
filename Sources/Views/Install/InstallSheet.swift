@@ -43,8 +43,15 @@ struct InstallSheet: View {
         }
     }
 
+    // The shared server can still describe the previous app during presentation or replacement.
+    private var presentedPhase: InstallPhase { session.appID == app.id ? session.phase : .preparing }
+
+    private func owns(_ attempt: UUID) -> Bool {
+        session.appID == app.id && session.motion.attempt == attempt
+    }
+
     private var currentStage: Stage? {
-        switch session.phase {
+        switch presentedPhase {
         case .idle, .preparing: return .server
         case .waitingForPrompt, .manifestSent, .stalled: return .prompt
         case .downloading: return .transfer
@@ -54,26 +61,35 @@ struct InstallSheet: View {
     }
 
     private var failure: String? {
-        if case .failed(let message) = session.phase { return message }
+        if case .failed(let message) = presentedPhase { return message }
         return nil
     }
 
     var body: some View {
+        let attempt = session.motion.attempt
         NavigationStack {
             ScrollView {
                 VStack(spacing: Space.x5) {
                     VStack(spacing: Space.x4) {
-                        InstallInstrument(phase: session.phase, icon: signedApps.icons[app.id], appID: app.id, name: app.name)
-                            .shake(shakes)
+                        ZStack {
+                            InstallInstrument(phase: presentedPhase, motion: session.motion,
+                                              icon: signedApps.icons[app.id], appID: app.id, name: app.name)
+                                .id(session.motion.attempt)
+                                .transition(.opacity)
+                        }
+                        .animation(.easeInOut(duration: PrismMotion.retryFade), value: session.motion.attempt)
+                        .shake(shakes)
                         statusText
                     }
                     stages
-                    if let hint = session.installHint {
+                    if session.appID == app.id, let hint = session.installHint {
                         hintView(hint)
                     }
                     if failure != nil { troubleshooting }
-                    actions
-                    logView
+                    if session.appID == app.id {
+                        actions
+                        logView
+                    }
                 }
                 .padding(.horizontal, Prism.Metrics.margin)
                 .padding(.top, Space.x2)
@@ -82,17 +98,18 @@ struct InstallSheet: View {
                 // springing the whole sheet on every tick made the numbers jitter.
                 .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: currentStage)
                 .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: failure)
-                .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: session.phase.isSuccess)
+                .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: presentedPhase.isSuccess)
             }
-            .navigationTitle(session.phase.isSuccess ? "Installed" : (failure != nil ? "Install" : "Installing"))
+            .navigationTitle(presentedPhase == .installed ? "Installed" : (failure != nil ? "Install" : "Installing"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    if session.phase.isActive {
+                    if presentedPhase.isActive {
                         // Hide keeps the install running (iOS may still be fetching); Cancel is below.
                         Button("Hide") { dismiss() }
                     } else {
                         Button("Done") {
+                            guard owns(attempt), !presentedPhase.isActive else { return }
                             session.cancel()
                             dismiss()
                         }
@@ -110,18 +127,21 @@ struct InstallSheet: View {
         }
         // Closing the sheet mid-install leaves the server up (iOS may still be fetching);
         // the prompt watchdog or the post-install grace period shuts it down.
+        .onChange(of: session.appID) { id in
+            if let id, id != app.id { dismiss() }
+        }
         .onChange(of: failure) { newValue in
-            if newValue != nil { withAnimation(.linear(duration: 0.45)) { shakes += 1 } }
+            if newValue != nil && !reduceMotion { withAnimation(.linear(duration: 0.45)) { shakes += 1 } }
         }
         // Success only (iOS took the whole app): show the checkmark ~1 s, then close.
         // Failures never auto-close. The server keeps its existing post-install grace period and stops itself.
-        .onChange(of: session.phase.isSuccess) { installed in
+        .onChange(of: presentedPhase.isSuccess) { installed in
             autoCloseTask?.cancel()
             guard installed, autoClose, session.appID == app.id else { return }
             let generation = session.generation
             autoCloseTask = Task {
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
-                guard !Task.isCancelled, session.generation == generation, session.phase.isSuccess, session.appID == app.id else { return }
+                guard !Task.isCancelled, session.generation == generation, presentedPhase.isSuccess, session.appID == app.id else { return }
                 dismiss() // the success haptic already played when iOS took the app
 
             }
@@ -129,10 +149,22 @@ struct InstallSheet: View {
         .onDisappear { autoCloseTask?.cancel() }
     }
 
+    private func retry(_ attempt: UUID) {
+        Task { @MainActor in
+            guard owns(attempt), failure != nil || isStalled else { return }
+            await startSession()
+        }
+    }
+
     /// Runs in an unstructured task: the sheet's own `.task` being cancelled (dismissed or
     /// re-presented) must never cancel the install session.
     private func begin() async {
-        let start = Task { @MainActor in await startSession() }
+        guard !Task.isCancelled else { return }
+        let generation = session.generation
+        let start = Task { @MainActor in
+            guard session.generation == generation, !session.isRunning(for: app.id) else { return }
+            await startSession()
+        }
         await start.value
     }
 
@@ -164,7 +196,7 @@ struct InstallSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .transaction { $0.animation = nil }
-            if !session.methodDescription.isEmpty {
+            if session.appID == app.id, !session.methodDescription.isEmpty {
                 Text(session.methodDescription)
                     .font(Prism.Typeface.caption)
                     .foregroundStyle(Prism.ink3)
@@ -195,7 +227,7 @@ struct InstallSheet: View {
     }
 
     private var headline: String {
-        switch session.phase {
+        switch presentedPhase {
         case .stalled(.noManifest): return "iOS hasn\u{2019}t asked for the app yet"
         case .stalled(.noPayload): return "Waiting for iOS"
         case .failed: return "Couldn\u{2019}t install \(app.name)"
@@ -205,7 +237,7 @@ struct InstallSheet: View {
     }
 
     private var subheadline: String {
-        switch session.phase {
+        switch presentedPhase {
         case .idle, .preparing: return "Starting the local install server\u{2026}"
         case .waitingForPrompt: return "Tap \u{201C}Install\u{201D} on the prompt. Stay in CertSigner until the transfer finishes."
         case .manifestSent: return "iOS read the install manifest. Confirm the prompt to continue."
@@ -223,7 +255,7 @@ struct InstallSheet: View {
     }
 
     private var isStalled: Bool {
-        if case .stalled = session.phase { return true }
+        if case .stalled = presentedPhase { return true }
         return false
     }
 
@@ -238,7 +270,7 @@ struct InstallSheet: View {
                         Text(state == .ok ? stage.doneTitle : stage.title)
                             .font(.body.weight(state == .now ? .semibold : .medium))
                             .foregroundStyle(state == .wait ? Prism.ink3 : Prism.ink)
-                        if stage == .transfer, case .downloading(let progress) = session.phase {
+                        if stage == .transfer, case .downloading(let progress) = presentedPhase {
                             Text("\(Int(progress * 100)) %")
                                 .font(Prism.Typeface.footnote)
                                 .monospacedDigit()
@@ -257,7 +289,7 @@ struct InstallSheet: View {
     }
 
     private func stageState(_ stage: Stage) -> PrismCheck.Kind {
-        if session.phase.isSuccess || (currentStage.map { stage.rawValue < $0.rawValue } ?? false) { return .ok }
+        if presentedPhase == .installed || (currentStage.map { stage.rawValue < $0.rawValue } ?? false) { return .ok }
         if failure != nil { return .wait }
         if stage == currentStage { return isStalled ? .warn : .now }
         return .wait
@@ -335,10 +367,11 @@ struct InstallSheet: View {
 
     @ViewBuilder
     private var actions: some View {
+        let attempt = session.motion.attempt
         if failure != nil {
             VStack(spacing: Space.x3) {
                 PrimaryButton(title: "Try Again", systemImage: "arrow.clockwise") {
-                    Task { await begin() }
+                    retry(attempt)
                 }
                 HStack(spacing: Space.x3) {
                     if let logURL = session.logFileURL() {
@@ -348,6 +381,7 @@ struct InstallSheet: View {
                         .buttonStyle(.app(.secondary))
                     }
                     Button {
+                        guard owns(attempt), failure != nil else { return }
                         session.cancel()
                         router.tab = .settings
                         dismiss()
@@ -357,15 +391,15 @@ struct InstallSheet: View {
                     .buttonStyle(.app(.secondary))
                 }
             }
-        } else if session.phase.isSuccess {
+        } else if presentedPhase.isSuccess {
             PrimaryButton(title: "Done", systemImage: "checkmark") {
                 dismiss()
             }
-        } else if session.phase.isActive {
+        } else if presentedPhase.isActive {
             VStack(spacing: Space.x3) {
                 if isStalled {
                     Button {
-                        Task { await begin() }
+                        retry(attempt)
                     } label: {
                         Label("Try Again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                     }
@@ -373,12 +407,15 @@ struct InstallSheet: View {
                 }
                 HStack(spacing: Space.x3) {
                     Button {
+                        guard owns(attempt), isStalled else { return }
                         session.reopenPrompt()
                     } label: {
                         Text("Reopen Prompt").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.app(.secondary))
+                    .disabled(!isStalled)
                     Button {
+                        guard owns(attempt), presentedPhase.isActive else { return }
                         session.cancel()
                         dismiss()
                     } label: {
@@ -396,55 +433,44 @@ struct InstallSheet: View {
     }
 }
 
-/// A stage's check; the active one turns slowly (its progress signal; still with Reduce Motion).
-private struct StageCheck: View {
-    let state: PrismCheck.Kind
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
-
-    var body: some View {
-        PrismCheck(state: state)
-            .rotationEffect(.degrees(state == .now && spin ? 360 : 0))
-            .id(state)
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-            .onAppear(perform: update)
-            .onChange(of: state) { _ in update() }
-    }
-
-    private func update() {
-        guard state == .now, !reduceMotion else { spin = false; return }
-        spin = false
-        withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { spin = true }
-    }
-}
-
 /// PrismF-Install: the app icon in a pearl well inside a 150 pt spectral ring. Transferring fills
 /// the ring with a white bead at its head; waiting phases show a short spectral arc that turns
 /// (static with Reduce Motion); installed closes the ring and adds the check badge; a failure
 /// turns the ring red with a cross.
 struct InstallInstrument: View {
     let phase: InstallPhase
+    let motion: InstallMotionSession
     let icon: UIImage?
     let appID: UUID
     let name: String
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turn = false
 
     private let side: CGFloat = 150
     private let line: CGFloat = 8
 
-    private var progress: Double? {
-        switch phase {
-        case .downloading(let value): return value
-        case .installing, .installed: return 1
-        default: return nil
-        }
+    private var transferring: Bool {
+        if case .downloading = phase { return true }
+        return phase.isSuccess
     }
 
     private var failed: Bool { if case .failed = phase { return true }; return false }
-    private var waiting: Bool { progress == nil && !failed }
+    private var waiting: Bool {
+        if case .stalled = phase { return true }
+        return false
+    }
+
+    private var description: String {
+        switch phase {
+        case .installed: return "Installed"
+        case .installing: return "Transferred to iOS, installing"
+        case .failed: return "Install failed"
+        case .downloading: return "Transfer \(Int(motion.curve.target * 100)) percent"
+        case .stalled: return "Waiting for iOS"
+        default: return "Preparing transfer"
+        }
+    }
 
     var body: some View {
         let dark = scheme == .dark
@@ -463,32 +489,38 @@ struct InstallInstrument: View {
                     .stroke(Prism.bad.opacity(0.85), lineWidth: line)
                     .frame(width: side, height: side)
                     .transition(.opacity)
-            } else if let progress {
-                Circle()
-                    .trim(from: 0, to: CGFloat(max(progress, 0.002)))
-                    .stroke(AngularGradient(colors: Prism.spectrum, center: .center,
-                                            startAngle: .degrees(0), endAngle: .degrees(360 * max(progress, 0.01))),
-                            style: StrokeStyle(lineWidth: line, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: side, height: side)
-                    .animation(.linear(duration: 0.25), value: progress)
-                if progress < 0.999 {
-                    Circle()
-                        .fill(.white)
-                        .frame(width: line + 6, height: line + 6)
-                        .shadow(color: Prism.rgb(0xAA96FF).opacity(0.8), radius: 4)
-                        .overlay(Circle().strokeBorder(Prism.rgb(0x1E2860).opacity(0.2), lineWidth: 0.5))
-                        .offset(y: -side / 2)
-                        .rotationEffect(.degrees(360 * progress))
-                        .animation(.linear(duration: 0.25), value: progress)
+            } else if transferring {
+                PrismProgressFrames(curve: motion.curve) { progress, _ in
+                    ZStack {
+                        Circle()
+                            .trim(from: 0, to: CGFloat(max(progress, 0.002)))
+                            .stroke(AngularGradient(colors: Prism.spectrum, center: .center,
+                                                    startAngle: .degrees(0), endAngle: .degrees(360 * max(progress, 0.01))),
+                                    style: StrokeStyle(lineWidth: line, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: side, height: side)
+                        if progress < 0.999 {
+                            Circle()
+                                .fill(.white)
+                                .frame(width: line + 6, height: line + 6)
+                                .shadow(color: Prism.rgb(0xAA96FF).opacity(0.8), radius: 4)
+                                .overlay(Circle().strokeBorder(Prism.rgb(0x1E2860).opacity(0.2), lineWidth: 0.5))
+                                .offset(y: -side / 2)
+                                .rotationEffect(.degrees(360 * progress))
+                        }
+                    }
                 }
             } else {
-                Circle()
-                    .trim(from: 0, to: 0.22)
-                    .stroke(AngularGradient(colors: Prism.spectrum, center: .center, startAngle: .degrees(0), endAngle: .degrees(80)),
-                            style: StrokeStyle(lineWidth: line, lineCap: .round))
-                    .rotationEffect(.degrees(-90 + (turn ? 360 : 0)))
-                    .frame(width: side, height: side)
+                PrismProgressFrames(turning: phase.isActive) { _, turn in
+                    Circle()
+                        .trim(from: 0, to: 0.22)
+                        .stroke(AngularGradient(colors: Prism.spectrum, center: .center, startAngle: .degrees(0), endAngle: .degrees(80)),
+                                style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .rotationEffect(.degrees(-90 + turn * 360))
+                        .frame(width: side, height: side)
+                }
+                .opacity(waiting ? 0.72 : 1)
+                .animation(.easeInOut(duration: 0.2), value: waiting)
             }
             // The pearl / smoked well holding the icon.
             Circle()
@@ -500,24 +532,16 @@ struct InstallInstrument: View {
             PrismLitIcon(id: appID, image: icon, name: name, size: 64)
                 .saturation(failed ? 0.4 : 1)
                 .overlay(alignment: .bottomTrailing) {
-                    if failed || progress == 1 {
+                    if failed || phase.isSuccess {
                         PrismCheck(state: failed ? .bad : .ok, size: 28)
                             .background(Circle().fill(Prism.surfaceSolid).padding(-3))
                             .offset(x: 8, y: 8)
-                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
                     }
                 }
         }
         .frame(width: side + 20, height: side + 20)
-        .onAppear(perform: updateTurn)
-        .onChange(of: waiting) { _ in updateTurn() }
         .accessibilityElement()
-        .accessibilityLabel(failed ? "Install failed" : (progress.map { "Install progress \(Int($0 * 100)) percent" } ?? "Waiting"))
-    }
-
-    private func updateTurn() {
-        guard waiting, !reduceMotion else { turn = false; return }
-        turn = false
-        withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { turn = true }
+        .accessibilityLabel(description)
     }
 }

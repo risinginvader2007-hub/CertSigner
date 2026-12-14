@@ -443,6 +443,11 @@ final class UpdateRunTests: XCTestCase {
         XCTAssertEqual(recorder.downloads, 1)
         XCTAssertEqual(recorder.signCalls, 1)
         XCTAssertEqual(service.installingBuild, fixture.build, "the row names the build being installed")
+        let attempt = try XCTUnwrap(service.runAttempt)
+        start(service, fixture)
+        XCTAssertEqual(service.runAttempt, attempt)
+        XCTAssertEqual(service.runState, .installing)
+        XCTAssertEqual(service.sheetContent, .update(fixture.update))
     }
 
     /// A corrupt file in the update cache is replaced by a valid fresh download.

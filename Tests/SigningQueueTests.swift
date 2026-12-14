@@ -90,6 +90,62 @@ final class SigningQueueTests: XCTestCase {
                        signedApps: signedApps, queue: queue)
     }
 
+    func testRapidSubmitAndLibraryMoveKeepOneRowIdentity() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        var gate = SubmissionGate(request: fixture.app.id)
+        for _ in 0..<2 {
+            if gate.submit(request: fixture.app.id, isEnabled: true) { _ = fixture.enqueue() }
+        }
+        XCTAssertEqual(fixture.queue.tasks.count, 1)
+        let task = try XCTUnwrap(fixture.queue.tasks.first)
+        let id = LibraryMotionRow.ID.task(task.id)
+        await fixture.queue.process()
+        let apps = fixture.signedApps.apps
+        XCTAssertEqual(apps.count, 1)
+        let results = fixture.queue.results
+        let overlap = LibraryMotionRow.rows(tasks: [task], apps: apps, results: results,
+                                            hasSignedApps: true, attentionOnly: false, reduceMotion: false)
+        XCTAssertEqual(overlap.filter { $0.id == id }.count, 1)
+        let finished = LibraryMotionRow.rows(tasks: [], apps: apps, results: results,
+                                             hasSignedApps: true, attentionOnly: false, reduceMotion: false)
+        XCTAssertEqual(finished.map(\.id), [id])
+        let filtered = LibraryMotionRow.rows(tasks: [], apps: [], results: results,
+                                             hasSignedApps: true, attentionOnly: true, reduceMotion: false)
+        XCTAssertEqual(filtered.map(\.id), [.attention, .empty])
+    }
+
+    func testCertificateActivationAcceptsOnlyAChangedExistingIdentity() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.certificates
+        store.setActive(fixture.selected)
+        XCTAssertFalse(store.activateFromUI(fixture.selected))
+        XCTAssertFalse(store.activateFromUI(UUID()))
+        XCTAssertEqual(store.activeID, fixture.selected)
+        XCTAssertTrue(store.activateFromUI(fixture.replacement))
+        XCTAssertFalse(store.activateFromUI(fixture.replacement))
+        XCTAssertEqual(store.activeID, fixture.replacement)
+    }
+
+    func testImmediateUndoRestoresTheRowAndClearsItsExitOnce() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        _ = fixture.enqueue()
+        await fixture.queue.process()
+        let app = try XCTUnwrap(fixture.signedApps.apps.first)
+        let toasts = ToastCenter()
+        var restores = 0
+        LibraryView.deleteWithUndo(app, signedApps: fixture.signedApps, toasts: toasts, reduceMotion: true) {
+            restores += 1
+        }
+        XCTAssertTrue(fixture.signedApps.apps.isEmpty)
+        toasts.performAction()
+        toasts.performAction()
+        XCTAssertEqual(restores, 1)
+        XCTAssertEqual(fixture.signedApps.apps.map(\.id), [app.id])
+    }
+
     func testCommittedResultSurvivesRemovalOfTaskAndLiveJob() async throws {
         let fixture = try await makeFixture()
         defer { fixture.cleanup() }
