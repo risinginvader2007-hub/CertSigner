@@ -198,7 +198,7 @@ final class PrismScreenshotTests: XCTestCase {
         } else {
             session.receive(.init(attempt: attempt, sequence: 1, event: .progress(.packaging, .measured(0.9))),
                             at: now, in: context, hapticsEnabled: false)
-            session.receive(.init(attempt: attempt, sequence: 2, event: .committed(CommittedSigningResult(signedAppID: UUID()),
+            session.receive(.init(attempt: attempt, sequence: 2, event: .committed(CommittedSigningResult(signedAppID: UUID()))),
                             at: now, in: context, hapticsEnabled: false)
         }
         return ScrollView {
