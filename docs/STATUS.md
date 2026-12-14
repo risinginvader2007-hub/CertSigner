@@ -1,16 +1,16 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-11-28** (release build 115: Settings scroll fix verified on iPhone as build 114; build 111 review fixes still to test on device).
+Last updated: **2026-12-14** (release build 118: the Prism redesign and motion integration. Native CI green; not yet measured on a device).
 
 ## Snapshot
 
 | | |
 |---|---|
-| Release commit | Build 115 was released from `546cdd6` (later commits on `main` / `ui-overhaul` are documentation only) |
-| Tags | `latest` (moved by CI to each release; now `546cdd6`), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24), `settings-scroll-test-546cdd6` (prerelease test build 114, still published) |
-| Latest release | "CertSigner (build 115)" from `546cdd6`, published 2026-11-28; `CertSigner.ipa` (5,670,426 bytes) + `update.json` (build 115, SHA-256 matches the IPA) |
-| CI at `546cdd6` | Build IPA run 115 ✅ (build, web, relay, pages); Signing test run 88 ✅ (107/107 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
+| Release commit | Build 118 was released from `62f15f1` (code = release candidate `eef3f90` + release notes). Build 115 came from `546cdd6` |
+| Tags | `build-118` (one release per build from now on), `latest` (old rolling tag, frozen at build 115 / `546cdd6`; kept for rollback), `pre-ui-overhaul` = `41316d2` (rollback point, release build 24), `settings-scroll-test-546cdd6` (prerelease test build 114, still published) |
+| Latest release | "CertSigner (build 118)" (`build-118`), published 2026-12-14; `CertSigner.ipa` (6,378,956 bytes) + `update.json` (build 118, SHA-256 matches; bundle ID, iOS 16.0 and updater rules checked). Build 115 is still published |
+| CI at `eef3f90`/`62f15f1` | Signing test 49314461386 ✅ (145/145 XCTests, iOS 16.0 target, membership checks); Build IPA run 118 ✅ (build, web, relay, pages). Earlier, at `546cdd6`: | Build IPA run 115 ✅ (build, web, relay, pages); Signing test run 88 ✅ (107/107 XCTests, self-update signing required, Strict + Compatibility outputs inspected, 12/12 release-fetch script cases) |
 | License | MIT (`LICENSE`, `a71664c`); README rewritten from the code (`6120445`) |
 | Web installer | https://risinginvader2007-hub.github.io/CertSigner/ — HTTP 200 on 2026-11-28, serving build 115 |
 | Relay | https://get-certsigner.risinginvader2007.workers.dev — HTTP 200 on 2026-11-28 |
