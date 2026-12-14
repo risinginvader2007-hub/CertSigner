@@ -598,14 +598,18 @@ struct SignedAppListRow: View {
     /// The shared-element namespace: the icon zooms into the detail screen (iOS 18+).
     var zoom: Namespace.ID? = nil
 
+    /// Same count and threshold as the app's status everywhere else (Home, detail pill), so a row never
+    /// says "7 days" while Home says "Expires in 6 days".
     private var daysLeft: Int? {
-        guard let expires = app.expiresAt else { return nil }
-        if expires < Date() { return -1 }
-        return max(0, Int(ceil(expires.timeIntervalSinceNow / 86_400)))
+        switch app.status() {
+        case .valid(let days), .expiringSoon(let days): return max(0, days)
+        case .expired: return -1
+        case .unknown: return nil
+        }
     }
 
     private var meta: String {
-        "\(app.version) · \(Certificate.friendlyName(app.certificateName))"
+        "\(app.version) · \(app.size.byteString)"
     }
 
     var body: some View {
