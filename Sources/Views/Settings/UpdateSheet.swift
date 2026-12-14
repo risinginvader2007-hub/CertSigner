@@ -69,9 +69,7 @@ struct UpdateSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 actions
-                    .padding(.horizontal, Prism.Metrics.margin)
-                    .padding(.top, Space.x2)
-                    .padding(.bottom, Space.x3)
+                    .prismBottomBar()
             }
         }
         .task {

@@ -107,9 +107,7 @@ struct SignAppSheet: View {
                                   playsActivationHaptic: false) { start() }
                         .disabled(hasErrors)
                         .shake(shakes)
-                        .padding(.horizontal, Prism.Metrics.margin)
-                        .padding(.top, Space.x2)
-                        .padding(.bottom, Space.x3)
+                        .prismBottomBar()
                 }
             }
             .scrollDismissesKeyboard(.interactively)

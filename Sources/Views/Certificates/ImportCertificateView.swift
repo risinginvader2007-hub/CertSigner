@@ -152,9 +152,7 @@ struct ImportCertificateView: View {
                 }
                 .disabled(!canImport)
                 .shake(passwordInvalid ? 0 : shakes)
-                .padding(.horizontal, Prism.Metrics.margin)
-                .padding(.top, Space.x2)
-                .padding(.bottom, Space.x3)
+                .prismBottomBar()
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Import Certificate")

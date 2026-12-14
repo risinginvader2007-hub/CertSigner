@@ -562,3 +562,24 @@ private struct StaggeredEntrance: ViewModifier {
                        value: active)
     }
 }
+
+// MARK: - Sticky bottom bar
+
+extension View {
+    /// Sticky bottom actions (Import, Sign, Update): page margins plus a fade into the ground, so
+    /// scrolled content never shows through the buttons.
+    func prismBottomBar() -> some View {
+        padding(.horizontal, Prism.Metrics.margin)
+            .padding(.top, Space.x3)
+            .padding(.bottom, Space.x3)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Prism.groundSolid.opacity(0), location: 0),
+                                       .init(color: Prism.groundSolid.opacity(0.94), location: 0.3),
+                                       .init(color: Prism.groundSolid, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
+    }
+}
