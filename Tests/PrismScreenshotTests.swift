@@ -83,7 +83,10 @@ final class PrismScreenshotTests: XCTestCase {
 
         // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
         func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
+            // Same root environment as RootView: ink tint and Prism toggles.
             AnyView(Group { if pushed { NavigationStack { view } } else { view } }
+                .tint(Prism.ink)
+                .toggleStyle(PrismToggleStyle())
                 .environmentObject(certificates)
                 .environmentObject(library)
                 .environmentObject(signedApps)
@@ -131,7 +134,10 @@ final class PrismScreenshotTests: XCTestCase {
         XCTAssertTrue(signedApps.apps.isEmpty)
         // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
         func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
+            // Same root environment as RootView: ink tint and Prism toggles.
             AnyView(Group { if pushed { NavigationStack { view } } else { view } }
+                .tint(Prism.ink)
+                .toggleStyle(PrismToggleStyle())
                 .environmentObject(certificates)
                 .environmentObject(library)
                 .environmentObject(signedApps)
