@@ -11,7 +11,7 @@ struct PrismCertificateSlab<Actions: View>: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 76
+    @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 64
 
     private var status: CertificateStatus { certificate.status() }
     private var expired: Bool { status == .expired }
@@ -102,7 +102,7 @@ struct PrismCertificateSlab<Actions: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(certificate.daysLeft == 1 ? "day left" : "days left")
-                .font(Prism.Typeface.title3.weight(.regular))
+                .font(Prism.Typeface.body)
                 .foregroundStyle(Prism.ink2)
                 .lineLimit(1)
         }
@@ -119,7 +119,7 @@ struct PrismCertificateSlab<Actions: View>: View {
             }
             if let end = certificate.expirationDate {
                 Text("until \(end.formatted(.dateTime.day().month(.abbreviated).year()))")
-                    .font(Prism.Typeface.body)
+                    .font(Prism.Typeface.footnote)
                     .foregroundStyle(Prism.ink3)
                     .lineLimit(1)
             }
