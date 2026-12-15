@@ -78,4 +78,89 @@ final class AppearanceSwitchTests: XCTestCase {
         window.rootViewController?.view.addSubview(AppearanceAnchor.Anchor(style: .dark))
         XCTAssertEqual(window.overrideUserInterfaceStyle, .dark, "set before the first frame, so a forced mode never flashes")
     }
+
+    // MARK: While something else is on screen
+
+    /// The whole window, small: 40 × 80 pixels.
+    private func picture(_ window: UIWindow) throws -> [UInt8] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }
+        var pixels = [UInt8](repeating: 0, count: 40 * 80)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: 40, height: 80, bitsPerComponent: 8, bytesPerRow: 40,
+                                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.interpolationQuality = .medium
+            context.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 40, height: 80))
+        }
+        return pixels
+    }
+
+    private func brightness(_ pixels: [UInt8]) -> Double { Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count) / 255 }
+
+    private enum Setting: String, CaseIterable { case page, sheet, signing, navigating }
+
+    /// A window showing one setting in `style`. `.navigating` returns its navigation controller to push on.
+    private func stage(_ setting: Setting, _ style: UIUserInterfaceStyle) async throws -> (window: UIWindow, navigation: UINavigationController?) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = style
+        let rows = VStack { PrismGroup("Rows") { PrismRow("Storage", value: "142 MB") }; Spacer() }
+            .padding(.top, 120).frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround())
+        var navigation: UINavigationController?
+        switch setting {
+        case .page, .sheet:
+            window.rootViewController = UIHostingController(rootView: rows)
+        case .signing:
+            let state = SigningArcState(step: .signing, progress: 0.5, isEstimated: false, failed: false, isCommitted: false)
+            window.rootViewController = UIHostingController(rootView: SigningInstrument(state: state, share: 0.5, icon: nil, name: "Tidepool")
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround(tone: .work)))
+        case .navigating:
+            let made = UINavigationController(rootViewController: UIHostingController(rootView: rows))
+            window.rootViewController = made
+            navigation = made
+        }
+        window.isHidden = false
+        window.layoutIfNeeded()
+        if setting == .sheet {
+            window.rootViewController?.present(UIHostingController(rootView: PrismStatement("A sheet", message: "It changes with the rest.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround())), animated: false)
+        }
+        try await Task.sleep(for: .milliseconds(700))
+        return (window, navigation)
+    }
+
+    /// Light to dark and back with a sheet open, while signing and in the middle of a push: no frame is
+    /// brighter or darker than both looks (the flash), and it ends as if it had always been that way (no veil).
+    func testTheAppearanceChangesWithoutAFlashWhateverIsOnScreen() async throws {
+        for setting in Setting.allCases {
+            for (from, to) in [(UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark), (.dark, .light)] {
+                let reference = try await stage(setting, to)
+                reference.navigation?.pushViewController(UIHostingController(rootView: PrismGround()), animated: false)
+                try await Task.sleep(for: .milliseconds(300))
+                let expected = try picture(reference.window)
+                reference.window.isHidden = true
+
+                let (window, navigation) = try await stage(setting, from)
+                defer { window.isHidden = true }
+                let before = brightness(try picture(window)), after = brightness(expected)
+                navigation?.pushViewController(UIHostingController(rootView: PrismGround()), animated: true)
+                AppearanceSwitch.set(to, on: window, animated: true)
+                let end = ContinuousClock.now + .milliseconds(1100)
+                while ContinuousClock.now < end {
+                    let now = brightness(try picture(window))
+                    XCTAssertGreaterThan(now, min(before, after) - 0.05, "\(setting.rawValue): darker than either look")
+                    XCTAssertLessThan(now, max(before, after) + 0.05, "\(setting.rawValue): brighter than either look")
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+                let settled = try picture(window)
+                let difference = zip(settled, expected).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+                XCTAssertLessThan(Double(difference) / Double(settled.count) / 255, 0.02, "\(setting.rawValue): a veil is left over the screen")
+            }
+        }
+    }
 }

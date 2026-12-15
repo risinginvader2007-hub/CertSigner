@@ -52,7 +52,7 @@ struct RootView: View {
             }
             .sheet(item: $importer.review) { request in
                 SignAppSheet(app: request.app, autoStart: request.quickSign, discardIfUnsigned: true,
-                             installWhenDone: request.installWhenDone)
+                             installWhenDone: request.installWhenDone, preferredCertificateID: request.certificateID)
                     .sheetChrome()
             }
             .sheet(item: $queue.installRequest) { app in

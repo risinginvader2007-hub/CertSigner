@@ -90,11 +90,15 @@ struct CertificatePickerSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .prismText(.heading)
-                    .foregroundStyle(Prism.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.bottom, Space.x3)
+                AdaptiveRow(alignment: .firstTextBaseline) {
+                    Text(title)
+                        .prismText(.heading)
+                        .foregroundStyle(Prism.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button("Done") { dismiss() }.buttonStyle(.app(.text)).accessibilityHint("Closes without changing anything")
+                }
+                .padding(.bottom, Space.x2)
                 PrismGroup {
                     ForEach(certificates.certificates) { row($0) }
                 }

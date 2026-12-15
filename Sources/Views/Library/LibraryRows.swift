@@ -94,12 +94,13 @@ struct SigningTaskRow: View {
     let task: SigningTask
     let job: SigningJob?
     let icon: UIImage?
+    let onLog: () -> Void
 
     var body: some View {
         if let job {
-            LiveSigningRow(task: task, job: job, icon: icon)
+            LiveSigningRow(task: task, job: job, icon: icon, onLog: onLog)
         } else {
-            SigningRowContent(task: task, icon: icon, step: nil, progress: nil)
+            SigningRowContent(task: task, icon: icon, step: nil, progress: nil, onLog: onLog)
         }
     }
 }
@@ -108,9 +109,10 @@ private struct LiveSigningRow: View {
     let task: SigningTask
     @ObservedObject var job: SigningJob
     let icon: UIImage?
+    let onLog: () -> Void
 
     var body: some View {
-        SigningRowContent(task: task, icon: icon, step: job.step, progress: job.isProgressEstimated ? nil : job.progress)
+        SigningRowContent(task: task, icon: icon, step: job.step, progress: job.isProgressEstimated ? nil : job.progress, onLog: onLog)
     }
 }
 
@@ -120,9 +122,11 @@ private struct SigningRowContent: View {
     let step: SigningStep?
     /// `nil` while nothing is being measured.
     let progress: Double?
+    let onLog: () -> Void
 
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var choosingCertificate = false
 
     private var failed: Bool { task.status == .failed }
@@ -157,6 +161,15 @@ private struct SigningRowContent: View {
                         .foregroundStyle(Prism.ink)
                         .numericTransition()
                 }
+            }
+            if failed {
+                HStack(spacing: Space.x5) {
+                    Button("Show Log", action: onLog).buttonStyle(.app(.text))
+                    Button("Remove") { withAnimation(PrismMotion.animation(.listEdit)) { queue.remove(task.id) } }
+                        .buttonStyle(.app(.destructiveText))
+                }
+                // Under the words, not under the icon.
+                .padding(.leading, typeSize.isAccessibilitySize ? 0 : AppRow<EmptyView>.side(.regular) + 13)
             }
             if task.status == .running {
                 if let progress { ProgressBar(progress: progress) } else { PrismWaitingBar() }

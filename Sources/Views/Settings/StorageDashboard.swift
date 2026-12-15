@@ -140,7 +140,8 @@ struct StorageView: View {
 
     private var advice: String {
         let unused = unusedBytes > 0 ? " Unused means IPAs you imported but no longer need for a signature: \(StorageService.format(unusedBytes))." : ""
-        return "Clearing the cache is safe, it\u{2019}s made again when needed.\(unused)"
+        let logs = (model.report?.bytes(.logs) ?? 0) > 10_000_000 ? " Logs take more than 10 MB; Settings can export and clear them." : ""
+        return "Clearing the cache is safe, it\u{2019}s made again when needed.\(unused)\(logs)"
     }
 
     private func row(_ category: StorageCategory) -> some View {

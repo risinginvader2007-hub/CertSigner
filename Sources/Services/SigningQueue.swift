@@ -45,6 +45,9 @@ struct SigningAttemptResult: Equatable {
     let outcome: Outcome
     let logURL: URL?
     let finishedAt: Date
+    /// Where a failed attempt stopped, and how far into that step.
+    var stoppedAt: SigningStep? = nil
+    var stoppedShare: Double = 0
 
     var signedAppID: UUID? {
         if case .succeeded(let id) = outcome { return id }
@@ -293,7 +296,8 @@ final class SigningQueue: ObservableObject {
             let reason = job.errorMessage ?? "Signing failed."
             AppLog.error("Signing failed for \(task.name): \(reason)")
             results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: task.name,
-                                               outcome: .failed(message: reason), logURL: job.logFileURL, finishedAt: Date())
+                                               outcome: .failed(message: reason), logURL: job.logFileURL, finishedAt: Date(),
+                                               stoppedAt: job.step, stoppedShare: SigningArcState.share(of: job.progress, in: job.step))
             fail(id, reason)
             return
         }

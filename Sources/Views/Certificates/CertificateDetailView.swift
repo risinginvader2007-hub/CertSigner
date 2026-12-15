@@ -60,7 +60,6 @@ struct CertificateDetailView: View {
                 Label("Rename", systemImage: "pencil")
             }
             Button {
-                draft = ""
                 showPassword = true
             } label: {
                 Label("Change Password", systemImage: "lock.rotation")
@@ -83,10 +82,8 @@ struct CertificateDetailView: View {
                 .prismEdge()
                 .padding(.top, Space.x2)
             KeyPair(weights: (1, 1)) {
-                PrimaryButton(title: "Sign an App", playsActivationHaptic: isActive) {
-                    if !isActive { makeActive(certificate) }
-                    showPicker = true
-                }
+                // For this one app. What every other app is signed with changes only with "Make Active".
+                PrimaryButton(title: "Sign an App") { showPicker = true }
                 .disabled(certificate.status() == .expired)
             } other: {
                 if !isActive {
@@ -118,13 +115,7 @@ struct CertificateDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Change Password", isPresented: $showPassword) {
-            SecureField("Password of the .p12", text: $draft)
-            Button("Save") { savePassword(draft, for: certificate) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It\u{2019}s tried on the .p12 first, then kept in the Keychain.")
-        }
+        .modifier(ChangePasswordAlert(certificateID: certificate.id, shown: $showPassword))
         .alert("Remove \u{201C}\(certificate.displayName)\u{201D}?", isPresented: $confirmingRemove) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { deleteNow() }
@@ -138,7 +129,7 @@ struct CertificateDetailView: View {
                     showPicker = false
                     Task {
                         await importer.importIPA(from: url, name: url.lastPathComponent, moveSource: true, quickSign: false,
-                                                 library: library, toasts: toasts)
+                                                 certificateID: certificate.id, library: library, toasts: toasts)
                     }
                 },
                 onCancel: { showPicker = false }
@@ -288,12 +279,7 @@ struct CertificateDetailView: View {
                     .foregroundStyle(certificate.hasPassword ? Prism.ink2 : Prism.bad)
             }
         }
-        Button("Change Password") {
-            draft = ""
-            showPassword = true
-        }
-        .buttonStyle(.app(.secondary))
-        .prismEdge()
+        ChangePasswordKey(certificateID: certificate.id).prismEdge()
     }
 
     @ViewBuilder
@@ -330,16 +316,50 @@ struct CertificateDetailView: View {
             PrismNote(text: "Can\u{2019}t check without a readable profile.")
         }
     }
+}
 
-    private func savePassword(_ password: String, for certificate: Certificate) {
+/// Asks for the .p12's password on the page that wants it, so the question never belongs to a page
+/// underneath. What is typed is dropped as soon as the alert closes.
+private struct ChangePasswordAlert: ViewModifier {
+    let certificateID: UUID
+    @Binding var shown: Bool
+    @State private var draft = ""
+    @EnvironmentObject private var certificates: CertificateStore
+    @EnvironmentObject private var toasts: ToastCenter
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Change Password", isPresented: $shown) {
+                SecureField("Password of the .p12", text: $draft)
+                Button("Save") { save(draft) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It\u{2019}s tried on the .p12 first, then kept in the Keychain.")
+            }
+            // The Save action above has its own copy by the time this runs.
+            .onChange(of: shown) { draft = "" }
+    }
+
+    private func save(_ password: String) {
         Task {
             do {
-                try await certificates.updatePassword(password, for: certificate.id)
+                try await certificates.updatePassword(password, for: certificateID)
                 toasts.show("Password updated", kind: .success)
             } catch {
                 toasts.show(error.localizedDescription, kind: .error)
             }
         }
+    }
+}
+
+private struct ChangePasswordKey: View {
+    let certificateID: UUID
+    @State private var asking = false
+
+    var body: some View {
+        Button("Change Password") { asking = true }
+            .buttonStyle(.app(.secondary))
+            .modifier(ChangePasswordAlert(certificateID: certificateID, shown: $asking))
     }
 }
 

@@ -424,7 +424,7 @@ struct LibraryView: View {
             Button {
                 logTarget = LogTarget(id: task.id)
             } label: {
-                SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task))
+                SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task)) { logTarget = LogTarget(id: task.id) }
             }
             .buttonStyle(RowPressStyle())
             .accessibilityHint("Shows this run")

@@ -73,6 +73,13 @@ struct InstallSheet: View {
                 LogLines(lines: session.log)
                     .navigationTitle("Install log")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        if let file = session.logFileURL() {
+                            ToolbarItem(placement: .primaryAction) {
+                                ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share log")
+                            }
+                        }
+                    }
                     .prismBottomBar { Button("Done") { showsLog = false }.buttonStyle(.app(.secondary)) }
             }
             .prismSheetSurface()
@@ -154,6 +161,7 @@ struct InstallSheet: View {
                         .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
+                    identity
                     if case .downloading(let progress) = phase {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text("\(Int(progress * 100))").prismFigure(74).numericTransition()
@@ -178,6 +186,17 @@ struct InstallSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// Exactly what is being installed.
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Version \(app.version)").monospacedDigit()
+            Text(app.bundleID).identifierText()
+        }
+        .prismText(.caption)
+        .foregroundStyle(Prism.ink2)
+        .accessibilityElement(children: .combine)
     }
 
     private var eyebrow: String {
@@ -224,7 +243,8 @@ struct InstallSheet: View {
                 AppIconView(image: signedApps.icons[app.id], name: app.name, size: 56).saturation(0.35)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(app.name) isn\u{2019}t installed").prismText(.heading).foregroundStyle(Prism.ink).accessibilityAddTraits(.isHeader)
-                    Text(failure ?? "").prismText(.detail).foregroundStyle(Prism.ink2)
+                    identity
+                    Text(failure ?? "").prismText(.detail).foregroundStyle(Prism.ink2).padding(.top, Space.hair)
                 }
             }
             VStack(alignment: .leading, spacing: 14) {
@@ -262,9 +282,7 @@ struct InstallSheet: View {
                 .buttonStyle(.app(.secondary))
             }
             HStack {
-                if let logURL = session.logFileURL() {
-                    ShareLink(item: logURL) { Text("Share Install Log") }.buttonStyle(.app(.text))
-                }
+                Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
                 Spacer(minLength: Space.x4)
                 Button("Done") {
                     guard owns(attempt), !phase.isActive else { return }
@@ -294,10 +312,10 @@ struct InstallSheet: View {
                 // Hide keeps the install running; iOS may still be fetching.
                 Button("Hide") { dismiss() }.buttonStyle(.app(.text))
                 Spacer(minLength: Space.x4)
+                Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
                 if isStalled {
+                    Spacer(minLength: Space.x4)
                     Button("Cancel") { cancel(attempt) }.buttonStyle(.app(.destructiveText))
-                } else {
-                    Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
                 }
             }
             .padding(.horizontal, Space.x1)

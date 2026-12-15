@@ -126,8 +126,14 @@ struct SourcesView: View {
         if offline {
             let first = latest.first
             RemoteCover(url: first?.app.iconURL, name: first?.app.name ?? "Sources", faded: true) {
-                CoverText(eyebrow: saved, title: "You\u{2019}re offline",
-                          detail: "Browse as usual. Get works again once you\u{2019}re connected.")
+                AdaptiveRow(spacing: Space.x4) {
+                    CoverText(eyebrow: saved, title: "You\u{2019}re offline",
+                              detail: "Browse as usual. Get works again once you\u{2019}re connected.")
+                    Button("Retry") { Task { await store.refreshAll() } }
+                        .buttonStyle(.app(.cover, size: .compact))
+                        .fixedSize()
+                        .accessibilityHint("Tries to refresh every source")
+                }
             }
         } else if let first = latest.first {
             RemoteCover(url: first.app.iconURL, name: first.app.name) {

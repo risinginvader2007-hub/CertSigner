@@ -102,7 +102,8 @@ struct SigningLogSheet: View {
 
     private var settledState: SigningArcState {
         if signedApp != nil { return .finished }
-        if failure != nil { return .stopped(at: .unpacking, share: 0) }
+        // A run from before the last launch doesn't say where it stopped, so nothing is claimed.
+        if failure != nil, let step = result?.stoppedAt { return .stopped(at: step, share: result?.stoppedShare ?? 0) }
         return SigningArcState()
     }
 
@@ -148,7 +149,7 @@ struct SigningLogSheet: View {
     }
 
     private var stopNote: String {
-        guard let step = job?.step else { return "Nothing was changed. The original IPA is still in your library." }
+        guard let step = job?.step ?? result?.stoppedAt else { return "Nothing was changed. The original IPA is still in your library." }
         return "It stopped at \(step.ordinal) of four steps. The original IPA is still in your library."
     }
 
@@ -249,9 +250,7 @@ extension SigningArcState {
             self = .finished
             return
         }
-        let step = step ?? .unpacking
-        let part = Self.parts[step.rawValue]
-        let share = min(1, max(0, (progress - part.lowerBound) / (part.upperBound - part.lowerBound)))
+        let step = step ?? .unpacking, share = Self.share(of: progress, in: step)
         if failed {
             self = .stopped(at: step, share: share)
             return
@@ -261,6 +260,12 @@ extension SigningArcState {
             state.lights[index] = index < step.rawValue ? .done : (isEstimated ? .travelling : .measured(share))
         }
         self = state
+    }
+
+    /// How much of one step is done when the whole run is at `progress`.
+    static func share(of progress: Double, in step: SigningStep?) -> Double {
+        let part = parts[(step ?? .unpacking).rawValue]
+        return min(1, max(0, (progress - part.lowerBound) / (part.upperBound - part.lowerBound)))
     }
 
     @MainActor
@@ -346,8 +351,7 @@ private struct LiveSigningWords: View {
 
     private func title(_ step: SigningStep) -> String {
         guard !job.isProgressEstimated else { return step.sentence }
-        let part = SigningArcState.parts[step.rawValue]
-        let share = min(1, max(0, (job.progress - part.lowerBound) / (part.upperBound - part.lowerBound)))
+        let share = SigningArcState.share(of: job.progress, in: step)
         return "\(step.sentence), \(share.formatted(.percent.precision(.fractionLength(0))))"
     }
 }

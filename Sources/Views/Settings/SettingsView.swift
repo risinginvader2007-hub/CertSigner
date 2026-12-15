@@ -173,6 +173,9 @@ struct SettingsView: View {
                     PrismRow("Export log file") { Image(systemName: "square.and.arrow.up").foregroundStyle(Prism.ink2).accessibilityHidden(true) }
                 }
                 .buttonStyle(RowPressStyle())
+            } else {
+                PrismRow("Export log file", detail: "Preparing") { StageCheck(state: .now).accessibilityHidden(true) }
+                    .accessibilityElement(children: .combine)
             }
             Button(action: clearLog) { PrismRow("Clear log", value: logBytes > 0 ? StorageService.format(logBytes) : "Empty") }
                 .buttonStyle(RowPressStyle())
@@ -198,6 +201,7 @@ struct SettingsView: View {
         let freed = logBytes
         AppLog.clear()
         Haptics.impact(.light)
+        logURL = nil
         toasts.show("Freed \(StorageService.format(freed))", kind: .success)
         refreshStorage()
         Task {

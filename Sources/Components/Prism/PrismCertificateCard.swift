@@ -258,7 +258,7 @@ struct PrismLiveCertificate: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tabVisible) private var tabVisible
     @Environment(\.sheetDepth) private var sheetDepth
-    /// Settings, Appearance, "Light moves with iPhone".
+    /// Settings, Appearance, "Motion-responsive lighting".
     @AppStorage(SettingsKeys.backgroundAnimation) private var moves = true
     @ObservedObject private var power = PowerMonitor.shared
     @ObservedObject private var sheets = SheetDepth.shared

@@ -9,6 +9,8 @@ struct SignAppSheet: View {
     var discardIfUnsigned: Bool = false
     /// Install after signing regardless of the saved "Install when done" setting.
     var installWhenDone: Bool = false
+    /// The certificate to start with (a certificate's own "Sign an App"); nil = the active one.
+    var preferredCertificateID: UUID? = nil
 
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var library: LibraryStore
@@ -34,6 +36,7 @@ struct SignAppSheet: View {
     @State private var submission: SubmissionGate<UUID>?
     private var started: Bool { submission?.hasSubmitted == true }
     @State private var shakes = 0
+    @State private var scroll = ScrollPosition()
 
     private var certificate: Certificate? {
         certificates.certificates.first { $0.id == certificateID }
@@ -107,11 +110,14 @@ struct SignAppSheet: View {
                     }
                     .buttonStyle(.app(.primary))
                 } else {
-                    PrimaryButton(title: installAfter ? "Sign and Install" : "Sign", playsActivationHaptic: false) { start() }
-                        .disabled(hasErrors)
-                        .refusal(shakes)
+                    // Blocked isn't a dead end: the key leads to what has to change.
+                    PrimaryButton(title: hasErrors ? "Show What to Fix" : (installAfter ? "Sign and Install" : "Sign"), playsActivationHaptic: false) {
+                        if hasErrors { showProblems() } else { start() }
+                    }
+                    .refusal(shakes)
                 }
             }
+            .scrollPosition($scroll)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Review and sign")
             .navigationBarTitleDisplayMode(.inline)
@@ -316,13 +322,22 @@ struct SignAppSheet: View {
     private func prefill() {
         guard !prefilled else { return }
         mode = SigningMode.defaultMode
-        certificateID = certificates.activeID ?? certificates.certificates.first?.id
+        certificateID = certificates.certificates.first { $0.id == preferredCertificateID }?.id ?? certificates.activeID ?? certificates.certificates.first?.id
         options.removeExtensions = SettingsKeys.bool(SettingsKeys.defaultRemoveExtensions, default: false) && !app.extensions.isEmpty
         let keep = SettingsKeys.bool(SettingsKeys.defaultKeepBundleID, default: false)
         keepOriginalBundleID = keep
         options.bundleID = keep ? "" : SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
         installAfter = autoInstall || installWhenDone
         prefilled = true
+    }
+
+    /// The checks open and the page moves to them; they are the last thing on it.
+    private func showProblems() {
+        Haptics.warning()
+        withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) {
+            showsChecks = true
+            scroll.scrollTo(edge: .bottom)
+        }
     }
 
     private func start() {

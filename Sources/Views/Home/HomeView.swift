@@ -34,8 +34,16 @@ struct HomeView: View {
         // certificate store publishes changes.
         NavigationStack(path: $path) {
             PrismScreen(title) {
-                certificate.prismEdge()
-                keys.prismEdge().padding(.top, 26)
+                // One place to bring files to: a drop lands anywhere on the certificate or the keys.
+                VStack(alignment: .leading, spacing: 26) {
+                    certificate
+                    keys
+                        .scaleEffect(dropTargeted && !reduceMotion ? 1.02 : 1)
+                        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
+                }
+                .prismEdge()
+                .contentShape(Rectangle())
+                .onDrop(of: [UTType.item], isTargeted: $dropTargeted, perform: handleDrop)
                 if let transfer = library.transfer {
                     importing(transfer)
                         .padding(.top, Space.x6)
@@ -123,14 +131,12 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actions: some View {
-        if active != nil {
-            Button {
-                path.append(.certificates)
-            } label: {
-                Image(systemName: "person.text.rectangle")
-            }
-            .accessibilityLabel("Certificates")
+        Button {
+            path.append(.certificates)
+        } label: {
+            Image(systemName: "person.text.rectangle")
         }
+        .accessibilityLabel("Certificates")
         Menu {
             Button {
                 pick(quickSign: false)
@@ -158,12 +164,16 @@ struct HomeView: View {
     @ViewBuilder
     private var keys: some View {
         if active == nil {
-            Button {
-                importer.showCertificateImport = true
-            } label: {
-                Label("Choose Files", systemImage: "square.and.arrow.down")
+            KeyPair {
+                Button {
+                    importer.showCertificateImport = true
+                } label: {
+                    Label("Choose Files", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.app(.primary))
+            } other: {
+                quickSignKey
             }
-            .buttonStyle(.app(.primary))
         } else if paused {
             KeyPair {
                 Button {
@@ -188,18 +198,24 @@ struct HomeView: View {
                 .buttonStyle(.app(.primary))
                 .accessibilityHint("Opens Files. You can also drop an IPA here.")
             } other: {
-                Button {
-                    pick(quickSign: true)
-                } label: {
-                    Label("Quick Sign", systemImage: "checkmark.seal")
-                }
-                .buttonStyle(.app(.secondary))
-                .accessibilityHint("Pick an IPA and sign it right away with your defaults")
+                quickSignKey
             }
-            .scaleEffect(dropTargeted && !reduceMotion ? 1.02 : 1)
-            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
-            .onDrop(of: [UTType.item], isTargeted: $dropTargeted, perform: handleDrop)
         }
+    }
+
+    private var quickSignKey: some View {
+        Button {
+            guard active != nil else {
+                toasts.show("Quick Sign needs a certificate. Add yours first.", kind: .warning)
+                importer.showCertificateImport = true
+                return
+            }
+            pick(quickSign: true)
+        } label: {
+            Label("Quick Sign", systemImage: "checkmark.seal")
+        }
+        .buttonStyle(.app(.secondary))
+        .accessibilityHint(active == nil ? "Asks for your certificate first" : "Pick an IPA and sign it right away with your defaults")
     }
 
     private func pick(quickSign: Bool) {
@@ -396,27 +412,51 @@ struct HomeView: View {
         }
     }
 
+    /// An IPA goes to review, a .p12 or profile to certificate import, as when they are shared to the app.
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
-        let name = provider.suggestedName.map { $0.hasSuffix(".ipa") ? $0 : $0 + ".ipa" } ?? "Dropped.ipa"
+        let suggested = provider.suggestedName
         provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { url, error in
             // The provided file is deleted when this closure returns, so copy it first.
-            var copied: URL?
-            if let url {
-                let destination = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString).ipa")
-                if (try? FileManager.default.copyItem(at: url, to: destination)) != nil { copied = destination }
-            }
+            let copied = url.flatMap { Self.copyDropped($0, suggestedName: suggested) }
             let message = error?.localizedDescription
             Task { @MainActor in
-                if let copied {
-                    await importer.importIPA(from: copied, name: name, moveSource: true, quickSign: false,
-                                             library: library, toasts: toasts)
-                } else {
+                guard let copied else {
                     toasts.show("Couldn't read the dropped file\(message.map { ": \($0)" } ?? ".")", kind: .error)
+                    return
+                }
+                if ImportCoordinator.certificateExtensions.contains(copied.pathExtension.lowercased()) {
+                    if case .unreadable(let name, let reason) = importer.handleIncoming(copied) {
+                        toasts.show("Couldn't read \(name): \(reason)", kind: .error)
+                    }
+                    try? FileManager.default.removeItem(at: copied)
+                } else {
+                    await importer.importIPA(from: copied, name: copied.lastPathComponent, moveSource: true, quickSign: false,
+                                             library: library, toasts: toasts)
                 }
             }
         }
         return true
+    }
+
+    /// Keeps the file's own name. A suggested name often comes without its extension; the file has it.
+    nonisolated private static func copyDropped(_ url: URL, suggestedName: String?) -> URL? {
+        var name = ((suggestedName ?? url.lastPathComponent) as NSString).lastPathComponent
+        if name.isEmpty { name = "Dropped" }
+        let kinds = ImportCoordinator.certificateExtensions.union(["ipa"])
+        if !kinds.contains((name as NSString).pathExtension.lowercased()) {
+            let own = url.pathExtension.lowercased()
+            name += "." + (kinds.contains(own) ? own : "ipa")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString)", isDirectory: true)
+        let destination = folder.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: destination)
+            return destination
+        } catch {
+            return nil
+        }
     }
 }
 

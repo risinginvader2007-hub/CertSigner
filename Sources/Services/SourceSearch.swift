@@ -12,6 +12,8 @@ final class SourceSearch: ObservableObject {
     @Published private(set) var results: [SourceEntry] = []
     /// True until the first results for the current entries are in.
     @Published private(set) var isLoading = true
+    /// The query `results` belong to. Until it is the one on screen, "nothing found" isn't known yet.
+    private(set) var answeredQuery: String?
 
     /// Sort by app name (All Apps, Search) or keep the source's own order (one source).
     let sortByName: Bool
@@ -51,6 +53,7 @@ final class SourceSearch: ObservableObject {
                 SourceSearch.filter(entries, query: query, sortByName: sortByName, emptyQueryShowsAll: showAll)
             }.value
             guard !Task.isCancelled, let self else { return }
+            self.answeredQuery = query
             self.results = found
             self.isLoading = false
         }

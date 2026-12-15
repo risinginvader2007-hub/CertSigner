@@ -37,7 +37,7 @@ struct SearchView: View {
                         PrismStatement("Find anything here", message: "Signed apps by name or bundle ID, certificates by name or team, and every app in your sources.")
                             .padding(.top, Space.x6)
                             .emptyStateEntrance()
-                    } else if apps.isEmpty && found.isEmpty && entries.isEmpty {
+                    } else if apps.isEmpty && found.isEmpty && entries.isEmpty && sourceSearch.answeredQuery == trimmed {
                         PrismStatement("Nothing found", message: "No app, certificate or source matches \u{201C}\(trimmed)\u{201D}.")
                             .padding(.top, Space.x6)
                     }

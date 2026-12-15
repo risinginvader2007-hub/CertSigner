@@ -20,7 +20,7 @@ struct AppearanceView: View {
                 }
                 PrismGroup("Material") {
                     Toggle(isOn: $lightMoves) {
-                        SettingLabel("Light moves with iPhone", "The certificate catches it as you tilt")
+                        SettingLabel("Motion-responsive lighting", "Reflections on the certificate follow the movement of your iPhone")
                     }
                     .frame(minHeight: 58)
                     // Stored per appearance: this edits the one on screen.
