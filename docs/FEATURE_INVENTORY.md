@@ -129,27 +129,34 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 
 Automated check after stage 6: every Button / Label / Toggle / Picker / sheet / swipe / context-menu / dialog / alert / refresh / search / drop / share / navigation marker from `pre-ui-overhaul` still exists (162 → 166; additions: intro Skip + accessibility labels; one replacement: Theme picker → glass segmented control).
 
-## iPhone test checklist (new build)
-1. First launch: intro plays once (tap or Skip); relaunch → no intro.
-2. Home: stats count up once; drop-zone border moves; drag an IPA over it → glow; Quick Sign and Import still open Files.
-3. Settings → Appearance: switch System/Light/Dark with the glass control; try each accent (Aurora first) → buttons, rings, tab pill follow; change app icon → preview updates.
-4. Import an IPA → Review & Sign: tap a passed check to expand/collapse; sign → Library shows the gradient step bar → finished app shows an expiry ring; Install works.
-5. Library: swipe left Delete / right Re-sign, Share, filters, search.
-6. Certificates: set another certificate active → glow/border moves; import sheet: focus glow on fields, wrong password → button flashes red.
-7. Sources: add a source, GET an app (download → sign → install).
-8. Toasts: swipe up to dismiss.
-9. Accessibility: Reduce Motion (no drift/tilt/bounce, fades only), Reduce Transparency (opaque glass), Increase Contrast (stronger borders), largest Dynamic Type on Home and Settings.
-10. Web installer → Install → **Import Certificate into CertSigner** → Open → "Imported … Ready to sign"; the certificate is active (app must be build 87 or later).
-11. First launch after installing a newly signed CertSigner: "Signed with …, expires …" toast once.
-12. Install: CapCut; delete and reinstall; install the same app twice; dismiss the iOS prompt → stall message with Reopen Prompt; already-installed hint; Share Install Log.
-13. Signing modes: Compatibility signs an app with extensions (e.g. Husk) and keeps its bundle ID; Strict blocks on an App ID mismatch. With the explicit profile: Compatibility shows the amber "will share the identity of …" warning and still signs; Strict on another app says to use Compatibility and never pre-fills CertSigner's bundle ID; the signing log lists "Signed identity per bundle".
-14. Library delete → Undo within 5 s restores the app in place.
-15. Settings → Appearance: Blended accents, a custom blend (create, long-press delete), background animation toggle; app icon change. — ✅ no crash on iPhone (iOS 27.2) 2026-11-14; the system alert still appears (accepted).
-16. Storage dashboard: categories, detail screens, Clear Cache / Remove Unused IPAs show "Freed …".
-17. Scrolling and accent changes feel smooth at 120 Hz.
-18. Light mode: background glows clearly visible (default accent and a blend); text on and around them readable; dark mode looks exactly as before. — ✅ verified on iPhone 2026-11-14.
-20. In-app update (needs an installed build that has the updater and a newer release): Home card / Settings → Updates → sheet shows notes, certificate, all checks green → Update → download, verify, sign → iOS prompt → Install → CertSigner closes → open it → "Updated to build N"; certificates, signed apps and settings still there. — ✅ verified on iPhone 2026-11-14 (build 95 → 96). Also: Skip This Build hides the card; a certificate from another team is refused with a clear message; Share Log on a failed update. — not yet tested.
-22. Update indicator (needs a newer release than the installed build): open the app → right away, before any network: Home card "build N is available", Settings tab badge (iOS 26+: red "1"; iOS 16–25: red dot), red dot + "Build N available" on Settings → Updates; also in Airplane Mode once a check has run. Log shows "update dot: show=true … source=cache". Skip This Build → all gone; they return for a newer build. Update → gone while installing and on the new build.
-21. Sources: search "Instag" (AppTesters) → one Instagram row per source with "N versions"; the detail lists every version newest first (454.0.0 on top, "Latest"), each with its own GET. Same in All Apps, each source's list and the Search tab; scrolling a big source stays smooth. — ✅ verified on iPhone 2026-11-14.
-19. Switch Light ↔ Dark in Settings and from Control Center: the glows fade over with no flash. Glow intensity Low / Normal / High changes the glows, and each appearance remembers its own choice. — ✅ verified on iPhone 2026-11-14.
+## iPhone test checklist (Prism 2.0)
 
+Nothing in this list has been confirmed on an iPhone for 2.0 unless it says so. Results for the previous
+design are in Git (this file before 2026-12-15).
+
+**Look and motion**
+1. First launch: the intro plays once (tap or Skip); on the next launch it doesn't.
+2. Home: tilt the iPhone; the certificate's reflections follow it smoothly and rest when the phone is still. A finger on the certificate leads the light.
+3. Open a sheet over the certificate, switch tab, turn on Low Power Mode: the light stops each time and comes back.
+4. Certificates with two or more certificates: the deck opens at once; open a certificate and go back, also by swiping halfway and letting go: never two copies of it, no jump.
+5. Settings → Appearance: System / Light / Dark change the whole screen in one fade, no flash. The same from Control Center.
+6. Accents and a custom blend (create, long-press to delete); Light Low / Normal / High; the app icon.
+7. A long signing run: the dial and the travelling light stay smooth; the ring closes only when the app is saved.
+8. Scroll Library, a big source and Search: no stutter.
+
+**Features**
+9. Home: drop an IPA, a .p12 and a profile on the certificate or the keys. With no certificate, Quick Sign opens certificate import.
+10. Sign sheet with a problem: "Show What to Fix" moves to it. Sign: Library and the run show the same step.
+11. A failed signing: the reason, Retry, Show Log, Remove.
+12. Install: bundle ID and version shown; install the same app twice; dismiss the iOS prompt (stall message, Reopen Prompt, Show Log); Share Install Log.
+13. Signing modes: Compatibility signs an app with extensions and keeps its bundle ID; Strict blocks an App ID mismatch. With an explicit profile, Compatibility warns and still signs.
+14. Certificates: make another one active. Sign an App from a certificate's page: the active certificate stays the same. Wrong password on import: a clear message.
+15. Library: swipe left Delete, right Re-sign; Share, filters, search; Undo within 5 seconds.
+16. Sources: add one; merged apps say "N versions", newest first; Get signs and installs; in Airplane Mode the saved copy, its age and Retry.
+17. Storage: categories, Clear Cache, Remove Unused IPAs. Export Log shows "Preparing" first.
+18. Update (needs a newer release): notes, certificate with team and expiry, bundle ID kept, checks → Update. Drag the sheet up during the run: it stays there. Decline the iOS prompt, then Try Again. Skip This Build hides it.
+19. Web installer → Import Certificate into CertSigner → the certificate is active. In Chrome it asks which iOS the iPhone has.
+20. Updating from build 118: certificates, apps, sources, accent and settings are all still there.
+
+**Accessibility**
+21. Largest text: Home, Certificates, the sign sheet, Updates (full height). VoiceOver reads the signing step. Reduce Motion (fades only), Reduce Transparency, Increase Contrast.

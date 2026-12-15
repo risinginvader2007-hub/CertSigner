@@ -1,6 +1,7 @@
 # CertSigner architecture
 
-Last checked against the code: 2026-11-13 (commit `59dcece`). Originally from the Hermes handover
+Sections 4b and 5 checked against the code on 2026-12-15 (branch `prism-2`), the rest on 2026-11-13
+(commit `59dcece`). Originally from the Hermes handover
 (§2, §7, §9), verified and corrected. Design tokens and UI rules are in [`DESIGN.md`](../DESIGN.md).
 
 ## 1. Build and project
@@ -149,15 +150,16 @@ on mismatch (the original behaviour).
   previous release, or `.github/release-notes.md` when present). The step fails if the IPA's build
   number isn't the run number.
 - **Check:** `GET api.github.com/repos/risinginvader2007-hub/CertSigner/releases/latest` (repository
-  fixed in code, ETag + cached answer in `Caches/Updates`), at launch at most every 12 h (setting
-  "Check for updates automatically", default on) or from Settings → About → Updates. A release
+  fixed in code, ETag + cached answer in `Caches/Updates`), when the app opens or returns, at most once a
+  minute (setting "Check for updates automatically", default on) or from Settings → About → Updates. A release
   without `update.json` (before the updater) offers nothing.
 - **Rules (`UpdateRules`):** published, not prerelease; schema 1; bundle ID `com.certsigner.app`;
   asset `CertSigner.ipa` whose size matches `update.json`; download URL is this repository's
   `github.com/…/releases/download/` over HTTPS; build newer than the installed one; minimum iOS met.
 - **Run:** download (`FileDownloader`) → verify (size, SHA-256, `IPAInspector`: bundle ID and build)
-  → sign with `SigningWorker` in **Strict** mode with the installed copy's own bundle ID and display
-  name → `InstallSession.start` (same methods, prompt and stall handling as any app). Files only in
+  → sign with `SigningWorker` in Compatibility mode (the
+  IPA's own bundle ID), or in Strict mode with the installed copy's bundle ID when that differs, so
+  iOS replaces the installed app → `InstallSession.start` (same methods, prompt and stall handling as any app). Files only in
   `Caches/Updates/<build>/`; a verified download and a signed copy are reused on Try Again.
 - **Certificate:** `UpdateCertificateMatcher` picks a stored certificate from the **same team** as
   the installed copy's `embedded.mobileprovision` (another team: iOS refuses the update and the
@@ -167,6 +169,8 @@ on mismatch (the original behaviour).
 - **Finish:** iOS closes CertSigner while installing. `updates.pendingBuild` is saved before the
   install; on the next launch, if the running build is ≥ it, "Updated to build N" is shown and
   `Caches/Updates` is deleted.
+- **An install iOS never finishes:** still running two minutes after iOS took the whole app means it
+  wasn't replaced. The run ends as failed, the pending build is forgotten and Try Again works.
 - **Limits:** the user confirms the iOS prompt (no silent install, no private APIs); builds before
   the updater report build 1 and must be updated once by hand; no in-app rollback (the updater only offers a higher build); earlier releases
   are kept, so a previous build can be reinstalled from its release.
