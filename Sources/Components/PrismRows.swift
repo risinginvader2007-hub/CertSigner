@@ -125,7 +125,10 @@ struct PrismRow<Trailing: View>: View {
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: Space.x2) {
+                // A value needs its own line; a chevron alone doesn't.
+                let layout = Trailing.self == PrismChevron.self ? AnyLayout(HStackLayout(spacing: Space.x4))
+                                                                : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x2))
+                layout {
                     label
                     trailing
                 }
@@ -234,9 +237,13 @@ struct AppRow<Trailing: View>: View {
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: Space.x3) {
-                    HStack(spacing: 14) { art; text }
-                    trailing
+                // What is short enough (a time, a spinner) stays beside the name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { art; text; Spacer(minLength: 0); trailing }
+                    VStack(alignment: .leading, spacing: Space.x3) {
+                        HStack(spacing: 14) { art; text }
+                        trailing
+                    }
                 }
                 .padding(.vertical, Space.x2)
                 .frame(maxWidth: .infinity, alignment: .leading)

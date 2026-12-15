@@ -234,7 +234,8 @@ struct KeyPair<Lead: View, Other: View>: View {
 
     var body: some View {
         if typeSize.isAccessibilitySize {
-            VStack(spacing: 10) { lead; other }
+            // Full height even where a list offers less, or the keys would touch.
+            VStack(spacing: 10) { lead; other }.fixedSize(horizontal: false, vertical: true)
         } else {
             WeightedRow(weights: [weights.0, weights.1], spacing: Space.x2) { lead; other }
         }

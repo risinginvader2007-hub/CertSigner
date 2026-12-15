@@ -115,10 +115,10 @@ struct CertificateSlot: View {
     private func recess<S: InsettableShape>(_ shape: S, depth: Double) -> some View {
         let dark = scheme == .dark
         return shape
-            .fill(Prism.ink.opacity(dark ? 0 : 0.012)
+            // Opaque: an inner shadow is only as strong as the fill it falls on.
+            .fill((dark ? Prism.rgb(0x1B1A1A) : Prism.rgb(0xE9E5E0))
                 .shadow(.inner(color: dark ? .black.opacity(0.75 * depth) : Prism.rgb(0x362E26).opacity(0.34 * depth), radius: 3, x: 2, y: 3))
                 .shadow(.inner(color: .white.opacity(dark ? 0.10 : 0.95), radius: 1.5, x: -1.5, y: -2)))
-            .background(shape.fill(dark ? Color.black.opacity(0.22) : Color.white.opacity(0.18)))
     }
 }
 

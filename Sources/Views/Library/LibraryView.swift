@@ -231,7 +231,8 @@ struct LibraryView: View {
         NavigationStack(path: $path) {
             List {
                 Group {
-                    PrismScreenTitle(title: "Library").prismPlainRow()
+                    // From the top of its row, as on every other screen, whatever height the list gives it.
+                    PrismScreenTitle(title: "Library").frame(maxHeight: .infinity, alignment: .top).prismPlainRow()
                     if queue.tasks.isEmpty && signedApps.apps.isEmpty {
                         empty
                     } else {

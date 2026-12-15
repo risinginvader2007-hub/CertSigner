@@ -68,6 +68,8 @@ struct StorageView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
+    /// Half the height of a capital letter in a row's title.
+    @ScaledMetric(relativeTo: .body) private var capMiddle: CGFloat = 6
     @ObservedObject private var model = StorageModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -147,12 +149,13 @@ struct StorageView: View {
     private func row(_ category: StorageCategory) -> some View {
         let report = model.report
         let count = report.map { category.countText($0.entries(category).count) } ?? " "
-        return PrismRow(category.title, detail: count) {
-            PrismValue(text: report.map { StorageService.format($0.bytes(category)) } ?? "", opens: true)
-        }
-        .padding(.leading, 22)
-        .overlay(alignment: .leading) {
+        return HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
+            // Level with the title, whatever the text size.
             Circle().fill(category.color).frame(width: 10, height: 10).accessibilityHidden(true)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + capMiddle - 5 }
+            PrismRow(category.title, detail: count) {
+                PrismValue(text: report.map { StorageService.format($0.bytes(category)) } ?? "", opens: true)
+            }
         }
         .accessibilityElement(children: .combine)
     }
