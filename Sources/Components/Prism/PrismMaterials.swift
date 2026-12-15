@@ -132,9 +132,10 @@ enum PrismTone: Equatable {
 
 /// The system switch. On is the accent.
 struct PrismToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
+    func makeBody(configuration: Configuration) -> some View { Switch(configuration: configuration) }
 
-    private struct Body: View {
+    // Not "Body": that name is the protocol's own associated type.
+    private struct Switch: View {
         let configuration: ToggleStyleConfiguration
         @Environment(\.prismAccent) private var accent
 

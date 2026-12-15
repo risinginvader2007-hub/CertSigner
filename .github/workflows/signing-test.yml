@@ -117,7 +117,7 @@ jobs:
           TEST_RUNNER_CS_SCREENSHOTS="$RUNNER_TEMP/screenshots" \
           TEST_RUNNER_CS_FIXTURES="$RUNNER_TEMP/fixtures" xcodebuild test \
             -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" ${only[@]+"${only[@]}"} \
-            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
+            -derivedDataPath build -IDEBuildingContinueBuildingAfterErrors=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
           status=${PIPESTATUS[0]}
           echo "=== every test result and measurement ==="
           grep -E "Test Case .*(passed|failed|skipped)|Executed [0-9]+ tests|PERF |theme fade|: error:" "$RUNNER_TEMP/test.log" || true
