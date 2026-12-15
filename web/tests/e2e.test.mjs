@@ -18,6 +18,8 @@ const shots = path.join(here, '..', 'test-results');
 const RELAY = 'https://relay.test';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.json': 'application/json', '.ipa': 'application/octet-stream' };
 
+const SAFARI = (major) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${Math.min(major, 18)}_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${major}.0 Mobile/15E148 Safari/604.1`;
+
 let playwright = null;
 try { playwright = await import('playwright'); } catch { /* skipped below */ }
 const ready = playwright && existsSync(path.join(site, 'wasm', 'zsign.wasm')) && existsSync(path.join(site, 'app', 'CertSigner.ipa')) && existsSync(path.join(fixtures, 'cert.p12'));
@@ -25,6 +27,8 @@ const ready = playwright && existsSync(path.join(site, 'wasm', 'zsign.wasm')) &&
 function serve() {
   const server = http.createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+    if (name === '/app/legacy/CertSigner.ipa') { response.writeHead(200, { 'Content-Type': TYPES['.ipa'] }).end(readFileSync(path.join(site, 'app', 'CertSigner.ipa'))); return; }
+    if (name === '/app/legacy/build.json') { response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"version":"1.0","build":"118"}'); return; }
     if (name === '/app/build.json') { response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"version":"1.0","build":"test"}'); return; }
     const file = path.join(site, name === '/' ? 'index.html' : name);
     if (!file.startsWith(site) || !existsSync(file)) { response.writeHead(404).end('not found'); return; }
@@ -50,7 +54,7 @@ for (const engine of ['chromium', 'webkit']) {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const browser = await playwright[engine].launch();
     try {
-      const context = await browser.newContext(engine === 'webkit' ? playwright.devices['iPhone 14'] : { viewport: { width: 390, height: 844 } });
+      const context = await browser.newContext(engine === 'webkit' ? { ...playwright.devices['iPhone 14'], userAgent: SAFARI(27) } : { viewport: { width: 390, height: 844 } });
       const page = await context.newPage();
       const requests = [], uploads = [], consoleErrors = [];
       page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
@@ -148,3 +152,23 @@ for (const engine of ['chromium', 'webkit']) {
     }
   });
 }
+
+test('webkit: an iPhone below iOS 26 gets the last build that runs on it, and can switch', { skip: !ready && 'needs playwright + WASM build + IPA + fixtures', timeout: 60000 }, async () => {
+  const server = await serve();
+  const browser = await playwright.webkit.launch();
+  try {
+    const page = await (await browser.newContext({ ...playwright.devices['iPhone 14'], userAgent: SAFARI(18) })).newPage();
+    const asked = [];
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => /build 118/.test(document.getElementById('app-version').textContent));
+    assert.match(await page.textContent('#release-note'), /last one for iOS 16 to 18/);
+    assert.ok(!asked.includes('/app/CertSigner.ipa'), 'the iOS 26 build is never downloaded');
+    await page.click('#release-switch');
+    await page.waitForFunction(() => /build test/.test(document.getElementById('app-version').textContent));
+    assert.match(await page.textContent('#release-note'), /Needs iOS 26/);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});

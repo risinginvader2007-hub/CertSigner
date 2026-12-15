@@ -1,13 +1,14 @@
 // Get CertSigner page logic. The .p12, its password and the profile never leave this page:
 // they are handed to the signing worker, and nothing here sends them anywhere.
 import { parseProfile } from './signer-core.js';
+import { pickRelease, LEGACY_BUILD, MINIMUM_IOS } from './release.js';
 
 const $ = (id) => document.getElementById(id);
 const relay = (document.querySelector('meta[name="relay"]').content || '').replace(/\/$/, '');
 const relayConfigured = /^https:\/\//.test(relay);
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-const state = { handoff: null, ipa: null, ipaError: null, p12: null, profile: null, facts: null, worker: null, workerReady: false, signed: null, downloadURL: null, expiryTimer: null };
+const state = { release: pickRelease(navigator.userAgent), handoff: null, ipa: null, ipaError: null, p12: null, profile: null, facts: null, worker: null, workerReady: false, signed: null, downloadURL: null, expiryTimer: null };
 const logLines = [];
 const started = performance.now();
 
@@ -21,22 +22,41 @@ function log(message, level = 'info') {
 // ---------- the unsigned app (same origin) ----------
 
 async function loadApp() {
+  const release = state.release, folder = release === 'legacy' ? 'app/legacy/' : 'app/';
+  state.ipa = null;
+  state.ipaError = null;
+  $('app-version').hidden = true;
+  $('release-note').textContent = release === 'legacy'
+    ? `You get build ${LEGACY_BUILD}, the last one for iOS 16 to 18. Newer builds need iOS ${MINIMUM_IOS}.`
+    : `Needs iOS ${MINIMUM_IOS} or later.`;
+  $('release-switch').textContent = release === 'legacy' ? `My iPhone has iOS ${MINIMUM_IOS} or later` : 'My iPhone has an older iOS';
+  refresh();
   try {
-    const response = await fetch('app/CertSigner.ipa', { cache: 'no-cache' });
+    const response = await fetch(folder + 'CertSigner.ipa', { cache: 'no-cache' });
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    state.ipa = new Uint8Array(await response.arrayBuffer());
+    const ipa = new Uint8Array(await response.arrayBuffer());
+    if (release !== state.release) return; // switched while downloading
+    state.ipa = ipa;
     log(`Loaded CertSigner.ipa (${(state.ipa.length / 1048576).toFixed(1)} MB)`);
     try {
-      const build = await (await fetch('app/build.json', { cache: 'no-cache' })).json();
+      const build = await (await fetch(folder + 'build.json', { cache: 'no-cache' })).json();
+      if (release !== state.release) return;
       $('app-version').textContent = `Version ${build.version} · build ${build.build}`;
       $('app-version').hidden = false;
     } catch { /* optional */ }
   } catch (error) {
+    if (release !== state.release) return;
     state.ipaError = "Couldn't download CertSigner. Check your connection and reload the page.";
     log('Download failed: ' + error.message, 'error');
   }
   refresh();
 }
+
+$('release-switch').addEventListener('click', () => {
+  state.release = state.release === 'legacy' ? 'current' : 'legacy';
+  log(`Switched to the ${state.release} build`);
+  loadApp();
+});
 
 // ---------- signing worker ----------
 

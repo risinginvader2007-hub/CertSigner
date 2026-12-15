@@ -115,6 +115,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download -R "${{ github.repository }}" -p CertSigner.ipa -D web/site/app
+      - name: Last build for iOS 16 to 18 (offered to older iPhones)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          legacy=$(sed -nE 's/^export const LEGACY_BUILD = ([0-9]+);$/\1/p' web/site/js/release.js)
+          gh release download "build-$legacy" -R "${{ github.repository }}" -p CertSigner.ipa -D web/site/app/legacy
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 3.1.74
