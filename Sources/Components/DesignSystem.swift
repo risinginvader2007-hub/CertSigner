@@ -138,6 +138,7 @@ struct PrismScreenTitle: View {
             .contentTransition(.opacity)
             .padding(.trailing, typeSize.isAccessibilitySize ? 0 : trailing)
             .frame(minHeight: Prism.Metrics.minTarget, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, typeSize.isAccessibilitySize ? 0 : -50)
             .accessibilityAddTraits(.isHeader)
     }

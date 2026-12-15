@@ -33,9 +33,9 @@ extension View {
     /// around it while the certificate glides the last points to its new place, and back again.
     ///
     /// The system's zoom grows a page out of its source. Grown out of the card, the page arrived
-    /// squeezed, with a second, smaller certificate in it. So the source is a page-sized area nobody
-    /// can see, standing where the page has to be for its certificate to cover this one exactly: nothing
-    /// is scaled, whatever the scroll position. Put it outside the link and its press effect.
+    /// squeezed, with a second, smaller certificate in it. So the source is as large as the page, with
+    /// this certificate in it exactly where the page has its own: nothing is scaled, and wherever the
+    /// two fade into each other they cover each other. Put it outside the link and its press effect.
     func prismCertificateSource(_ id: UUID, namespace: Namespace.ID) -> some View {
         modifier(PrismCertificateSource(id: id, namespace: namespace))
     }
@@ -72,17 +72,21 @@ private struct PrismCertificateSource: ViewModifier {
     let id: UUID
     let namespace: Namespace.ID
     @Environment(\.prismPageArea) private var page
+    @State private var size = CGSize.zero
 
     func body(content: Content) -> some View {
-        content.background(alignment: .top) {
-            // A trace of the page's own colour: the system passes over a source with nothing drawn in it
-            // and zooms out of the middle of the screen instead.
-            Prism.groundSolid.opacity(0.02)
-                .frame(width: page.size.width, height: page.size.height)
-                .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace)
-                .offset(y: -(page.top + PrismPageArea.certificateTop))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        // Room around the certificate up to the page's edges, taken back outside the source: what is
+        // around it in the list doesn't move.
+        let side = max(0, (page.size.width - size.width) / 2)
+        let above = page.top + PrismPageArea.certificateTop
+        let below = max(0, page.size.height - above - size.height)
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .padding(EdgeInsets(top: above, leading: side, bottom: below, trailing: side))
+            // A trace of the page's own colour: the system passes over a source that draws nothing at
+            // its edges and zooms out of the middle of the screen instead.
+            .background { Prism.groundSolid.opacity(0.004).allowsHitTesting(false).accessibilityHidden(true) }
+            .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace)
+            .padding(EdgeInsets(top: -above, leading: -side, bottom: -below, trailing: -side))
     }
 }
