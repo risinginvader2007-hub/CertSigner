@@ -67,9 +67,10 @@ struct UpdateSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .prismBottomBar { actions }
         .prismSheetSurface()
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
-        .onAppear { if updates.available != nil { detent = .large } }
-        .onChange(of: stateName) { _, name in detent = name == "offer" ? .large : .medium }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: height)
+        // The offer needs the room; starting the update gives it back once. After that the height is
+        // the person's: no stage, failure or finish moves the sheet under their finger.
+        .onChange(of: stateName == "offer", initial: true) { _, offers in detent = offers ? .large : .medium }
         .task {
             AppLog.info("update: sheet opened (\(updates.sheetContent.logName), installed \(UpdateRules.installedBuild), saved latest \(updates.cache.map { String($0.latestBuild) } ?? "none"))")
             // No release details yet (fresh launch with only the saved check, a failed or older
@@ -111,6 +112,10 @@ struct UpdateSheet: View {
     }
 
     @State private var detent: PresentationDetent = .medium
+    /// Always one of the heights on offer: accessibility text sizes only have the large one.
+    private var height: Binding<PresentationDetent> {
+        Binding(get: { typeSize.isAccessibilitySize ? .large : detent }, set: { detent = $0 })
+    }
 
     /// Which of the sheet's faces is showing; its numbers change without moving anything.
     private var stateName: String {
@@ -163,13 +168,18 @@ struct UpdateSheet: View {
             if let plan {
                 if certificates.certificates.count > 1 {
                     Button { showCertificatePicker = true } label: {
-                        PrismRow("Signs with", value: plan.certificate?.displayName ?? "Choose", opens: true)
+                        PrismRow("Signs with", detail: plan.certificate.flatMap(identity), value: plan.certificate?.displayName ?? "Choose", opens: true)
                     }
                     .buttonStyle(RowPressStyle())
                     .accessibilityHint("An update needs the same team as the installed copy")
                 } else if let certificate = plan.certificate {
-                    PrismRow("Signs with", value: certificate.displayName)
+                    PrismRow("Signs with", detail: identity(certificate), value: certificate.displayName)
                 }
+                PrismRow("Bundle ID") {
+                    Label("Kept", systemImage: "checkmark").prismText(.row).foregroundStyle(Prism.ok)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(plan.running.bundleID)
                 checksRow(plan)
                 ForEach(plan.checks.filter { showsChecks || $0.passed != true }) { check in checkLine(check) }
             } else {
@@ -177,6 +187,13 @@ struct UpdateSheet: View {
             }
         }
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: showsChecks)
+    }
+
+    /// What has to fit the installed copy: the team, and how long the result lasts.
+    private func identity(_ certificate: Certificate) -> String? {
+        let team = certificate.profile.map { "Team \($0.teamID)" }, until = certificate.expirationDate.map { "until \($0.shortDate)" }
+        let parts = [team, until].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     private func checksRow(_ plan: UpdatePlan) -> some View {
@@ -363,6 +380,7 @@ struct UpdateSheet: View {
     }
 
     private func start(_ update: AvailableUpdate, request: UUID) {
+        if case .failed(let message) = updatePhase { updates.endInstall(message) }
         let initial = updates.runState
         guard submission.submit(request: request, isEnabled: !updates.isRunning && initial != .installing) else { return }
         let preferred = preferredCertificateID ?? plan?.certificate?.id

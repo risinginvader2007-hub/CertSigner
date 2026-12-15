@@ -407,6 +407,30 @@ final class UpdateRunTests: XCTestCase {
         XCTAssertEqual(service.installingBuild, fixture.build)
     }
 
+    /// Regression: after iOS had the update, Try Again was refused for as long as CertSigner ran.
+    func testAnUpdateIOSNeverFinishedEndsAndCanBeTriedAgain() async throws {
+        let fixture = try makeFixture()
+        let recorder = Recorder(), events = InstallEvents()
+        let service = UpdateService(defaults: freshDefaults(), installedBuild: 100, steps: steps(fixture, recorder: recorder, events: events))
+        service.replacementLimit = .zero
+        start(service, fixture)
+        try await waitUntil("handed off") { events.handedOff.count == 1 }
+        events.send(events.handedOff[0], .installing)
+        try await waitUntil("the wait for the replacement is over") { service.runState != .installing }
+        guard case .failed(.install, let message) = service.runState else { return XCTFail("still \(service.runState)") }
+        XCTAssertTrue(message.contains("didn't replace"), message)
+        XCTAssertNil(service.installingBuild, "Settings no longer says Installing")
+
+        service.replacementLimit = .seconds(120)
+        service.resetRun()
+        start(service, fixture)
+        try await waitUntil("handed off again") { events.handedOff.count == 2 }
+        events.send(events.handedOff[1], .installing)
+        XCTAssertEqual(service.runState, .installing)
+        service.endInstall("iOS refused it")
+        XCTAssertEqual(service.runState, .failed(.install, "iOS refused it"))
+    }
+
     // MARK: Follow-up review: hand-off, double start, cache replacement, verify cancel, large IPA
 
     /// Cancel lands while the downloader is handing over its file: the temporary IPA is deleted,

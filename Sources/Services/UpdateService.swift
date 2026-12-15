@@ -433,12 +433,35 @@ final class UpdateService: ObservableObject {
         switch phase {
         case .failed(let message): failInstall(message)
         case .idle: failInstall("The install was cancelled before iOS received the update.")
-        case .installing, .installed: trackedInstallReachedIOS = true
+        case .installing, .installed:
+            trackedInstallReachedIOS = true
+            waitForReplacement(of: tracked)
         case .preparing, .waitingForPrompt, .manifestSent, .stalled, .downloading: break
         }
     }
 
+    /// iOS closes CertSigner to replace it. Still running this long after iOS took the whole app means
+    /// it didn't: say so and offer Try Again, instead of "Installing" until the next launch.
+    var replacementLimit: Duration = .seconds(120)
+    private var replacementWatch: Task<Void, Never>?
+
+    private func waitForReplacement(of appID: UUID) {
+        replacementWatch?.cancel()
+        replacementWatch = Task { [weak self, replacementLimit] in
+            try? await Task.sleep(for: replacementLimit)
+            guard !Task.isCancelled, let self, self.trackedInstallAppID == appID else { return }
+            self.endInstall("iOS took the update but didn't replace CertSigner.")
+        }
+    }
+
+    /// Ends a hand-off that iOS never finished, so a new attempt can start.
+    func endInstall(_ message: String) {
+        guard runState == .installing else { return }
+        failInstall(message)
+    }
+
     private func failInstall(_ message: String) {
+        replacementWatch?.cancel()
         trackedInstallAppID = nil
         defaults.removeObject(forKey: Keys.pendingBuild) // not installed: no "Updated to build N" later
         note("Install didn't finish: \(message)", error: true)
