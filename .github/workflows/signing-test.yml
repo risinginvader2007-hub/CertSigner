@@ -49,6 +49,8 @@ jobs:
   sign-multi-extension-app:
     if: ${{ !inputs.icon_bundles }}
     runs-on: ${{ inputs.ios == '27' && 'xcode-27' || 'macos-latest' }}
+    # The steps' own limits are shorter and leave time to keep the logs; this one is the last resort.
+    timeout-minutes: 90
     env:
       ONLY: ${{ inputs.only }}
       XCODE: ${{ inputs.ios || '26' }}
@@ -90,7 +92,7 @@ jobs:
                    SigningPresentation.swift ProgressCurve.swift Interaction.swift \
                    PrismMaterials.swift PrismCertificateCard.swift PrismSigningArc.swift CoverArt.swift PrismOptics.metal PrismOpticsTests.swift \
                    InteractionTests.swift SigningMotionTests.swift InstallCancellationTests.swift \
-                   SigningQueueTests.swift PrismScreenshotTests.swift PrismFlowMotionTests.swift; do
+                   SigningQueueTests.swift PrismScreenshotTests.swift PrismFlowMotionTests.swift PrismLayoutTests.swift; do
             grep -q "$f" "$P" || { echo "::error::$f is not in the generated project"; exit 1; }
           done
           for f in PrismSigningInstrument.swift PrismSelection.swift PrismMotionLabApp.swift; do
@@ -98,9 +100,10 @@ jobs:
           done
           grep -q "IPHONEOS_DEPLOYMENT_TARGET = 26.0" "$P" || { echo "::error::deployment target is not iOS 26.0"; exit 1; }
           echo "Membership OK; deployment target iOS 26.0"
-      - name: Run signing pipeline tests in the simulator
+      - name: Simulator
+        timeout-minutes: 8
         run: |
-          # Newest iOS runtime (so iOS 26 Liquid Glass is exercised), preferring a Pro Max like the owner's iPhone.
+          # Newest iOS runtime (so Liquid Glass is exercised), preferring a Pro Max like the owner's iPhone.
           UDID=$(xcrun simctl list devices available -j | python3 -c "
           import json, re, sys
           d = json.load(sys.stdin)['devices']
@@ -112,26 +115,86 @@ jobs:
                   print(pick['udid']); print(key + ' / ' + pick['name'], file=sys.stderr); break
           ")
           echo "Simulator: $UDID"
-          mkdir -p "$RUNNER_TEMP/screenshots"
-          only=(); IFS=, read -ra names <<< "${ONLY:-}"; for n in "${names[@]}"; do only+=("-only-testing:CertSignerTests/$n"); done
-          TEST_RUNNER_CS_SCREENSHOTS="$RUNNER_TEMP/screenshots" \
-          TEST_RUNNER_CS_FIXTURES="$RUNNER_TEMP/fixtures" xcodebuild test \
-            -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" ${only[@]+"${only[@]}"} \
-            -derivedDataPath build -IDEBuildingContinueBuildingAfterErrors=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          # Starts while the tests build; the next step that needs it waits for it to be ready.
+          xcrun simctl boot "$UDID" || true
+          mkdir -p "$RUNNER_TEMP/screenshots" "$RUNNER_TEMP/results"
+      - name: Build the app and its tests (once)
+        id: build
+        timeout-minutes: 25
+        run: |
+          set +e # xcodebuild's own status is what counts, not the filter's
+          # Keeps going after an error, so one run lists them all.
+          NSUnbufferedIO=YES xcodebuild build-for-testing \
+            -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" \
+            -derivedDataPath build -IDEBuildingContinueBuildingAfterErrors=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 \
+            | tee "$RUNNER_TEMP/results/build.log" \
+            | grep --line-buffered -E "\.(swift|metal|cpp|mm?|h):[0-9]+:[0-9]+: (error|warning)|error: |^\*\* |^(SwiftDriver|MetalLink|CodeSign|Ld) "
           status=${PIPESTATUS[0]}
-          echo "=== every test result and measurement ==="
-          grep -E "Test Case .*(passed|failed|skipped)|Executed [0-9]+ tests|PERF |theme fade|: error:" "$RUNNER_TEMP/test.log" || true
-          echo "=== compiler errors and test failures ==="
-          grep -E "\.swift:[0-9]+:[0-9]+: error:|error: |XCTAssert|failed \(" "$RUNNER_TEMP/test.log" | head -80 || true
           exit $status
-      - name: Native screenshots and test log
+      - name: Simulator is ready
+        timeout-minutes: 6
+        run: xcrun simctl bootstatus "$UDID" -b
+      # Two runs of the same build, so a screen that can't be drawn never hides a failing signing test.
+      - name: Tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 35
+        env:
+          RESULTS: ${{ runner.temp }}/results
+          PRODUCTS: build/Build/Products
+          TEST_RUNNER_CS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+          TEST_RUNNER_CS_FIXTURES: ${{ runner.temp }}/fixtures
+        run: |
+          pick=(-skip-testing:CertSignerTests/PrismScreenshotTests)
+          if [ -n "${ONLY:-}" ]; then
+            pick=(); IFS=, read -ra names <<< "$ONLY"
+            for n in "${names[@]}"; do if [[ "$n" != PrismScreenshotTests* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
+            [ ${#pick[@]} -gt 0 ] || { echo "Only screens were asked for."; exit 0; }
+          fi
+          bash .github/scripts/run-tests.sh tests "$UDID" 420 "${pick[@]}"
+      - name: Screens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          RESULTS: ${{ runner.temp }}/results
+          PRODUCTS: build/Build/Products
+          TEST_ALLOWANCE: 300
+          TEST_RUNNER_CS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+          TEST_RUNNER_CS_FIXTURES: ${{ runner.temp }}/fixtures
+        run: |
+          pick=(-only-testing:CertSignerTests/PrismScreenshotTests)
+          if [ -n "${ONLY:-}" ]; then
+            pick=(); IFS=, read -ra names <<< "$ONLY"
+            for n in "${names[@]}"; do if [[ "$n" == PrismScreenshotTests* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
+            [ ${#pick[@]} -gt 0 ] || { echo "No screens were asked for."; exit 0; }
+          fi
+          bash .github/scripts/run-tests.sh screens "$UDID" 420 "${pick[@]}"
+      - name: Keep the screenshots
         if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: prism-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+      - name: Keep the logs
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
           path: |
-            ${{ runner.temp }}/screenshots
-            ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/results
+            !${{ runner.temp }}/results/**/*.xcresult/**
+          if-no-files-found: ignore
+      # Only worth its size when something failed: it holds the spindump of a test that ran out of time.
+      - name: Keep the result bundles
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-xcresult
+          path: ${{ runner.temp }}/results/**/*.xcresult
           if-no-files-found: ignore
       - name: Inspect the signed IPA (Compatibility)
         if: ${{ !inputs.only }}

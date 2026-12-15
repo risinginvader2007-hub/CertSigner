@@ -231,6 +231,8 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false) async throws {
+        // Said before drawing, so a screen that never finishes is named in the log.
+        FileHandle.standardError.write(Data("SHOT \(name)\n".utf8))
         let window = try present(view, style)
         defer {
             window.isHidden = true
@@ -251,7 +253,8 @@ final class PrismScreenshotTests: XCTestCase {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        try XCTUnwrap(image.pngData()).write(to: output.appendingPathComponent("Prism-\(name).png"))
+        // JPEG: the ground's fine grain makes every PNG 6 MB, and these are only looked at.
+        try XCTUnwrap(image.jpegData(compressionQuality: 0.93)).write(to: output.appendingPathComponent("Prism-\(name).jpg"))
     }
 
     private static func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
