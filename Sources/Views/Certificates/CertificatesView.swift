@@ -10,274 +10,153 @@ extension CertificateStore {
     }
 }
 
-/// Certificates (PrismF-Certificates): the active certificate as the signature slab, "Other
-/// certificates" as their own cards with a selection ring, then Import and Make Active. Choosing
-/// a ring only marks a candidate; Make Active commits it (nothing is re-signed).
+/// Every certificate as a deck. The one in front signs the apps; tapping another brings it to the
+/// front, which is the same as making it active. Nothing is re-signed by that.
 struct CertificatesView: View {
     @EnvironmentObject private var certificates: CertificateStore
+    @EnvironmentObject private var signedApps: SignedAppsStore
     @EnvironmentObject private var toasts: ToastCenter
     @EnvironmentObject private var importer: ImportCoordinator
-    @AppStorage(SettingsKeys.deviceUDID) private var udid = ""
-    /// Cards currently playing the shared delete animation.
+    /// Cards playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
+    @State private var opened: UUID?
+    @State private var cardHeight: CGFloat = 226
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
-    /// The certificate picked with a ring, not yet active.
-    @State private var candidate: UUID?
-    @Namespace private var zoom
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var active: Certificate? { certificates.active }
-    private var others: [Certificate] { certificates.certificates.filter { $0.id != certificates.activeID } }
+    /// How much of a card shows above the one in front of it.
+    private static let peek: CGFloat = 98
 
-    /// Pushed from Settings / Home, so no NavigationStack of its own.
+    /// Back to front.
+    private var deck: [Certificate] {
+        certificates.certificates.filter { $0.id != certificates.activeID } + [certificates.active].compactMap { $0 }
+    }
+
+    /// Pushed from Settings and Home, so no NavigationStack of its own.
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x4) {
-                if certificates.certificates.isEmpty {
-                    EmptyStateView(
-                        systemImage: "checkmark.seal",
-                        title: "No certificates",
-                        message: "Import your .p12 and matching .mobileprovision to start signing apps.",
-                        actionTitle: "Import Certificate",
-                        actionSystemImage: "square.and.arrow.down",
-                        action: { importer.showCertificateImport = true }
-                    )
-                    .padding(.top, 60)
-                    .emptyStateEntrance()
-                } else {
-                    if let active {
-                        NavigationLink {
-                            CertificateDetailView(certificateID: active.id)
-                                .prismZoomDestination(.certificate(active.id), namespace: zoom, enabled: !reduceMotion)
-                        } label: {
-                            PrismCertificateSlab(certificate: active)
-                                .prismZoomSource(.certificate(active.id), namespace: zoom, enabled: !reduceMotion)
-                        }
-                        .buttonStyle(PressableButtonStyle(scale: 0.985))
-                        .deleteExit(deletePhases[active.id], cornerRadius: Prism.Radius.slab, clip: false)
-                        .contextMenu { menu(for: active) }
-                        .transition(.opacity)
+        PrismScreen("Certificates") {
+            if deck.isEmpty {
+                PrismStatement("No certificates", message: "A .p12 file and its .mobileprovision are all it takes to sign apps.", large: true) {
+                    Button {
+                        importer.showCertificateImport = true
+                    } label: {
+                        Label("Add a Certificate", systemImage: "square.and.arrow.down")
                     }
-                    if !others.isEmpty {
-                        SectionHeader(active == nil ? "Certificates" : "Other certificates")
-                            .padding(.top, Space.x3)
-                        ForEach(Array(others.enumerated()), id: \.element.id) { index, certificate in
-                            CertificateRow(certificate: certificate, selected: candidate == certificate.id) {
-                                Haptics.selection()
-                                withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) {
-                                    candidate = candidate == certificate.id ? nil : certificate.id
-                                }
-                            }
-                            .staggeredEntrance(index, active: appeared)
-                            .deleteExit(deletePhases[certificate.id], cornerRadius: Prism.Radius.row, clip: false)
-                            .contextMenu { menu(for: certificate) }
-                            .transition(reduceMotion ? .opacity : .asymmetric(
-                                insertion: .offset(y: -12).combined(with: .opacity), removal: .opacity))
-                        }
-                    }
-                    Text(udid.isEmpty
-                         ? "Signing uses the active certificate. Add your device UDID in Settings to check whether this iPhone is in each profile."
-                         : "Signing uses the active certificate. Pick another one to make it active; nothing is re-signed until you ask.")
-                        .font(Prism.Typeface.footnote)
-                        .foregroundStyle(Prism.ink2)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, Space.x4)
-                        .padding(.top, Space.x2)
-                    HStack(spacing: Space.x3) {
-                        Button {
-                            importer.showCertificateImport = true
-                        } label: {
-                            Label("Import", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.app(.secondary))
-                        if !others.isEmpty {
-                            Button {
-                                makeActive()
-                            } label: {
-                                Text("Make Active").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.app(.primary))
-                            .disabled(candidate == nil)
-                        }
-                    }
-                    .padding(.top, Space.x2)
+                    .buttonStyle(.app(.primary))
+                    .prismEdge()
                 }
+                .padding(.top, Space.x8)
+                .emptyStateEntrance()
+            } else {
+                cards.prismEdge()
+                if let active = certificates.active { summary(active).padding(.top, Space.x8) }
             }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, Space.x2)
-            .padding(.bottom, Space.x8)
-            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: certificates.certificates.count)
-            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: certificates.activeID)
         }
-        .background(PrismGround())
-        .refreshable { await reload() }
-        .onAppear { appeared = true }
-        .onChange(of: certificates.activeID) { _, _ in candidate = nil }
-        .navigationTitle("Certificates")
-        .navigationBarTitleDisplayMode(.inline)
-        // Delete from the detail screen: it pops first, then the card leaves here.
+        .refreshable { certificates.reload() }
+        .animation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion), value: deck.map(\.id))
+        .navigationDestination(item: $opened) { CertificateDetailView(certificateID: $0) }
+        // Remove from the certificate's page: it closes first, then the card leaves here.
         .onReceive(RowDeleteRequests.shared.$requested) { ids in
             for id in ids where certificates.certificates.contains(where: { $0.id == id }) {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: DeleteMotion.popNanoseconds)
                     guard let certificate = certificates.certificates.first(where: { $0.id == id }),
                           RowDeleteRequests.shared.claim(id) else { return }
-                    dissolveDelete(certificate)
+                    delete(certificate)
                 }
             }
         }
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     importer.showCertificateImport = true
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("Import certificate")
+                .accessibilityLabel("Add a certificate")
             }
         }
     }
 
-    private func makeActive() {
-        guard let id = candidate, let certificate = certificates.certificates.first(where: { $0.id == id }) else { return }
-        activate(certificate)
-    }
-
-    private func activate(_ certificate: Certificate) {
-        let id = certificate.id
-        guard deletePhases[id] == nil, certificates.activateFromUI(id) else { return }
-        candidate = nil
-        toasts.show("\(certificate.displayName) is now active", kind: .success)
-    }
-
-    /// No confirmation: the shared delete animation plays, then the unchanged delete runs and the
-    /// cards below move up.
-    private func dissolveDelete(_ certificate: Certificate) {
-        guard deletePhases[certificate.id] == nil else { return }
-        DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { deletePhases[certificate.id] = $0 }) {
-            certificates.delete(certificate.id)
-            toasts.show("Deleted \(certificate.displayName)", kind: .success)
+    @ViewBuilder
+    private var cards: some View {
+        let deck = deck
+        if typeSize.isAccessibilitySize {
+            // Large text needs the whole card, so nothing overlaps.
+            VStack(spacing: Space.x4) { ForEach(deck.reversed()) { card($0, front: $0.id == deck.last?.id) } }
+        } else {
+            ZStack(alignment: .top) {
+                ForEach(Array(deck.enumerated()), id: \.element.id) { index, certificate in
+                    card(certificate, front: index == deck.count - 1)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                        .offset(y: CGFloat(index) * Self.peek)
+                        .zIndex(Double(index))
+                }
+            }
+            .frame(height: cardHeight + CGFloat(max(0, deck.count - 1)) * Self.peek, alignment: .top)
         }
     }
 
-    private func reload() async {
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        certificates.reload()
+    private func card(_ certificate: Certificate, front: Bool) -> some View {
+        Button {
+            if front && certificate.id == certificates.activeID { opened = certificate.id } else { activate(certificate) }
+        } label: {
+            PrismLiveCertificate(face: CertificateFace(certificate), active: front && opened == nil)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .deleteExit(deletePhases[certificate.id], clip: false)
+        .contextMenu { menu(for: certificate) }
+        .transition(.opacity)
+        .accessibilityHint(front ? "Opens the certificate" : "Makes it the one that signs your apps")
+        .accessibilityAddTraits(front ? .isSelected : [])
+        .accessibilityAction(named: "Open") { opened = certificate.id }
+    }
+
+    private func summary(_ active: Certificate) -> some View {
+        let signed = signedApps.apps.filter { $0.certificateID == active.id }.count
+        let devices = active.profile.map { $0.provisionsAllDevices ? "Every device" : "\($0.devices.count) \($0.devices.count == 1 ? "device" : "devices")" }
+        return VStack(alignment: .leading, spacing: Space.x8) {
+            PrismStatement(active.status() == .expired ? "\(active.displayName) has expired" : "\(active.displayName) signs your apps",
+                           message: deck.count > 1 ? "Tap another to bring it to the front." : "Tap it to see what it covers.")
+            PrismFacts(facts: [
+                PrismFact(label: "Signed with it", value: "\(signed) \(signed == 1 ? "app" : "apps")"),
+                PrismFact(label: "Good on", value: devices ?? "Unknown", tone: active.profile == nil ? .bad : nil)
+            ])
+        }
+    }
+
+    private func activate(_ certificate: Certificate) {
+        guard deletePhases[certificate.id] == nil, certificates.activateFromUI(certificate.id) else { return }
+        Haptics.selection()
+    }
+
+    /// The shared delete animation plays, then the unchanged delete runs and the deck closes up.
+    private func delete(_ certificate: Certificate) {
+        guard deletePhases[certificate.id] == nil else { return }
+        DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { deletePhases[certificate.id] = $0 }) {
+            certificates.delete(certificate.id)
+            toasts.show("Removed \(certificate.displayName)", kind: .success)
+        }
     }
 
     @ViewBuilder
     private func menu(for certificate: Certificate) -> some View {
+        Button {
+            opened = certificate.id
+        } label: {
+            Label("Open", systemImage: "person.text.rectangle")
+        }
         if certificate.id != certificates.activeID {
             Button {
                 activate(certificate)
             } label: {
-                Label("Set as Active", systemImage: "checkmark.seal")
+                Label("Sign with This One", systemImage: "checkmark.seal")
             }
         }
         Button(role: .destructive) {
-            dissolveDelete(certificate)
+            delete(certificate)
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Remove", systemImage: "trash")
         }
-    }
-}
-
-/// One non-active certificate (PrismF-Certificates): its own card, seal tile, name, "Type ·
-/// Wildcard", the days left and a selection ring. Tapping the card opens the certificate; the
-/// ring marks it as the candidate for Make Active.
-private struct CertificateRow: View {
-    let certificate: Certificate
-    let selected: Bool
-    let onSelect: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var days: Int? {
-        guard let date = certificate.expirationDate else { return nil }
-        if date < Date() { return -1 }
-        return max(0, Int(ceil(date.timeIntervalSinceNow / 86_400)))
-    }
-
-    private var detail: String {
-        guard let profile = certificate.profile else { return "Profile unreadable" }
-        return [profile.type.rawValue, profile.isWildcard ? "Wildcard" : nil].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: Space.x3) {
-            NavigationLink {
-                CertificateDetailView(certificateID: certificate.id)
-            } label: {
-                HStack(spacing: Space.x3) {
-                    PrismSealTile(side: 40)
-                        .saturation(days == -1 ? 0 : 1)
-                        .opacity(days == -1 ? 0.7 : 1)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(certificate.displayName)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Prism.ink)
-                            .identifierText(minimumScale: 0.85)
-                        Text(detail)
-                            .font(Prism.Typeface.footnote)
-                            .foregroundStyle(Prism.ink2)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: Space.x2)
-                    PrismValidity(days: days)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.985))
-            Button(action: onSelect) {
-                ZStack {
-                    Circle().strokeBorder(selected ? Prism.ink : Prism.line2, lineWidth: selected ? 0 : 1.5)
-                    if selected {
-                        Circle().fill(Prism.ink)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(Prism.onPrimary)
-                            .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
-                    }
-                }
-                .frame(width: 26, height: 26)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.88))
-            .accessibilityLabel(selected ? "Selected to make active" : "Select to make active")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-        .padding(.leading, Space.x4)
-        .padding(.trailing, Space.x2)
-        .frame(minHeight: 72)
-        .prismContent(cornerRadius: Prism.Radius.row)
-    }
-}
-
-struct CertificateStatusBadge: View {
-    let status: CertificateStatus
-
-    var body: some View {
-        StatusBadge(text: status.title, systemImage: status.systemImage, kind: kind)
-    }
-
-    private var kind: StatusBadge.Kind {
-        switch status {
-        case .valid: return .success
-        case .expiringSoon: return .warning
-        case .expired: return .danger
-        case .unknown: return .neutral
-        }
-    }
-}
-
-/// A certificate's tile: the Prism seal (pearl / graphite bevel, ink glyph). `seed` kept for call sites.
-struct CertificateGlyph: View {
-    let seed: String
-    var size: CGFloat = 48
-
-    var body: some View {
-        PrismSealTile(side: size)
-            .accessibilityHidden(true)
     }
 }

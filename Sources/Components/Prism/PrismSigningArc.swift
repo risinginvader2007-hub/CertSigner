@@ -55,6 +55,7 @@ struct PrismSigningArc: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.prismAccent) private var accent
 
     /// The drawing: a 358 pt square, channel radius 166.5, 9.5 wide, light 5 wide.
     static let side: CGFloat = 358
@@ -72,7 +73,7 @@ struct PrismSigningArc: View {
                     if let range = state.lit(index) { light(range, tone(index), unit: unit) }
                 }
                 if let index = state.lights.firstIndex(of: .travelling), !state.committed {
-                    light(full(index), Prism.Accent.fill.opacity(0.20), glow: false, unit: unit)
+                    light(full(index), accent.light.opacity(0.20), glow: false, unit: unit)
                     TimelineView(.animation(paused: !moves)) { context in
                         let phase = moves
                             ? (context.date.timeIntervalSinceReferenceDate / SigningArcState.travelPeriod).truncatingRemainder(dividingBy: 1)
@@ -97,9 +98,9 @@ struct PrismSigningArc: View {
     }
 
     private func tone(_ index: Int) -> Color {
-        if state.committed { return Prism.Accent.done }
-        if case .failed = state.lights[index] { return Prism.Accent.stopped }
-        return Prism.Accent.fill
+        if state.committed { return Prism.done }
+        if case .failed = state.lights[index] { return Prism.stopped }
+        return accent.light
     }
 
     private func light(_ range: ClosedRange<Double>, _ color: Color, glow: Bool = true, unit: CGFloat) -> some View {
@@ -114,7 +115,7 @@ struct PrismSigningArc: View {
     }
 
     private func traveller(_ range: ClosedRange<Double>, unit: CGFloat) -> some View {
-        let color = Prism.Accent.fill, length = max(0.0001, range.upperBound - range.lowerBound)
+        let color = accent.light, length = max(0.0001, range.upperBound - range.lowerBound)
         let fade = AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color.opacity(0.45), location: 0.6),
                                            .init(color: color, location: 0.95), .init(color: color, location: 1)],
                                    center: .center, startAngle: .degrees(range.lowerBound * 360), endAngle: .degrees(range.upperBound * 360))

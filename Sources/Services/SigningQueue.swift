@@ -141,7 +141,7 @@ final class SigningQueue: ObservableObject {
     func retry(_ id: UUID, playsHaptic: Bool = true) {
         guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .failed,
               !needsCertificate(tasks[index]) else { return }
-        withAnimation(Theme.spring) {
+        withAnimation(PrismMotion.animation(.sheetContent)) {
             tasks[index].status = .queued
             tasks[index].errorMessage = nil
         }
@@ -323,7 +323,7 @@ final class SigningQueue: ObservableObject {
 
     private func setStatus(_ id: UUID, _ status: SigningTask.Status, error: String?) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        withAnimation(Theme.spring) {
+        withAnimation(PrismMotion.animation(.sheetContent)) {
             tasks[index].status = status
             tasks[index].errorMessage = error
         }

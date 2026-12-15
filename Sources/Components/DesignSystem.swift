@@ -1,336 +1,179 @@
 import SwiftUI
-import QuartzCore
 
-// Design system: typography, glass, glow, symbol effects, aurora background and shared controls.
-// Tokens (colours, spacing, radii, motion) live in Theme.swift.
+// Shared behaviour: the screen frame, fields, the delete sequence, sticky keys.
 
-// MARK: - Typography
+// MARK: - Screen
 
-extension Font {
-    /// Big hero numbers and titles.
-    static let csDisplay = Prism.Typeface.largeTitle
-    static let csTitle = Prism.Typeface.title2
-    static let csHeadline = Prism.Typeface.headline
-    static let csBody = Prism.Typeface.body
-    static let csCaption = Prism.Typeface.caption
-    /// Small labels above values (sentence case in Prism).
-    static let csOverline = Prism.Typeface.section
-}
-
-extension View {
-    /// Tight tracking for large titles.
-    func displayTracking() -> some View { tracking(-0.4) }
-
-    /// Tabular digits so counters don't jiggle.
-    func tabularDigits() -> some View { monospacedDigit() }
-}
-
-// MARK: - Gradients
-
-extension LinearGradient {
-    static func accent(_ colors: [Color], angle: UnitPoint = .topLeading, to end: UnitPoint = .bottomTrailing) -> LinearGradient {
-        LinearGradient(colors: colors, startPoint: angle, endPoint: end)
-    }
-}
-
-extension View {
-    /// Fills text / symbols with the accent gradient.
-    func accentGradientForeground(_ colors: [Color]) -> some View {
-        foregroundStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+/// The frame of every scrolling screen.
+///
+/// The title is content: it sits level with the system's glass buttons, wraps at large text sizes
+/// and scrolls away. The navigation bar then shows it small. A cover, when there is one, runs up
+/// behind the status bar and carries the title in its own ink.
+struct PrismScreen<Cover: View, Content: View>: View {
+    enum TitleStyle {
+        /// Root screens: the title is the page's own heading.
+        case large
+        /// Pushed pages: centred in the bar from the start.
+        case inline
+        /// The cover names the page; the bar shows the title once the cover is gone.
+        case cover
     }
 
-    /// Soft coloured glow behind a key element (shadow-based, cheap; off with Reduce Transparency).
-    func ambientGlow(_ color: Color, radius: CGFloat = 18, opacity: Double = 0.45) -> some View {
-        modifier(AmbientGlow(color: color, radius: radius, opacity: opacity))
-    }
-}
+    let title: String
+    var style: TitleStyle
+    var tone: PrismGround.Tone
+    private let cover: Cover
+    private let content: Content
 
-private struct AmbientGlow: ViewModifier {
-    let color: Color
-    let radius: CGFloat
-    let opacity: Double
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func body(content: Content) -> some View {
-        content.shadow(color: color.opacity(reduceTransparency ? 0 : opacity), radius: radius, x: 0, y: radius / 3)
-    }
-}
-
-// MARK: - Glass surfaces
-
-extension View {
-    /// Liquid Glass, concentric with the container (the screen or sheet), so a panel near the
-    /// device's edge follows its corner curve. The system makes it opaque under Reduce Transparency.
-    func glassSurface(interactive: Bool = false) -> some View {
-        glassEffect(interactive ? .regular.interactive() : .regular, in: ConcentricRectangle())
-    }
-}
-
-// MARK: - Symbol effects (respect Reduce Motion)
-
-extension View {
-    /// Bounces an SF Symbol whenever `value` changes.
-    func symbolBounce<V: Equatable>(value: V) -> some View {
-        modifier(SymbolBounce(value: value))
+    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain,
+         @ViewBuilder cover: () -> Cover, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.style = style
+        self.tone = tone
+        self.cover = cover()
+        self.content = content()
     }
 
-    /// Gentle repeating pulse while `active`.
-    func symbolPulse(_ active: Bool = true) -> some View {
-        modifier(SymbolPulse(active: active))
-    }
+    private var hasCover: Bool { Cover.self != EmptyView.self }
 
-    /// Iterative variable-colour animation while `active` (e.g. "working" symbols).
-    func symbolVariableColor(_ active: Bool = true) -> some View {
-        modifier(SymbolVariableColor(active: active))
-    }
-
-    /// Animated symbol swap when the image name changes.
-    func symbolReplace() -> some View {
-        contentTransition(.symbolEffect(.replace))
-    }
-}
-
-private struct SymbolBounce<V: Equatable>: ViewModifier {
-    let value: V
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content.symbolEffect(.bounce, value: value)
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if hasCover { cover }
+                VStack(alignment: .leading, spacing: 0) {
+                    if style == .large && !hasCover {
+                        PrismScreenTitle(title: title).padding(.bottom, Space.x5)
+                    }
+                    content
+                }
+                .padding(.horizontal, Prism.Metrics.margin)
+            }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
+        .ignoresSafeArea(edges: hasCover ? .top : [])
+        .modifier(PrismChrome(title: title, shown: style == .inline ? nil : (style == .large ? 34 : 150), hasCover: hasCover, tone: tone))
     }
 }
 
-private struct SymbolPulse: ViewModifier {
-    let active: Bool
+/// Bar, ground and edges shared by scrolling screens and lists.
+struct PrismChrome: ViewModifier {
+    let title: String
+    /// The bar shows the title after scrolling this far. `nil`: always.
+    var shown: CGFloat?
+    var hasCover = false
+    var tone: PrismGround.Tone = .plain
+    @State private var passed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.symbolEffect(.pulse, isActive: active && !reduceMotion)
+        let visible = shown == nil || passed
+        return content
+            // Room under the last row, beyond the tab bar the system already accounts for.
+            .contentMargins(.bottom, Space.x6, for: .scrollContent)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > (shown ?? 0)
+            } action: { _, new in
+                passed = new
+            }
+            .background(PrismGround(tone: tone))
+            // Light status bar and bar controls while the dark cover is behind them.
+            .toolbarColorScheme(hasCover && !passed ? .dark : nil, for: .navigationBar)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Prism.ink)
+                        .lineLimit(1)
+                        .opacity(visible ? 1 : 0)
+                        .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
+                        .accessibilityHidden(!visible)
+                }
+            }
     }
 }
 
-private struct SymbolVariableColor: ViewModifier {
-    let active: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.symbolEffect(.variableColor.iterative, isActive: active && !reduceMotion)
+extension PrismScreen where Cover == EmptyView {
+    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, @ViewBuilder content: () -> Content) {
+        self.init(title, style: style, tone: tone, cover: { EmptyView() }, content: content)
     }
 }
 
-// MARK: - Ground
+/// A root screen's heading, level with the toolbar's buttons.
+struct PrismScreenTitle: View {
+    let title: String
+    var ink: Color = Prism.ink
+    /// Room kept free for the toolbar's buttons.
+    var trailing: CGFloat = 96
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-/// Every screen's background is the Prism ground (M0): pearl in light, obsidian in dark, static.
-/// The old animated aurora is gone; the name stays for PerformanceTests (intensity is ignored).
-struct AuroraBackground: View {
-    var intensity: Double = 1
-
-    var body: some View { PrismGround() }
-}
-
-private struct AuroraActiveKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-extension EnvironmentValues {
-    /// False for screens that are alive but hidden (inactive tabs): the aurora stops animating.
-    var auroraActive: Bool {
-        get { self[AuroraActiveKey.self] }
-        set { self[AuroraActiveKey.self] = newValue }
+    var body: some View {
+        Text(title)
+            .prismText(.title)
+            .foregroundStyle(ink)
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            .minimumScaleFactor(0.7)
+            .contentTransition(.opacity)
+            .padding(.trailing, typeSize.isAccessibilitySize ? 0 : trailing)
+            .frame(minHeight: Prism.Metrics.minTarget, alignment: .leading)
+            .padding(.top, typeSize.isAccessibilitySize ? 0 : -50)
+            .accessibilityAddTraits(.isHeader)
     }
 }
-
-// MARK: - Focus glow for text fields
 
 extension View {
-    /// Prism field: ink ring + periwinkle halo while focused, a red ring and wash when `invalid`
-    /// (wrap the field's container).
-    func focusGlow(_ focused: Bool, cornerRadius: CGFloat = Radius.sm, invalid: Bool = false) -> some View {
-        modifier(FocusGlow(focused: focused, cornerRadius: cornerRadius, invalid: invalid))
-    }
+    /// Keys, fields and the certificate sit 4 pt further out than text.
+    func prismEdge() -> some View { padding(.horizontal, Prism.Metrics.edge - Prism.Metrics.margin) }
 }
 
-/// Prism field (52 pt, radius 16): a recessed well with an inner hairline; focus draws an ink ring
-/// and a faint periwinkle halo (PRISM-SPEC fields). No accent colour.
-private struct FocusGlow: ViewModifier {
+// MARK: - Fields
+
+private struct PrismField: ViewModifier {
     let focused: Bool
-    let cornerRadius: CGFloat
-    var invalid = false
-    @Environment(\.colorScheme) private var scheme
+    let invalid: Bool
+    @Environment(\.prismAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var ring: Color {
-        if invalid { return Prism.bad }
-        return focused ? Prism.ink.opacity(scheme == .dark ? 0.88 : 1) : Prism.line2
-    }
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: max(cornerRadius, Prism.Radius.field), style: .continuous)
-        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: Prism.Radius.field, style: .continuous)
         content
-            .font(Prism.Typeface.body)
+            .prismText(.body)
             .foregroundStyle(Prism.ink)
+            .tint(accent.fill)
             .padding(.horizontal, Space.x4)
-            .frame(minHeight: Prism.Metrics.rowHeight)
-            .background(shape.fill(dark ? Color.black.opacity(0.30) : Color.white.opacity(0.66)))
-            .overlay(shape.fill(Prism.bad.opacity(invalid ? 0.06 : 0)))
-            .overlay(shape.strokeBorder(ring, lineWidth: focused || invalid ? 1.5 : 0.75))
-            .background(shape.fill((invalid ? Prism.bad : Prism.rgb(0x7888FF)).opacity(focused || invalid ? (dark ? 0.18 : 0.14) : 0)).padding(-4))
-            .shadow(color: Prism.rgb(0x7888FF).opacity(focused && !invalid ? 0.35 : 0), radius: 10, x: 0, y: 5)
-            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: focused)
-            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: invalid)
+            .frame(minHeight: 52)
+            .background(shape.fill(Prism.field))
+            .overlay(shape.strokeBorder(invalid ? Prism.bad : (focused ? accent.fill : Prism.fieldLine),
+                                        lineWidth: invalid ? 1.5 : (focused ? 1.75 : 0.5)))
+            .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: focused)
+            .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: invalid)
     }
 }
 
-/// Plain text field with the focus glow (no autocapitalisation / autocorrect, for IDs and versions).
-struct GlowTextField: View {
+extension View {
+    /// Where something is typed. Wrap the field and whatever sits beside it.
+    func prismField(focused: Bool, invalid: Bool = false) -> some View {
+        modifier(PrismField(focused: focused, invalid: invalid))
+    }
+}
+
+/// A plain field for IDs, versions and addresses.
+struct PrismTextField: View {
     let placeholder: String
     @Binding var text: String
+    var keyboard: UIKeyboardType = .default
     @FocusState private var focused: Bool
 
     var body: some View {
         TextField(placeholder, text: $text)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .keyboardType(keyboard)
             .focused($focused)
-            .frame(minHeight: 24)
-            .focusGlow(focused)
-    }
-}
-
-// MARK: - Segmented control with a sliding glass indicator
-
-// MARK: - Scroll-driven tilt (hero cards)
-
-extension View {
-    /// Subtle 3D tilt + parallax as the view scrolls (iOS 17+, GPU-only via `visualEffect`; none with Reduce Motion).
-    func scrollTilt(maxDegrees: Double = 5) -> some View {
-        modifier(ScrollTilt(maxDegrees: maxDegrees))
-    }
-}
-
-private struct ScrollTilt: ViewModifier {
-    let maxDegrees: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            let screen = max(UIScreen.main.bounds.height, 1)
-            content.visualEffect { effect, proxy in
-                let frame = proxy.frame(in: .global)
-                let t = max(-1, min(1, (frame.midY - screen * 0.55) / (screen * 0.5)))
-                return effect
-                    .rotation3DEffect(.degrees(-t * maxDegrees), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
-                    .offset(x: 0, y: t * -6)
-            }
-        }
-    }
-}
-
-// MARK: - List rows and rings
-
-/// Background for List / Form rows: Prism content glass (M1) as a flat fill (no blur, no per-row
-/// shadow); the system draws the group's continuous corners.
-struct RowSurface: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        if reduceTransparency {
-            Prism.surfaceSolid
-        } else if scheme == .dark {
-            ZStack {
-                Prism.rgb(0x0E0F16).opacity(0.62)
-                Color.white.opacity(0.05)
-            }
-        } else {
-            Color.white.opacity(0.66)
-        }
-    }
-}
-
-/// Days-left readout for rows: neutral when healthy, glyph + colour only when it needs attention
-/// (Prism "validity": no rings in rows, they read as spinners).
-struct ExpiryRing: View {
-    /// 0…1 lifetime remaining, nil when unknown (kept for call-site compatibility).
-    let remaining: Double?
-    let days: Int?
-    let color: Color
-    var size: CGFloat = 34
-
-    var body: some View {
-        PrismValidity(days: days)
-    }
-}
-
-/// "212 days" · "⏱ 6 days" · "✕ Expired".
-struct PrismValidity: View {
-    let days: Int?
-    var warnBelow = 30
-
-    var body: some View {
-        let tone: PrismTone = days.map { $0 < 0 ? .bad : ($0 < warnBelow ? .warn : .neutral) } ?? .neutral
-        HStack(spacing: 5) {
-            switch tone {
-            case .bad: Image(systemName: "xmark").font(.caption2.weight(.heavy))
-            case .warn: Image(systemName: "clock").font(.caption.weight(.semibold))
-            default: EmptyView()
-            }
-            Text(label)
-        }
-        .font(Prism.Typeface.footnote.weight(tone == .neutral ? .medium : .semibold))
-        .monospacedDigit()
-        .foregroundStyle(tone == .neutral ? Prism.ink2 : tone.color)
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(days.map { $0 < 0 ? "Expired" : "\($0) days left" } ?? "Expiry unknown")
-    }
-
-    private var label: String {
-        guard let days else { return "–" }
-        if days < 0 { return "Expired" }
-        return days == 1 ? "1 day" : "\(days) days"
-    }
-}
-
-// MARK: - Sheet chrome
-
-extension View {
-    /// A visible grabber; corners, glass and clipping are left to the system, so the sheet follows
-    /// the screen's curve.
-    func sheetChrome() -> some View {
-        presentationDragIndicator(.visible)
-            // The background behind a sheet holds still while it's up.
-            .onAppear { BackgroundActivity.shared.sheetAppeared() }
-            .onDisappear { BackgroundActivity.shared.sheetDisappeared() }
-    }
-}
-
-// MARK: - Separators
-
-/// Very faint separator for rows inside cards (replaces bright system `Divider()`s).
-struct SoftDivider: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        Rectangle()
-            .fill(contrast == .increased ? Prism.line2 : Prism.line)
-            .frame(height: 0.5)
-            .padding(.vertical, 1)
-            .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    /// Faint list-row separators (Settings, Library, Sources, Search lists).
-    func softRowSeparators() -> some View {
-        listRowSeparatorTint(Prism.line)
+            .prismField(focused: focused)
     }
 }
 
@@ -384,7 +227,7 @@ extension View {
     /// The shared delete look: keeps its rounded corners the whole way, scales to 0.96, then slides
     /// toward `edge` while fading. Apply the same phase to a List row's content AND its row background.
     func deleteExit(_ phase: DeletePhase?, edge: HorizontalEdge = .leading,
-                    cornerRadius: CGFloat = Radius.md, clip: Bool = true) -> some View {
+                    cornerRadius: CGFloat = 16, clip: Bool = true) -> some View {
         modifier(DeleteExit(phase: phase, edge: edge, cornerRadius: cornerRadius, clip: clip))
     }
 }
@@ -463,48 +306,19 @@ final class RowDeleteRequests: ObservableObject {
     }
 }
 
-// MARK: - Staggered entrance
+// MARK: - Sticky keys
 
 extension View {
-    /// Fades/rises in with a per-index delay on first appearance (fade only with Reduce Motion).
-    func staggeredEntrance(_ index: Int, active: Bool) -> some View {
-        modifier(StaggeredEntrance(index: index, active: active))
+    /// Keys pinned under a scrolling sheet. The system keeps content clear of them.
+    func prismBottomBar<Keys: View>(@ViewBuilder keys: () -> Keys) -> some View {
+        safeAreaBar(edge: .bottom) {
+            VStack(spacing: Space.x2) { keys() }
+                .padding(.horizontal, Prism.Metrics.edge)
+                .padding(.top, Space.x2)
+                .padding(.bottom, Space.x3)
+        }
     }
-}
 
-private struct StaggeredEntrance: ViewModifier {
-    let index: Int
-    let active: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(active ? 1 : 0)
-            .offset(y: active || reduceMotion ? 0 : 16)
-            .scaleEffect(active || reduceMotion ? 1 : 0.98)
-            .animation(Motion.adaptive(Motion.smooth, reduceMotion: reduceMotion)
-                           .delay(min(Double(index) * Motion.stagger, Motion.maxStaggerDelay)),
-                       value: active)
-    }
-}
-
-// MARK: - Sticky bottom bar
-
-extension View {
-    /// Sticky bottom actions (Import, Sign, Update): page margins plus a fade into the ground, so
-    /// scrolled content never shows through the buttons.
-    func prismBottomBar() -> some View {
-        padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, Space.x3)
-            .padding(.bottom, Space.x3)
-            .frame(maxWidth: .infinity)
-            .background {
-                LinearGradient(stops: [.init(color: Prism.groundSolid.opacity(0), location: 0),
-                                       .init(color: Prism.groundSolid.opacity(0.94), location: 0.3),
-                                       .init(color: Prism.groundSolid, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-            }
-    }
+    /// A sheet's own surface.
+    func prismSheetSurface() -> some View { presentationBackground(Prism.sheet) }
 }

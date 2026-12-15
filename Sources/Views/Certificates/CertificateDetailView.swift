@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Certificate (PrismF-Certificate): the signature slab, a spec grid (expires, profile, devices,
-/// this iPhone, type, apps signed), the entitlements row, Sign an App, Rename / Remove, and the
-/// full profile, signing-certificate and device details one level down.
+/// One certificate: what it signs, where it works, how long it lasts, and everything inside it one
+/// level down. The card stands where it stood on Home, so opening it changes only what surrounds it.
 struct CertificateDetailView: View {
     let certificateID: UUID
 
@@ -28,27 +27,19 @@ struct CertificateDetailView: View {
     }
 
     var body: some View {
-        Group {
+        PrismScreen("Certificate", style: .inline) {
             if let certificate {
                 content(certificate)
             } else {
-                EmptyStateView(
-                    systemImage: "questionmark.folder",
-                    title: "Certificate not found",
-                    message: "This certificate isn\u{2019}t on this device any more. It may have been deleted.",
-                    actionTitle: "Back",
-                    actionSystemImage: "chevron.left",
-                    action: { dismiss() }
-                )
-                .frame(maxHeight: .infinity)
+                PrismStatement("This certificate isn\u{2019}t here any more", message: "It was removed from this iPhone.") {
+                    Button("Go Back") { dismiss() }.buttonStyle(.app(.secondary))
+                }
+                .padding(.top, Space.x6)
             }
         }
-        .background(PrismGround())
-        .navigationTitle("Certificate")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let certificate {
-                ToolbarItem(placement: .navigationBarTrailing) { moreMenu(certificate) }
+                ToolbarItem(placement: .primaryAction) { moreMenu(certificate) }
             }
         }
     }
@@ -59,7 +50,7 @@ struct CertificateDetailView: View {
                 Button {
                     makeActive(certificate)
                 } label: {
-                    Label("Set as Active", systemImage: "checkmark.seal")
+                    Label("Sign with This One", systemImage: "checkmark.seal")
                 }
             }
             Button {
@@ -87,58 +78,40 @@ struct CertificateDetailView: View {
 
     private func content(_ certificate: Certificate) -> some View {
         let isActive = certificate.id == certificates.activeID
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Space.x3) {
-                PrismCertificateSlab(certificate: certificate, caption: isActive ? "Active certificate" : "Certificate")
-                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 2), axis: (x: 1, y: -0.4, z: 0), perspective: 0.6)
-                    .padding(.horizontal, Space.x2)
-                    .padding(.bottom, Space.x5)
-                specGrid(certificate)
-                if let profile = certificate.profile {
-                    entitlementsRow(profile)
+        return VStack(alignment: .leading, spacing: 0) {
+            PrismLiveCertificate(face: CertificateFace(certificate))
+                .prismEdge()
+                .padding(.top, Space.x2)
+            KeyPair(weights: (1, 1)) {
+                PrimaryButton(title: "Sign an App", playsActivationHaptic: isActive) {
+                    if !isActive { makeActive(certificate) }
+                    showPicker = true
                 }
-                VStack(spacing: Space.x3) {
-                    PrimaryButton(title: "Sign an App", systemImage: "checkmark.seal", playsActivationHaptic: isActive) {
-                        if !isActive { makeActive(certificate) }
-                        showPicker = true
-                    }
-                    HStack(spacing: Space.x3) {
-                        if isActive {
-                            Button {
-                                draft = certificate.nickname
-                                showRename = true
-                            } label: {
-                                Label("Rename", systemImage: "pencil").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.app(.secondary))
-                        } else {
-                            Button {
-                                makeActive(certificate)
-                            } label: {
-                                Label("Make Active", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.app(.secondary))
-                        }
-                        Button {
-                            confirmingRemove = true
-                        } label: {
-                            Label("Remove", systemImage: "trash").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.app(.secondary))
-                        .environment(\.themeAccent, Theme.danger)
-                    }
+                .disabled(certificate.status() == .expired)
+            } other: {
+                if !isActive {
+                    Button("Make Active") { makeActive(certificate) }.buttonStyle(.app(.secondary))
                 }
-                .padding(.top, Space.x4)
-                detailLinks(certificate)
-                    .padding(.top, Space.x5)
             }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, Space.x3)
-            .padding(.bottom, Space.x8)
-            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: isActive)
+            .prismEdge()
+            .padding(.top, 26)
+            PrismFacts(facts: facts(certificate)).padding(.top, Space.x8)
+            links(certificate).padding(.top, Space.x6)
+            HStack {
+                Button("Rename") {
+                    draft = certificate.nickname
+                    showRename = true
+                }
+                .buttonStyle(.app(.text))
+                Spacer(minLength: Space.x4)
+                Button("Remove Certificate") { confirmingRemove = true }
+                    .buttonStyle(.app(.destructiveText))
+            }
+            .padding(.top, Space.x6)
         }
+        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: isActive)
         .alert("Rename Certificate", isPresented: $showRename) {
-            TextField("Nickname", text: $draft)
+            TextField("Name", text: $draft)
             Button("Save") {
                 certificates.rename(certificate.id, to: draft)
                 Haptics.success()
@@ -146,13 +119,12 @@ struct CertificateDetailView: View {
             Button("Cancel", role: .cancel) {}
         }
         .alert("Change Password", isPresented: $showPassword) {
-            SecureField("p12 password", text: $draft)
+            SecureField("Password of the .p12", text: $draft)
             Button("Save") { savePassword(draft, for: certificate) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The password is verified against the .p12 and stored in the Keychain.")
+            Text("It\u{2019}s tried on the .p12 first, then kept in the Keychain.")
         }
-        // PrismF-RemoveCertificate: the system alert (Liquid Glass on iOS 26+).
         .alert("Remove \u{201C}\(certificate.displayName)\u{201D}?", isPresented: $confirmingRemove) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { deleteNow() }
@@ -179,14 +151,14 @@ struct CertificateDetailView: View {
 
     private func makeActive(_ certificate: Certificate) {
         guard certificates.activateFromUI(certificate.id) else { return }
-        toasts.show("\(certificate.displayName) is now active", kind: .success)
+        toasts.show("\(certificate.displayName) signs your apps now", kind: .success)
     }
 
-    /// Pop back to the Certificates list first, then the list plays the shared row animation and
-    /// runs the unchanged delete. Falls back to a plain delete if no list shows it.
+    /// Closes this page first; then the list plays the shared row animation and runs the unchanged
+    /// delete. Falls back to a plain delete if no list shows it.
     private func deleteNow() {
         guard let certificate, !leaving else { return }
-        withAnimation(.easeOut(duration: 0.2)) { leaving = true }
+        withAnimation(PrismMotion.animation(.appearance)) { leaving = true }
         dismiss()
         let store = certificates
         let toastCenter = toasts
@@ -194,108 +166,30 @@ struct CertificateDetailView: View {
         let name = certificate.displayName
         RowDeleteRequests.shared.request(id) {
             withAnimation(DeleteMotion.collapse) { store.delete(id) }
-            toastCenter.show("Deleted \(name)", kind: .success)
+            toastCenter.show("Removed \(name)", kind: .success)
         }
     }
 
-    // MARK: Spec grid
+    // MARK: Facts
 
-    private func specGrid(_ certificate: Certificate) -> some View {
+    private func facts(_ certificate: Certificate) -> [PrismFact] {
         let profile = certificate.profile
-        let signedCount = signedApps.apps.filter { $0.certificateID == certificate.id }.count
-        let cells: [(String, String, Color?)] = [
-            ("Expires", certificate.expirationDate?.shortDate ?? "Unknown", nil),
-            ("Profile", profile.map { $0.isWildcard ? "Wildcard" : "Explicit" } ?? "Unreadable", profile == nil ? Prism.bad : nil),
-            ("Devices", profile.map { $0.provisionsAllDevices ? "All" : "\($0.devices.count)" } ?? "–", nil),
-            ("This iPhone", thisIPhone(profile).0, thisIPhone(profile).1),
-            ("Type", profile?.type.rawValue ?? "–", nil),
-            ("Apps signed", "\(signedCount)", nil)
+        let signed = signedApps.apps.filter { $0.certificateID == certificate.id }.count
+        let device = thisIPhone(profile)
+        return [
+            PrismFact(label: "This iPhone", value: device.text, good: device.tone == .ok, tone: device.tone),
+            PrismFact(label: "Devices", value: profile.map { $0.provisionsAllDevices ? "All" : "\($0.devices.count)" } ?? "Unknown"),
+            PrismFact(label: "App ID", value: profile.map { $0.isWildcard ? "Wildcard" : $0.bundleIDPattern } ?? "Profile unreadable",
+                      tone: profile == nil ? .bad : nil),
+            PrismFact(label: "Signed with it", value: "\(signed) \(signed == 1 ? "app" : "apps")"),
+            PrismFact(label: "Password", value: certificate.hasPassword ? "In the Keychain" : "Missing", tone: certificate.hasPassword ? nil : .bad)
         ]
-        return VStack(spacing: 0) {
-            ForEach(0..<3, id: \.self) { row in
-                if row > 0 { PrismHairline(inset: 0) }
-                HStack(spacing: 0) {
-                    specCell(cells[row * 2])
-                    Rectangle().fill(Prism.line).frame(width: 0.5)
-                    specCell(cells[row * 2 + 1])
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .prismContent(cornerRadius: 24)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func specCell(_ cell: (String, String, Color?)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(cell.0)
-                .font(.subheadline)
-                .foregroundStyle(Prism.ink2)
-            HStack(spacing: 4) {
-                if cell.2 == Prism.ok { Image(systemName: "checkmark").font(.subheadline.weight(.bold)) }
-                Text(cell.1)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(cell.2 ?? Prism.ink)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.x4)
-        .padding(.vertical, 14)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func thisIPhone(_ profile: ProvisioningProfile?) -> (String, Color?) {
-        guard !udid.trimmingCharacters(in: .whitespaces).isEmpty else { return ("Add UDID", Prism.ink3) }
-        guard let included = profile?.containsDevice(udid) else { return ("Unknown", Prism.ink3) }
-        return included ? ("Included", Prism.ok) : ("Not included", Prism.bad)
-    }
-
-    // MARK: Entitlements row
-
-    private func entitlementsRow(_ profile: ProvisioningProfile) -> some View {
-        let items = profile.sortedEntitlements
-        return NavigationLink {
-            EntitlementsListView(items: items)
-        } label: {
-            HStack(spacing: Space.x2) {
-                Text("Entitlements")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Prism.ink)
-                Spacer(minLength: Space.x2)
-                ViewThatFits(in: .horizontal) {
-                    chips(items, count: 2)
-                    chips(items, count: 1)
-                    chips(items, count: 0)
-                }
-                PrismChevron()
-            }
-            .padding(.horizontal, Space.x4)
-            .frame(minHeight: 56)
-            .prismContent(cornerRadius: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.985))
-    }
-
-    private func chips(_ items: [KeyValue], count: Int) -> some View {
-        HStack(spacing: 6) {
-            ForEach(items.prefix(count)) { item in chip(Self.friendly(item.key)) }
-            if items.count > count { chip(count == 0 ? "\(items.count)" : "+\(items.count - count)") }
-        }
-        .fixedSize()
-    }
-
-    private func chip(_ text: String) -> some View {
-        Text(text)
-            .font(Prism.Typeface.footnote.weight(.medium))
-            .foregroundStyle(Prism.ink2)
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Prism.ink.opacity(0.065)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Prism.line, lineWidth: 0.5))
+    private func thisIPhone(_ profile: ProvisioningProfile?) -> (text: String, tone: PrismTone) {
+        guard !udid.trimmingCharacters(in: .whitespaces).isEmpty else { return ("Add its UDID", .neutral) }
+        guard let included = profile?.containsDevice(udid) else { return ("Unknown", .neutral) }
+        return included ? ("In the profile", .ok) : ("Not in the profile", .bad)
     }
 
     /// "aps-environment" → "Push", "com.apple.security.application-groups" → "App Groups".
@@ -315,212 +209,125 @@ struct CertificateDetailView: View {
         }
     }
 
-    // MARK: Details (one level down)
+    // MARK: One level down
 
-    private func detailLinks(_ certificate: Certificate) -> some View {
-        VStack(alignment: .leading, spacing: Space.x2) {
-            SectionHeader("Details")
-            PrismGroup(cornerRadius: 24) {
+    private func links(_ certificate: Certificate) -> some View {
+        PrismGroup {
+            if let profile = certificate.profile {
                 NavigationLink {
-                    detailPage("Provisioning Profile") {
-                        if let profile = certificate.profile {
-                            profileSection(profile)
-                            CardSection("Raw Profile Data") { ProfileRawDataView(profile: profile) }
-                        } else {
-                            CardSection("Profile") {
-                                Label("The provisioning profile couldn\u{2019}t be read.", systemImage: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(Prism.bad)
-                                    .font(.subheadline)
-                            }
-                        }
-                    }
+                    EntitlementsListView(items: profile.sortedEntitlements)
                 } label: {
-                    ListRow("Provisioning profile", subtitle: certificate.profile?.name, systemImage: "doc.badge.gearshape") { PrismChevron() }
-                        .padding(.horizontal, Space.x4)
-                }
-                PrismHairline(inset: 58)
-                NavigationLink {
-                    detailPage("Signing Certificate") { signingSection(certificate) }
-                } label: {
-                    ListRow("Signing certificate", subtitle: certificate.hasPassword ? "Password in Keychain" : "Password missing",
-                            systemImage: "key") { PrismChevron() }
-                        .padding(.horizontal, Space.x4)
-                }
-                PrismHairline(inset: 58)
-                NavigationLink {
-                    detailPage("Devices") {
-                        deviceSection(certificate.profile)
-                        if let profile = certificate.profile { devicesSection(profile) }
-                    }
-                } label: {
-                    ListRow("Devices", subtitle: thisIPhone(certificate.profile).0, systemImage: "iphone") { PrismChevron() }
-                        .padding(.horizontal, Space.x4)
+                    PrismRow("Entitlements", value: "\(profile.sortedEntitlements.count)", opens: true)
                 }
             }
-            .buttonStyle(RowPressStyle())
+            NavigationLink {
+                page("Provisioning Profile") { profileSection(certificate.profile) }
+            } label: {
+                PrismRow("Provisioning profile") { PrismChevron() }
+            }
+            NavigationLink {
+                page("Signing Certificate") { signingSection(certificate) }
+            } label: {
+                PrismRow("Signing certificate") { PrismChevron() }
+            }
+            NavigationLink {
+                page("Devices") { devicesSection(certificate.profile) }
+            } label: {
+                PrismRow("Devices") { PrismChevron() }
+            }
         }
+        .buttonStyle(RowPressStyle())
     }
 
-    private func detailPage<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        ScrollView {
-            VStack(spacing: Space.x5) { content() }
-                .padding(.horizontal, Prism.Metrics.margin)
-                .padding(.vertical, Space.x4)
+    private func page<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        let built = content()
+        return PrismScreen(title, style: .inline) {
+            VStack(alignment: .leading, spacing: Space.x7) { built }.padding(.top, Space.x4)
         }
-        .background(PrismGround())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
-    private func deviceSection(_ profile: ProvisioningProfile?) -> some View {
-        CardSection("This Device") {
-            if udid.trimmingCharacters(in: .whitespaces).isEmpty {
-                VStack(alignment: .leading, spacing: Space.x3) {
-                    Text("iOS doesn\u{2019}t let sideloaded apps read the UDID. Add it in Settings to check this profile.")
-                        .font(.subheadline)
-                        .foregroundStyle(Prism.ink2)
-                    Button {
-                        router.tab = .settings
-                    } label: {
-                        Label("Open Settings", systemImage: "gearshape")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Prism.ink)
-                    }
-                }
-            } else if let included = profile?.containsDevice(udid) {
-                if included {
-                    Label(profile?.provisionsAllDevices == true ? "Enterprise profile: all devices allowed" : "This device is in the profile",
-                          systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Prism.ok)
-                        .font(.subheadline.weight(.medium))
-                } else {
-                    VStack(alignment: .leading, spacing: Space.x2) {
-                        Label("This device is NOT in the profile", systemImage: "xmark.octagon.fill")
-                            .foregroundStyle(Prism.bad)
-                            .font(.subheadline.weight(.semibold))
-                        Text("Apps signed with it won't install. Register your UDID with the certificate provider, then re-import the new profile.")
-                            .font(.footnote)
-                            .foregroundStyle(Prism.ink2)
-                    }
-                }
-            } else {
-                Text("Can't check without a readable profile.")
-                    .font(.subheadline)
-                    .foregroundStyle(Prism.ink2)
+    private func profileSection(_ profile: ProvisioningProfile?) -> some View {
+        if let profile {
+            PrismGroup {
+                DetailRow("Name", profile.name)
+                DetailRow("Type", profile.type.rawValue)
+                DetailRow("Team ID", profile.teamID, identifier: true)
+                DetailRow("App ID", profile.bundleIDPattern, identifier: true)
+                if !profile.appIDName.isEmpty { DetailRow("App ID name", profile.appIDName) }
+                if let created = profile.creationDate { DetailRow("Created", created.shortDate) }
+                if let expires = profile.expirationDate { DetailRow("Expires", expires.shortDate) }
+                DetailRow("UUID", profile.uuid, identifier: true)
             }
+            PrismGroup("Raw data") { ProfileRawDataView(profile: profile) }
+        } else {
+            PrismNote(text: "The provisioning profile couldn\u{2019}t be read.")
         }
     }
 
-    private func profileSection(_ profile: ProvisioningProfile) -> some View {
-        CardSection("Provisioning Profile") {
-            InfoRow(label: "Name", value: profile.name)
-            PrismHairline(inset: 0)
-            InfoRow(label: "Type", value: profile.type.rawValue)
-            PrismHairline(inset: 0)
-            InfoRow(label: "Team ID", value: profile.teamID, monospaced: true, copyable: true)
-            PrismHairline(inset: 0)
-            InfoRow(label: "App ID", value: profile.bundleIDPattern, monospaced: true, copyable: true)
-            if !profile.appIDName.isEmpty {
-                PrismHairline(inset: 0)
-                InfoRow(label: "App ID name", value: profile.appIDName)
-            }
-            if let created = profile.creationDate {
-                PrismHairline(inset: 0)
-                InfoRow(label: "Created", value: created.shortDate)
-            }
-            if let expires = profile.expirationDate {
-                PrismHairline(inset: 0)
-                InfoRow(label: "Expires", value: expires.shortDate)
-            }
-            PrismHairline(inset: 0)
-            InfoRow(label: "UUID", value: profile.uuid, monospaced: true, copyable: true)
-        }
-    }
-
+    @ViewBuilder
     private func signingSection(_ certificate: Certificate) -> some View {
-        CardSection("Signing Certificate") {
-            if let summary = certificate.record.signingCertificate {
-                if let name = summary.commonName {
-                    InfoRow(label: "Name", value: name)
-                    PrismHairline(inset: 0)
-                }
-                if let unit = summary.organizationalUnit {
-                    InfoRow(label: "Team", value: unit, monospaced: true)
-                    PrismHairline(inset: 0)
-                }
-                if let notAfter = summary.notAfter {
-                    InfoRow(label: "Expires", value: notAfter.shortDate)
-                    PrismHairline(inset: 0)
-                }
-            } else {
-                Text("Details unavailable: iOS couldn't open the .p12 with the saved password.")
-                    .font(.footnote)
-                    .foregroundStyle(Prism.ink2)
-                PrismHairline(inset: 0)
-            }
-            if let matches = certificate.record.matchesProfile {
-                HStack {
-                    Text("Matches profile").foregroundStyle(Prism.ink2)
-                    Spacer()
-                    Image(systemName: matches ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundStyle(matches ? Prism.ok : Prism.bad)
-                    Text(matches ? "Yes" : "No")
-                }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
-                PrismHairline(inset: 0)
-            }
-            HStack {
-                Text("Password").foregroundStyle(Prism.ink2)
-                Spacer()
-                Text(certificate.hasPassword ? "Saved in Keychain" : "Missing")
-                    .foregroundStyle(certificate.hasPassword ? Prism.ink : Prism.bad)
-            }
-            .font(.subheadline)
-            Button {
-                draft = ""
-                showPassword = true
-            } label: {
-                Label("Change Password", systemImage: "lock.rotation")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Prism.ink)
-            }
-            .padding(.top, Space.hair)
+        let summary = certificate.record.signingCertificate
+        if summary == nil {
+            PrismNote(text: "iOS couldn\u{2019}t open the .p12 with the saved password, so its details aren\u{2019}t available.", tone: .warn)
         }
+        PrismGroup {
+            if let name = summary?.commonName { DetailRow("Name", name) }
+            if let unit = summary?.organizationalUnit { DetailRow("Team", unit, identifier: true) }
+            if let notAfter = summary?.notAfter { DetailRow("Expires", notAfter.shortDate) }
+            if let matches = certificate.record.matchesProfile {
+                PrismRow("Matches the profile") {
+                    Label(matches ? "Yes" : "No", systemImage: matches ? "checkmark" : "xmark")
+                        .prismText(.row)
+                        .foregroundStyle(matches ? Prism.ok : Prism.bad)
+                }
+            }
+            PrismRow("Password") {
+                Text(certificate.hasPassword ? "In the Keychain" : "Missing")
+                    .prismText(.body)
+                    .foregroundStyle(certificate.hasPassword ? Prism.ink2 : Prism.bad)
+            }
+        }
+        Button("Change Password") {
+            draft = ""
+            showPassword = true
+        }
+        .buttonStyle(.app(.secondary))
+        .prismEdge()
     }
 
-    private func devicesSection(_ profile: ProvisioningProfile) -> some View {
-        CardSection("Devices") {
-            if profile.provisionsAllDevices {
-                Text("All devices (enterprise profile)")
-                    .font(.subheadline)
-                    .foregroundStyle(Prism.ink2)
-            } else if profile.devices.isEmpty {
-                Text("No devices listed")
-                    .font(.subheadline)
-                    .foregroundStyle(Prism.ink2)
-            } else {
-                DisclosureGroup("\(profile.devices.count) device\(profile.devices.count == 1 ? "" : "s")") {
-                    VStack(alignment: .leading, spacing: Space.x2) {
-                        ForEach(profile.devices, id: \.self) { device in
-                            let isMine = !udid.isEmpty && ProvisioningProfile.normalize(device) == ProvisioningProfile.normalize(udid)
-                            HStack {
-                                Text(device)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(isMine ? Prism.ink : Prism.ink2)
-                                    .textSelection(.enabled)
-                                if isMine {
-                                    Spacer()
-                                    StatusBadge(text: "This iPhone", kind: .info)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, Space.x2)
-                }
-                .font(.subheadline)
+    @ViewBuilder
+    private func devicesSection(_ profile: ProvisioningProfile?) -> some View {
+        if udid.trimmingCharacters(in: .whitespaces).isEmpty {
+            PrismStatement("Is this iPhone in it?", message: "iOS doesn\u{2019}t let apps read the device\u{2019}s UDID. Add it in Settings and CertSigner checks every profile for you.") {
+                Button("Open Settings") { router.tab = .settings }.buttonStyle(.app(.secondary)).prismEdge()
             }
+        } else if let included = profile?.containsDevice(udid) {
+            if included {
+                PrismStatement("This iPhone is covered",
+                               message: profile?.provisionsAllDevices == true ? "An enterprise profile works on every device." : "Its UDID is listed in the profile.")
+            } else {
+                PrismStatement("This iPhone isn\u{2019}t covered",
+                               message: "Apps signed with it won\u{2019}t install here. Register the UDID with whoever issued the certificate, then import the new profile.")
+            }
+        }
+        if let profile, !profile.provisionsAllDevices {
+            PrismGroup("\(profile.devices.count) \(profile.devices.count == 1 ? "device" : "devices")") {
+                ForEach(profile.devices, id: \.self) { device in
+                    let mine = !udid.isEmpty && ProvisioningProfile.normalize(device) == ProvisioningProfile.normalize(udid)
+                    VStack(alignment: .leading, spacing: Space.hair) {
+                        Text(device)
+                            .prismText(.identifier)
+                            .foregroundStyle(Prism.ink)
+                            .textSelection(.enabled)
+                        if mine { Text("This iPhone").prismText(.rowDetail).foregroundStyle(Prism.ok) }
+                    }
+                    .padding(.vertical, Space.x3)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        } else if profile == nil {
+            PrismNote(text: "Can\u{2019}t check without a readable profile.")
         }
     }
 
@@ -536,44 +343,80 @@ struct CertificateDetailView: View {
     }
 }
 
-/// Every entitlement in the profile: friendly name, key and value (SF Mono), selectable.
+/// A label and its value; identifiers can be copied with a long press.
+struct DetailRow: View {
+    let label: String
+    let value: String
+    var identifier = false
+
+    init(_ label: String, _ value: String, identifier: Bool = false) {
+        self.label = label
+        self.value = value
+        self.identifier = identifier
+    }
+
+    var body: some View {
+        // A long value gets its own line instead of being cut in the middle.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.x4) {
+                name
+                Spacer(minLength: 0)
+                content.lineLimit(1)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                name
+                content.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Space.x3)
+        }
+        .frame(minHeight: Prism.Metrics.rowHeight)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = value
+                Haptics.selection()
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: some View { Text(label).prismText(.body).foregroundStyle(Prism.ink).lineLimit(1) }
+    private var content: some View {
+        Text(value).prismText(identifier ? .identifier : .body).monospacedDigit().foregroundStyle(Prism.ink2)
+    }
+}
+
+/// Every entitlement in the profile: a plain name, the real key and its value.
 struct EntitlementsListView: View {
     let items: [KeyValue]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x2) {
-                SectionHeader("\(items.count) entitlement\(items.count == 1 ? "" : "s")")
-                PrismGroup(cornerRadius: 24) {
-                    if items.isEmpty {
-                        Text("None").font(.subheadline).foregroundStyle(Prism.ink2).padding(Space.x4)
-                    }
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { PrismHairline(inset: Space.x4) }
+        PrismScreen("Entitlements", style: .inline) {
+            if items.isEmpty {
+                PrismStatement("No entitlements", message: "This profile doesn\u{2019}t grant any.").padding(.top, Space.x4)
+            } else {
+                PrismGroup {
+                    ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(CertificateDetailView.friendly(item.key))
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(Prism.ink)
-                            Text(item.key)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(Prism.ink2)
-                                .textSelection(.enabled)
-                            Text(item.value)
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundStyle(Prism.ink3)
-                                .textSelection(.enabled)
+                            Text(CertificateDetailView.friendly(item.key)).prismText(.row).foregroundStyle(Prism.ink)
+                            Group {
+                                Text(item.key)
+                                Text(item.value)
+                            }
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(Prism.ink2)
+                            .textSelection(.enabled)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Space.x4)
                         .padding(.vertical, Space.x3)
                     }
                 }
+                .padding(.top, Space.x2)
             }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.vertical, Space.x4)
         }
-        .background(PrismGround())
-        .navigationTitle("Entitlements")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

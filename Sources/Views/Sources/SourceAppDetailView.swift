@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A source app: description, screenshots, versions, and Get (sign & install) / Download & Review.
+/// One app of a source: its cover with Get, three facts, what it is and what changed, and every
+/// version that can still be had.
 struct SourceAppDetailView: View {
     let repoID: UUID
     let appID: String
@@ -12,375 +13,258 @@ struct SourceAppDetailView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var expandedDescription = false
-    @State private var showAllVersions = false
+    @State private var expanded = false
+    @State private var showsAllVersions = false
+    private static let collapsedVersions = 4
 
     private var repo: Repository? { store.repository(repoID) }
     private var app: RepoApp? { repo?.apps.first { $0.id == appID } }
 
     var body: some View {
-        Group {
-            if let repo, let app {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.x5) {
-                        header(app, repo: repo)
-                        statStrip(app)
-                        actions(app, repo: repo)
-                        if let notes = app.latest.notes {
-                            VStack(alignment: .leading, spacing: Space.x2) {
-                                SectionHeader("What\u{2019}s New") {
-                                    if let date = app.latest.date {
-                                        Text(RepositoryRow.relative(date)).font(Prism.Typeface.footnote).foregroundStyle(Prism.ink3)
-                                    }
-                                }
-                                Text(notes)
-                                    .font(.body)
-                                    .foregroundStyle(Prism.ink)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, Space.x1)
-                            }
-                        }
-                        if !app.screenshotURLs.isEmpty {
-                            screenshots(app.screenshotURLs)
-                        }
-                        if let description = app.appDescription {
-                            descriptionSection(description)
-                        }
-                        versionsSection(app, repo: repo)
-                        infoSection(app, repo: repo)
-                    }
-                    .padding(.horizontal, Prism.Metrics.margin)
-                    .padding(.vertical, Space.x3)
-                    // Animate only when a download starts / starts importing / ends — never on byte counts.
-                    .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion),
-                               value: store.anyDownload(repoID: repo.id, app: app)?.state.importing)
-                    .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion),
-                               value: store.anyDownload(repoID: repo.id, app: app)?.state.attempt)
-                }
-                .background(PrismGround())
-                .navigationTitle(app.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    if let link = app.latest.downloadURL {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            ShareLink(item: link) { Image(systemName: "square.and.arrow.up") }
-                                .accessibilityLabel("Share download link")
-                        }
-                    }
-                }
-            } else {
-                EmptyStateView(systemImage: "shippingbox", title: "App unavailable",
-                               message: "This app is no longer listed by the source.")
-                    .frame(maxHeight: .infinity)
-                    .background(PrismGround())
+        if let repo, let app {
+            PrismScreen(app.name, style: .cover) {
+                cover(app, repo: repo)
+            } content: {
+                content(app, repo: repo)
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { moreMenu(app, version: app.latest, repo: repo, shares: true) }
+            }
+        } else {
+            PrismScreen("App", style: .inline) {
+                PrismStatement("This app isn\u{2019}t listed any more", message: "Its source took it down.").padding(.top, Space.x6)
             }
         }
     }
 
-    // MARK: Sections
+    // MARK: Cover
 
-    /// PrismF-SourceApp: 96 pt icon left, name, "Source · Category", then Get (or the download ring)
-    /// and the More menu.
-    private func header(_ app: RepoApp, repo: Repository) -> some View {
-        HStack(alignment: .top, spacing: Space.x4) {
-            RemoteIcon(url: app.iconURL, name: app.name, size: 96)
-                .shadow(color: Prism.rgb(0x1E2860).opacity(0.22), radius: 14, x: 0, y: 10)
-            VStack(alignment: .leading, spacing: Space.x1) {
-                Text(app.name)
-                    .font(Prism.Typeface.title2.weight(.bold))
-                    .tracking(-0.5)
-                    .foregroundStyle(Prism.ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                Text([repo.name, app.category].compactMap { $0 }.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(Prism.ink2)
-                    .lineLimit(1)
-                HStack(spacing: Space.x3) {
-                    headerAction(app, repo: repo)
-                    Spacer(minLength: 0)
-                    moreMenu(app, version: app.latest, repo: repo)
+    private func cover(_ app: RepoApp, repo: Repository) -> some View {
+        RemoteCover(url: app.iconURL, name: app.name, layout: .page) {
+            AdaptiveRow {
+                VStack(alignment: .leading, spacing: 14) {
+                    RemoteIcon(url: app.iconURL, name: app.name, size: 72)
+                    CoverText(title: app.name, detail: [repo.name, app.category].compactMap { $0 }.joined(separator: ", "),
+                              role: app.name.count > 18 ? .name : .title)
                 }
+                if store.anyDownload(repoID: repo.id, app: app) == nil {
+                    GetButton(repo: repo, app: app, kind: .cover, size: .medium).transition(.opacity)
+                }
+            }
+        }
+    }
+
+    // MARK: Content
+
+    private func content(_ app: RepoApp, repo: Repository) -> some View {
+        let running = store.anyDownload(repoID: repo.id, app: app)
+        let failure = store.downloadFailure(repoID: repo.id, app: app)
+        return VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if let running {
+                    downloading(running.version, running.state, app: app, repo: repo)
+                } else if let failure {
+                    failed(failure, app: app, repo: repo)
+                } else {
+                    facts(app)
+                }
+            }
+            .transition(.opacity)
+            .padding(.top, Space.x6)
+            about(app).padding(.top, Space.x6)
+            if !app.screenshotURLs.isEmpty { screenshots(app).padding(.top, Space.x6) }
+            versions(app, repo: repo).padding(.top, 30)
+            information(app, repo: repo).padding(.top, 30)
+        }
+        // A download starting, importing or ending; never its byte count.
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: running?.state.attempt)
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: running?.state.importing)
+        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: failure)
+    }
+
+    /// Version, size and the iOS it needs: what decides whether to get it.
+    private func facts(_ app: RepoApp) -> some View {
+        let build = app.latest
+        var items = [(build.version, "version")]
+        if let size = build.size, size > 0 {
+            items.append(((Double(size) / 1_000_000).formatted(.number.precision(.fractionLength(size < 100_000_000 ? 1 : 0))), "megabytes"))
+        }
+        if let system = build.minOSVersion { items.append((system, "iOS or later")) }
+        return VStack(alignment: .leading, spacing: Space.x4) {
+            AdaptiveRow(spacing: Space.x5, alignment: .top) {
+                ForEach(items, id: \.1) { item in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(item.0).prismFigure(34).foregroundStyle(Prism.ink).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(item.1).prismText(.detail).foregroundStyle(Prism.ink2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if let reason = store.unavailableReason(build) {
+                PrismNote(text: "\(reason)\(app.versions.count > 1 ? " Try an earlier version below." : "")", tone: .warn)
+            }
+        }
+    }
+
+    private func downloading(_ version: RepoVersion, _ download: RepoDownload, app: RepoApp, repo: Repository) -> some View {
+        VStack(alignment: .leading, spacing: Space.x3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(download.importing ? "Adding to your library" : "Downloading").prismText(.say).foregroundStyle(Prism.ink)
+                Spacer(minLength: Space.x3)
+                if !download.importing, let progress = download.progress {
+                    Text("\(Int(progress * 100))%").prismFigure(34).foregroundStyle(Prism.ink).numericTransition()
+                }
+            }
+            if download.progress != nil && !download.importing {
+                PrismProgressFrames(curve: download.curve) { fraction, _ in ProgressBar(progress: fraction, interpolated: true) }
+            } else {
+                PrismWaitingBar()
+            }
+            if !download.importing {
+                Text(downloadLine(download, repo: repo))
+                    .prismText(.detail)
+                    .monospacedDigit()
+                    .foregroundStyle(Prism.ink2)
+                    .transaction { $0.animation = nil }
+                Button("Cancel") {
+                    store.cancelDownload(repoID: repo.id, app: app, version: version, attempt: download.attempt)
+                }
+                .buttonStyle(.app(.secondary))
+                .prismEdge()
                 .padding(.top, Space.x2)
             }
         }
+        .id(download.attempt)
+    }
+
+    private func failed(_ failure: RepoDownloadFailure, app: RepoApp, repo: Repository) -> some View {
+        PrismStatement(failure.received > 0 ? "The download stopped at \(failure.received.byteString)." : "The download didn\u{2019}t start.",
+                       message: "\(failure.reason) Nothing was added to your library.") {
+            KeyPair {
+                Button { get(app, version: failure.version, repo: repo, signAndInstall: failure.signAndInstall) } label: {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.app(.primary))
+            } other: {
+                if let link = failure.version.downloadURL {
+                    ShareLink(item: link) { Text("Share Link") }.buttonStyle(.app(.secondary))
+                }
+            }
+            .prismEdge()
+        }
     }
 
     @ViewBuilder
-    private func headerAction(_ app: RepoApp, repo: Repository) -> some View {
-        if let running = store.anyDownload(repoID: repo.id, app: app) {
-            let download = running.state
-            HStack(spacing: Space.x2) {
-                Button {
-                    store.cancelDownload(repoID: repo.id, app: app, version: running.version, attempt: download.attempt)
-                } label: {
-                    ZStack {
-                        if download.progress != nil && !download.importing {
-                            PrismProgressFrames(curve: download.curve) { fraction, _ in
-                                ProgressRing(progress: fraction, lineWidth: 4, showsPercentage: false, interpolated: true)
-                            }
-                            Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Prism.ink)
-                        } else {
-                            StageCheck(state: .now, size: 40)
-                        }
+    private func about(_ app: RepoApp) -> some View {
+        VStack(alignment: .leading, spacing: Space.x3) {
+            if let text = app.appDescription ?? app.subtitle {
+                Text(text)
+                    .prismText(.body)
+                    .foregroundStyle(Prism.ink)
+                    .lineLimit(expanded ? nil : 4)
+                    .textSelection(.enabled)
+                if text.count > 190 || text.filter(\.isNewline).count > 3 {
+                    Button(expanded ? "Less" : "More") {
+                        withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { expanded.toggle() }
                     }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.9))
-                .disabled(download.importing)
-                .accessibilityLabel(download.importing ? "Importing" : "Cancel download")
-                Text(download.importing ? "Importing" : download.progress.map { "\(Int($0 * 100)) %" } ?? "Starting")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Prism.ink2)
-                    .transaction { $0.animation = nil }
-            }
-            .id(download.attempt)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
-        } else {
-            Button {
-                get(app, version: nil, repo: repo, signAndInstall: true)
-            } label: {
-                Text("Get").frame(minWidth: 64)
-            }
-            .buttonStyle(.app(.primary, size: .medium))
-            .disabled(store.unavailableReason(app.latest) != nil)
-            .accessibilityLabel("Get \(app.name)")
-            .accessibilityHint("Downloads, signs with your active certificate and shows the install prompt.")
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
-        }
-    }
-
-    private func moreMenu(_ app: RepoApp, version: RepoVersion, repo: Repository) -> some View {
-        let reason = store.unavailableReason(version)
-        return Menu {
-            Button {
-                get(app, version: version, repo: repo, signAndInstall: true)
-            } label: {
-                Label("Sign & Install", systemImage: "arrow.down.app")
-            }
-            .disabled(reason != nil)
-            Button {
-                get(app, version: version, repo: repo, signAndInstall: false)
-            } label: {
-                Label("Download & Review", systemImage: "slider.horizontal.3")
-            }
-            .disabled(reason != nil)
-            if let link = version.downloadURL {
-                Button {
-                    UIPasteboard.general.string = link.absoluteString
-                } label: {
-                    Label("Copy Download Link", systemImage: "doc.on.doc")
+                    .buttonStyle(.app(.text))
                 }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-        }
-        .accessibilityLabel("More for version \(version.version)")
-    }
-
-    /// Version · Size · iOS · Versions (light readouts, hairline dividers).
-    private func statStrip(_ app: RepoApp) -> some View {
-        let items: [(String, String)] = [
-            (app.latest.version, "Version"),
-            (app.latest.size?.byteString ?? "–", "Size"),
-            (app.latest.minOSVersion.map { "\($0)+" } ?? "–", "iOS"),
-            ("\(app.versions.count)", app.versions.count == 1 ? "Version" : "Versions")
-        ]
-        return HStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                if index > 0 {
-                    Rectangle().fill(Prism.line).frame(width: 0.5, height: 38)
+            if let notes = app.latest.notes, !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New in \(app.latest.version)").prismText(.detail).fontWeight(.semibold).foregroundStyle(Prism.ink)
+                    Text(notes).prismText(.detail).foregroundStyle(Prism.ink2).lineLimit(expanded ? nil : 8)
                 }
-                VStack(spacing: 2) {
-                    Text(item.0)
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Prism.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(item.1)
-                        .font(Prism.Typeface.footnote)
-                        .foregroundStyle(Prism.ink2)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.vertical, Space.x4)
-        .padding(.horizontal, Space.x2)
-        .prismContent(cornerRadius: 24)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder
-    private func actions(_ app: RepoApp, repo: Repository) -> some View {
-        if let running = store.anyDownload(repoID: repo.id, app: app) {
-            let download = running.state
-            VStack(alignment: .leading, spacing: Space.x3) {
-                HStack {
-                    Text("\(download.importing ? "Importing" : "Downloading") \(running.version.version)")
-                        .font(Prism.Typeface.headline)
-                        .foregroundStyle(Prism.ink)
-                    Spacer()
-                    if !download.importing {
-                        Button("Cancel") {
-                            store.cancelDownload(repoID: repo.id, app: app, version: running.version, attempt: download.attempt)
-                        }
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Prism.bad)
-                        .frame(minHeight: 44)
-                    }
-                }
-                if download.progress != nil && !download.importing {
-                    PrismProgressFrames(curve: download.curve) { fraction, _ in
-                        ProgressBar(progress: fraction, interpolated: true)
-                    }
-                } else {
-                    PrismWaitingBar()
-                }
-                if !download.importing {
-                    HStack {
-                        Text(sizeText(download))
-                        Spacer()
-                        Text(speedText(download))
-                    }
-                    .font(Prism.Typeface.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(Prism.ink2)
-                    .lineLimit(1)
-                    .transaction { $0.animation = nil }
-                }
+    private func screenshots(_ app: RepoApp) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 10) {
+                ForEach(app.screenshotURLs, id: \.self) { RemoteScreenshot(url: $0) }
             }
-            .padding(Space.x4)
-            .prismContent(cornerRadius: 24)
-            .id(download.attempt)
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-        } else {
-            let reason = store.unavailableReason(app.latest)
-            VStack(spacing: Space.x2) {
-                PrimaryButton(title: "Download & Review", systemImage: "slider.horizontal.3", style: .tinted, playsActivationHaptic: false) {
-                    get(app, version: nil, repo: repo, signAndInstall: false)
-                }
-                .disabled(reason != nil)
-                Text(reason.map { "Version \(app.latest.version): \($0) Pick another version below." }
-                     ?? "Get signs with your active certificate and defaults, then shows the install prompt. Download & Review lets you change the options first.")
-                    .font(Prism.Typeface.footnote)
-                    .foregroundStyle(Prism.ink2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-            }
-            .transition(.opacity)
+            .scrollTargetLayout()
         }
-    }
-
-    private func descriptionSection(_ text: String) -> some View {
-        CardSection("About", systemImage: "text.alignleft") {
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Prism.ink)
-                .lineLimit(expandedDescription ? nil : 5)
-                .fixedSize(horizontal: false, vertical: true)
-            if text.count > 220 {
-                Button(expandedDescription ? "Less" : "More") {
-                    withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { expandedDescription.toggle() }
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Prism.ink)
-            }
-        }
-    }
-
-    private func screenshots(_ urls: [URL]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.x3) {
-                ForEach(urls, id: \.self) { url in
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else {
-                            Rectangle().fill(Prism.well)
-                                .frame(width: 166)
-                                .overlay(PrismCheck(state: .now))
-                        }
-                    }
-                    .frame(height: 340)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Prism.line, lineWidth: 0.75))
-                    .shadow(color: Prism.rgb(0x1E2860).opacity(0.16), radius: 12, x: 0, y: 8)
-                }
-            }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.vertical, Space.x3)
-        }
+        .frame(height: RemoteScreenshot.height)
+        .contentMargins(.horizontal, Prism.Metrics.margin, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
         .padding(.horizontal, -Prism.Metrics.margin)
         .accessibilityLabel("Screenshots")
     }
 
-    /// Every version, newest first: version, size, date, minimum iOS, "Latest" on the top one, its
-    /// own GET (that exact version) and a menu with Download & Review / Copy Download Link.
-    private func versionsSection(_ app: RepoApp, repo: Repository) -> some View {
-        let visible = showAllVersions ? app.versions : Array(app.versions.prefix(Self.collapsedVersions))
-        return CardSection(app.versions.count > 1 ? "Versions (\(app.versions.count))" : "Version",
-                           systemImage: "clock.arrow.circlepath") {
-            LazyVStack(alignment: .leading, spacing: Space.x2) {
-                ForEach(visible) { version in
-                    versionRow(version, app: app, repo: repo)
-                    if version.id != visible.last?.id { PrismHairline(inset: 0) }
+    /// Every version, newest first, each with its own Get and menu.
+    private func versions(_ app: RepoApp, repo: Repository) -> some View {
+        let visible = showsAllVersions ? app.versions : Array(app.versions.prefix(Self.collapsedVersions))
+        return VStack(alignment: .leading, spacing: 0) {
+            PrismSectionHeader(app.versions.count > 1 ? "Versions" : "Version") {
+                if app.versions.count > Self.collapsedVersions {
+                    Button(showsAllVersions ? "Show fewer" : "All \(app.versions.count)") {
+                        withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { showsAllVersions.toggle() }
+                    }
+                    .buttonStyle(.app(.text))
                 }
             }
-            if app.versions.count > Self.collapsedVersions {
-                Button(showAllVersions ? "Show fewer" : "Show all \(app.versions.count) versions") {
-                    withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { showAllVersions.toggle() }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(visible) { version in
+                    versionRow(version, app: app, repo: repo)
+                    if version.id != visible.last?.id { PrismHairline() }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Prism.ink)
             }
         }
     }
-
-    private static let collapsedVersions = 5
 
     private func versionRow(_ version: RepoVersion, app: RepoApp, repo: Repository) -> some View {
         let reason = store.unavailableReason(version)
-        return HStack(spacing: Space.x3) {
+        return HStack(spacing: Space.x2) {
             VStack(alignment: .leading, spacing: Space.hair) {
-                HStack(spacing: Space.x2) {
-                    Text(version.version).font(.body.weight(.medium)).foregroundStyle(Prism.ink).lineLimit(1)
-                    if version.id == app.latest.id {
-                        StatusBadge(text: "Latest", kind: .success)
-                    }
-                }
-                Text(versionDetail(version)).font(Prism.Typeface.footnote).foregroundStyle(Prism.ink2)
-                if let reason {
-                    Text(reason).font(Prism.Typeface.footnote).foregroundStyle(Prism.warn)
-                }
+                Text(version.id == app.latest.id && app.versions.count > 1 ? "\(version.version), latest" : version.version)
+                    .prismText(.row)
+                    .foregroundStyle(Prism.ink)
+                    .lineLimit(1)
+                Text(reason ?? versionDetail(version))
+                    .prismText(.rowDetail)
+                    .foregroundStyle(reason == nil ? Prism.ink2 : Prism.warn)
             }
             Spacer(minLength: Space.x2)
-            moreMenu(app, version: version, repo: repo)
+            moreMenu(app, version: version, repo: repo, shares: false)
+                .frame(width: 44, height: 44)
+                .foregroundStyle(Prism.ink2)
             GetButton(repo: repo, app: app, version: version)
         }
+        .frame(minHeight: 58)
         .accessibilityElement(children: .contain)
     }
 
-
-    private func infoSection(_ app: RepoApp, repo: Repository) -> some View {
-        CardSection("Information", systemImage: "info.circle") {
-            if !app.bundleID.isEmpty {
-                InfoRow(label: "Bundle ID", value: app.bundleID, copyable: true)
-                SoftDivider()
-            }
-            if let developer = app.developer {
-                InfoRow(label: "Developer", value: developer)
-                SoftDivider()
-            }
-            if let category = app.category {
-                InfoRow(label: "Category", value: category)
-                SoftDivider()
-            }
-            InfoRow(label: "Source", value: repo.name)
+    private func information(_ app: RepoApp, repo: Repository) -> some View {
+        PrismGroup("Information") {
+            if !app.bundleID.isEmpty { DetailRow("Bundle ID", app.bundleID, identifier: true) }
+            if let developer = app.developer { PrismRow("Developer", value: developer) }
+            if let category = app.category { PrismRow("Category", value: category) }
+            PrismRow("Source", value: repo.name)
         }
+    }
+
+    private func moreMenu(_ app: RepoApp, version: RepoVersion, repo: Repository, shares: Bool) -> some View {
+        let reason = store.unavailableReason(version)
+        return Menu {
+            Button { get(app, version: version, repo: repo, signAndInstall: true) } label: { Label("Sign and Install", systemImage: "arrow.down.app") }
+                .disabled(reason != nil)
+            Button { get(app, version: version, repo: repo, signAndInstall: false) } label: { Label("Download and Review", systemImage: "slider.horizontal.3") }
+                .disabled(reason != nil)
+            if let link = version.downloadURL {
+                Button { UIPasteboard.general.string = link.absoluteString } label: { Label("Copy Download Link", systemImage: "doc.on.doc") }
+                if shares { ShareLink(item: link) { Label("Share Link", systemImage: "square.and.arrow.up") } }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel(shares ? "More" : "More for version \(version.version)")
     }
 
     // MARK: Helpers
@@ -392,27 +276,51 @@ struct SourceAppDetailView: View {
 
     private func versionDetail(_ version: RepoVersion) -> String {
         var parts: [String] = []
-        if let build = version.buildVersion, build != version.version { parts.append("build \(build)") }
         if let date = version.date { parts.append(date.shortDate) }
         if let size = version.size { parts.append(size.byteString) }
-        if let minOS = version.minOSVersion { parts.append("iOS \(minOS)+") }
-        return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+        if let system = version.minOSVersion { parts.append("iOS \(system) or later") }
+        if parts.isEmpty, let build = version.buildVersion { parts.append("Build \(build)") }
+        return parts.isEmpty ? "No details" : parts.joined(separator: ", ")
     }
 
-    private func sizeText(_ download: RepoDownload) -> String {
-        if let expected = download.expected, expected > 0 {
-            return "\(download.received.byteString) of \(expected.byteString)"
+    /// "45 of 86.4 MB from Harbor Apps, 12 seconds left"
+    private func downloadLine(_ download: RepoDownload, repo: Repository) -> String {
+        guard let expected = download.expected, expected > 0 else { return "\(download.received.byteString) from \(repo.name)" }
+        var line = "\(download.received.byteString) of \(expected.byteString) from \(repo.name)"
+        if let speed = download.bytesPerSecond, speed > 0, expected > download.received {
+            let seconds = max(1, Int(Double(expected - download.received) / speed))
+            line += seconds < 60 ? ", \(seconds) s left" : ", \(seconds / 60) min left"
         }
-        return download.received.byteString
+        return line
     }
+}
 
-    private func speedText(_ download: RepoDownload) -> String {
-        guard let speed = download.bytesPerSecond, speed > 0 else { return "" }
-        var text = "\(Int64(speed).byteString)/s"
-        if let expected = download.expected, expected > download.received {
-            let seconds = Int(Double(expected - download.received) / speed)
-            text += seconds < 60 ? " · \(max(seconds, 1)) s left" : " · \(seconds / 60) min left"
+/// One screenshot at its own proportions.
+private struct RemoteScreenshot: View {
+    static let height: CGFloat = 340
+    let url: URL
+    @State private var image: UIImage?
+    @State private var missing = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().transition(.opacity)
+            } else {
+                shape.fill(Prism.fill)
+                    .frame(width: 158)
+                    .overlay { if missing { Image(systemName: "photo").foregroundStyle(Prism.ink2) } }
+            }
         }
-        return text
+        .frame(height: Self.height)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Prism.line, lineWidth: 0.5))
+        .task(id: url) {
+            let loaded = await RemoteImageCache.fetch(url, maxPixels: 1100)
+            guard !Task.isCancelled else { return }
+            withAnimation(PrismMotion.animation(.appearance)) { (image, missing) = (loaded, loaded == nil) }
+        }
+        .accessibilityHidden(true)
     }
 }

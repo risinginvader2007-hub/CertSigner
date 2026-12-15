@@ -76,97 +76,56 @@ extension View {
 
 // MARK: - Certificate picker sheet
 
-/// Bottom sheet for choosing a certificate (Home "Switch", Review & Sign, Settings). One clean row
-/// per certificate; tapping a row selects it, plays a light haptic and closes the sheet.
+/// Choosing a certificate (Home, Review & Sign, Settings): one row each. A tap picks it and closes.
 struct CertificatePickerSheet: View {
-    var title = "Switch Certificate"
+    var title = "Choose a certificate"
     let selectedID: UUID?
     var playsSelectionHaptic = true
     let onSelect: (UUID) -> Void
 
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var picked: UUID?
+    @Environment(\.prismAccent) private var accent
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                // One card holding every row (clipped to the card), like grouped settings rows.
-                VStack(spacing: 0) {
-                    ForEach(Array(certificates.certificates.enumerated()), id: \.element.id) { index, certificate in
-                        if index > 0 { PrismHairline(inset: Space.x4 + 38 + Space.x3) }
-                        row(certificate)
-                    }
-                }
-                .prismContent(cornerRadius: 24)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .padding(.horizontal, Prism.Metrics.margin)
-                .padding(.vertical, Space.x3)
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .prismText(.heading)
+                    .foregroundStyle(Prism.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, Space.x3)
+                PrismGroup {
+                    ForEach(certificates.certificates) { row($0) }
                 }
             }
+            .padding(.horizontal, Space.x6)
+            .padding(.top, Space.x8)
+            .padding(.bottom, Space.x6)
         }
+        .prismSheetSurface()
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .task(id: picked) {
-            guard picked != nil else { return }
-            do { try await Task.sleep(nanoseconds: 260_000_000) } catch { return }
-            if !Task.isCancelled { dismiss() }
-        }
+        .accessibilityAction(.escape) { dismiss() }
     }
 
     private func row(_ certificate: Certificate) -> some View {
-        let selected = certificate.id == (picked ?? selectedID)
+        let selected = certificate.id == selectedID
         return Button {
-            guard picked == nil, certificates.certificates.contains(where: { $0.id == certificate.id }) else { return }
-            picked = certificate.id
+            guard certificates.certificates.contains(where: { $0.id == certificate.id }) else { return }
             if playsSelectionHaptic { Haptics.impact(.light) }
             onSelect(certificate.id)
+            dismiss()
         } label: {
-            HStack(spacing: Space.x3) {
-                CertificateGlyph(seed: certificate.nickname, size: 38)
-                VStack(alignment: .leading, spacing: Space.hair) {
-                    Text(certificate.displayName)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Prism.ink)
-                        .identifierText(minimumScale: 0.85)
-                    Text(certificate.typeAndExpiry)
-                        .font(Prism.Typeface.footnote)
-                        .foregroundStyle(certificate.status() == .expired ? Prism.bad : Prism.ink2)
-                        .lineLimit(1)
-                    if let raw = certificate.rawIDLine {
-                        Text(raw)
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(Prism.ink3)
-                            .identifierText()
-                    }
-                }
-                Spacer(minLength: Space.x2)
-                ZStack {
-                    Circle().strokeBorder(Prism.line2, lineWidth: 1.5).opacity(selected ? 0 : 1)
-                    Circle().fill(Prism.ink).opacity(selected ? 1 : 0)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Prism.onPrimary)
-                        .scaleEffect(selected || reduceMotion ? 1 : 0.3)
-                        .opacity(selected ? 1 : 0)
-                }
-                .frame(width: 26, height: 26)
-                .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: selected)
+            CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone, chipWidth: 64) {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(accent.text)
+                    .opacity(selected ? 1 : 0)
             }
-            .padding(.horizontal, Space.x4)
-            .padding(.vertical, Space.x3)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(certificate.displayName), \(certificate.typeAndExpiry)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

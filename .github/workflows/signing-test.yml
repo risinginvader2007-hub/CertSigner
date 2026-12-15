@@ -87,13 +87,13 @@ jobs:
           set -e
           P=CertSigner.xcodeproj/project.pbxproj
           for f in SigningMotionSession.swift PrismMotion.swift PrismPressStyle.swift PrismTransition.swift \
-                   SigningPresentation.swift ProgressCurve.swift Interaction.swift PrismSelection.swift \
-                   PrismMaterials.swift PrismCertificateSlab.swift PrismSigningRing.swift PrismOptics.metal PrismOpticsTests.swift \
+                   SigningPresentation.swift ProgressCurve.swift Interaction.swift \
+                   PrismMaterials.swift PrismCertificateCard.swift PrismSigningArc.swift CoverArt.swift PrismOptics.metal PrismOpticsTests.swift \
                    InteractionTests.swift SigningMotionTests.swift InstallCancellationTests.swift \
                    SigningQueueTests.swift PrismScreenshotTests.swift PrismFlowMotionTests.swift; do
             grep -q "$f" "$P" || { echo "::error::$f is not in the generated project"; exit 1; }
           done
-          for f in PrismSigningInstrument.swift PrismMotionLabApp.swift; do
+          for f in PrismSigningInstrument.swift PrismSelection.swift PrismMotionLabApp.swift; do
             if grep -q "$f in Sources" "$P"; then echo "::error::fixture file $f is compiled into the app"; exit 1; fi
           done
           grep -q "IPHONEOS_DEPLOYMENT_TARGET = 26.0" "$P" || { echo "::error::deployment target is not iOS 26.0"; exit 1; }

@@ -141,3 +141,15 @@ private struct ReviewSwap: View {
         }
     }
 }
+
+private extension View {
+    /// For an alternate element inside the same hierarchy. Keep one source at a time.
+    @ViewBuilder
+    func prismMatchedElement(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
+        if enabled {
+            matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
+}

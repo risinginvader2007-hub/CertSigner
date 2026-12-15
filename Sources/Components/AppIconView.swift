@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Rounded app icon. Falls back to a gradient tile with the app's initial.
+/// Rounded app icon. Without a picture: a plain tile with the app's initial, in a hue taken from its name.
 struct AppIconView: View {
     var image: UIImage? = nil
     var name: String
@@ -21,17 +21,16 @@ struct AppIconView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                LinearGradient(colors: Theme.palette(for: name), startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: CoverArt.tile(for: name), startPoint: .top, endPoint: .bottom)
                 Text(initial)
-                    .font(.system(size: size * 0.44, weight: .bold))
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                    .font(.system(size: size * 0.46, weight: .semibold).width(Prism.Typeface.wide))
+                    .foregroundStyle(Prism.coverInk)
             }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.14), radius: size * 0.08, x: 0, y: size * 0.04)
+        .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
         .accessibilityHidden(true)
     }
 }

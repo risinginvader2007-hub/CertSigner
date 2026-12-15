@@ -2,38 +2,48 @@ import XCTest
 import SwiftUI
 @testable import CertSigner
 
-/// Accent model: old selections migrate, presets are complete, labels on every gradient reach
-/// 4.5:1, small-element tints stay visible in light and dark, custom blends save and delete.
+/// Accents: a selection stored by an older version still resolves, every accent is readable as text and
+/// visible as a mark in both appearances, and custom blends save and delete.
 @MainActor
 final class AccentTests: XCTestCase {
-    func testOldStoredValuesStillSelectTheSameAccent() {
-        for option in AccentOption.allCases {
-            let accent = Accent.resolve(id: option.rawValue)
-            XCTAssertEqual(accent.id, option.rawValue)
-            XCTAssertEqual(accent.tint, option.color, "original accents are unchanged")
-            XCTAssertEqual(accent.gradient, option.gradient)
-        }
+    func testSelectionsFromOlderVersionsStillResolve() {
+        for option in AccentOption.allCases { XCTAssertEqual(Accent.resolve(id: option.rawValue).id, option.rawValue) }
         XCTAssertEqual(Accent.resolve(id: nil).id, "aurora")
         XCTAssertEqual(Accent.resolve(id: "custom.deleted").id, "aurora", "unknown ids fall back")
     }
 
-    func testPresetsAndContrast() {
+    func testEveryAccentIsReadableOnTheLeastFavourableGround() {
         XCTAssertEqual(Accent.blends.count, 16)
         XCTAssertEqual(Set((Accent.solids + Accent.blends).map(\.id)).count, Accent.solids.count + 16, "unique ids")
         XCTAssertEqual(Accent.resolve(id: "blend.galaxy").colors.count, 3)
-        let white = RGBA(r: 1, g: 1, b: 1, a: 1), black = RGBA(r: 0, g: 0, b: 0, a: 1)
-        for accent in Accent.blends {
-            let label = accent.onAccentIsWhite ? white : black
-            let worst = accent.surfaceStops.map { $0.contrast(with: label) }.min() ?? 0
-            let mid = Accent.midpoint(accent.surfaceStops)
-            let light = Accent.adjustedTint(mid, dark: false).contrast(with: white)
-            let dark = Accent.adjustedTint(mid, dark: true).contrast(with: RGBA(r: 0.06, g: 0.06, b: 0.08, a: 1))
-            print(String(format: "ACCENT %@: %@ label %.2f:1, tint %.2f:1 light / %.2f:1 dark",
-                         accent.name, accent.onAccentIsWhite ? "white" : "black", worst, light, dark))
-            XCTAssertGreaterThanOrEqual(worst, 4.5, "\(accent.name) label contrast")
-            XCTAssertGreaterThanOrEqual(light, 3, "\(accent.name) tint on light")
-            XCTAssertGreaterThanOrEqual(dark, 3, "\(accent.name) tint on dark")
+        let extremes = [Accent(id: "a", name: "White", hex: ["#FFFFFF", "#FFFFFF"]), Accent(id: "b", name: "Black", hex: ["#000000", "#000000"])]
+        for accent in Accent.solids + Accent.blends + extremes {
+            let c = accent.resolved
+            XCTAssertGreaterThanOrEqual(c.textLight.contrast(with: Accent.groundLight), 4.5, "\(accent.name) text, light")
+            XCTAssertGreaterThanOrEqual(c.textDark.contrast(with: Accent.groundDark), 4.5, "\(accent.name) text, dark")
+            XCTAssertGreaterThanOrEqual(c.fillLight.contrast(with: Accent.groundLight), 3, "\(accent.name) mark, light")
+            XCTAssertGreaterThanOrEqual(c.fillDark.contrast(with: Accent.groundDark), 3, "\(accent.name) mark, dark")
         }
+    }
+
+    /// The fixed inks, measured the same way.
+    func testInksAreReadableOnTheLeastFavourableGround() {
+        for (style, ground) in [(UIUserInterfaceStyle.light, Accent.groundLight), (.dark, Accent.groundDark)] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            for (name, color) in [("ink", Prism.ink), ("ink2", Prism.ink2), ("ok", Prism.ok), ("warn", Prism.warn), ("bad", Prism.bad)] {
+                XCTAssertGreaterThanOrEqual(RGBA(color, traits: traits).contrast(with: ground), 4.5, "\(name), \(style == .dark ? "dark" : "light")")
+            }
+        }
+    }
+
+    func testLightLevelIsStoredPerAppearance() throws {
+        let suite = "light-level-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(GlowLevel.stored(dark: false, defaults: defaults), .normal)
+        defaults.set(GlowLevel.high.rawValue, forKey: GlowLevel.storageKey(dark: false))
+        XCTAssertEqual(GlowLevel.stored(dark: false, defaults: defaults), .high)
+        XCTAssertEqual(GlowLevel.stored(dark: true, defaults: defaults), .normal)
     }
 
     func testCustomBlendSaveResolveDelete() throws {
@@ -49,15 +59,5 @@ final class AccentTests: XCTestCase {
         XCTAssertTrue(library.customs.isEmpty)
         XCTAssertEqual(Accent.resolve(id: saved.id, defaults: defaults).id, "aurora")
         XCTAssertEqual(RGBA(hex: "#FF0080")?.hex, "#FF0080")
-    }
-
-    func testThemeStoreUsesBlendColours() {
-        let store = ThemeStore(option: .blue)
-        let neon = Accent.resolve(id: "blend.neonLime")
-        store.apply(neon, animated: false)
-        XCTAssertEqual(store.gradient, neon.gradient)
-        XCTAssertEqual(store.onAccent, .black, "light gradients get black labels")
-        store.apply(Accent.resolve(id: "blend.galaxy"), animated: false)
-        XCTAssertEqual(store.onAccent, .white)
     }
 }

@@ -11,7 +11,7 @@ enum StorageCategory: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .signed: return "Signed apps"
         case .imports: return "Imported IPAs"
-        case .certificates: return "Certificates & profiles"
+        case .certificates: return "Certificates and profiles"
         case .logs: return "Logs"
         case .cache: return "Cache"
         }
@@ -27,14 +27,14 @@ enum StorageCategory: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Five clearly distinct hues, readable on light and dark, independent of the accent theme.
+    /// Five clearly distinct hues of the same strength, independent of the accent.
     var color: Color {
         switch self {
-        case .signed: return Color(red: 0.31, green: 0.49, blue: 1.0)       // blue
-        case .imports: return Color(red: 0.07, green: 0.72, blue: 0.78)     // teal
-        case .certificates: return Color(red: 1.0, green: 0.62, blue: 0.04) // amber
-        case .logs: return Color(red: 0.93, green: 0.30, blue: 0.62)        // pink
-        case .cache: return Color(red: 0.45, green: 0.36, blue: 0.95)       // violet
+        case .signed: return Prism.rgb(0x2F6FDB)
+        case .imports: return Prism.rgb(0x1F8A8C)
+        case .certificates: return Prism.rgb(0x77716B)
+        case .logs: return Prism.rgb(0xC2571F)
+        case .cache: return Prism.rgb(0x8A5CC7)
         }
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 enum PrismMotion {
     enum Intent {
-        case press, release, selection, elevation, navigation, sharedElement
+        case press, release, selection, elevation, close, settle, navigation, sharedElement
         case sheetContent, progress, success, failure, listEdit, appearance
     }
 
@@ -15,7 +15,7 @@ enum PrismMotion {
         guard !reduceMotion, abs(distance) > 0.04 else {
             return animation(.selection, reduceMotion: reduceMotion)
         }
-        let frequency = 2 * Double.pi / 0.38
+        let frequency = 2 * Double.pi / 0.32
         let normalizedVelocity = max(-2, min(3, Double(velocity / distance)))
         return .interpolatingSpring(mass: 1, stiffness: frequency * frequency, damping: 2 * 0.78 * frequency,
                                     initialVelocity: normalizedVelocity)
@@ -26,12 +26,14 @@ enum PrismMotion {
             return .easeInOut(duration: 0.20)
         }
         switch intent {
-        case .press: return .easeOut(duration: 0.09)
-        case .release: return .spring(response: 0.32, dampingFraction: 0.72)
-        case .selection: return .spring(response: 0.38, dampingFraction: 0.78)
-        case .elevation: return .spring(response: 0.50, dampingFraction: 0.90)
+        case .press: return .spring(response: 0.16, dampingFraction: 1)
+        case .release: return .spring(response: 0.30, dampingFraction: 0.65)
+        case .selection: return .spring(response: 0.32, dampingFraction: 0.78)
+        case .elevation: return .spring(response: 0.42, dampingFraction: 0.86)
+        case .close: return .spring(response: 0.34, dampingFraction: 1)
+        case .settle: return .spring(response: 0.50, dampingFraction: 0.55)
         case .navigation, .sharedElement, .sheetContent:
-            return .spring(response: 0.46, dampingFraction: 0.88)
+            return .spring(response: 0.42, dampingFraction: 0.86)
         case .progress: return .spring(response: ProgressCurve.response, dampingFraction: 1)
         case .success: return .spring(response: 0.34, dampingFraction: 0.78)
         case .failure: return .easeOut(duration: 0.16)

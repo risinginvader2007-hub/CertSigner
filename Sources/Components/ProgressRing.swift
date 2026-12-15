@@ -1,84 +1,54 @@
 import SwiftUI
 
-/// Prism determinate ring (downloads, small progress): a recessed well track with the spectral
-/// light arc. Spectral colour is earned here: progress is light leaving the glass.
-struct ProgressRing: View {
+/// Measured progress where there is no dial: a thin line that fills with the accent.
+struct ProgressBar: View {
     var progress: Double
-    var lineWidth: CGFloat = 10
-    /// A status colour replaces the spectrum (e.g. a failed transfer).
+    /// Red for a transfer that stopped. `nil` is the accent.
     var color: Color? = nil
-    var showsPercentage: Bool = true
+    /// The caller already animates the value.
     var interpolated = false
+    @Environment(\.prismAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var clamped: Double { min(max(progress, 0), 1) }
+    private var fraction: Double { progress.isFinite ? min(1, max(0, progress)) : 0 }
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(Prism.well, lineWidth: lineWidth)
-                .overlay(Circle().stroke(Prism.line, lineWidth: 0.5).padding(lineWidth / 2))
-            Circle()
-                .trim(from: 0, to: CGFloat(max(clamped, 0.001)))
-                .stroke(arcStyle, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(interpolated ? nil : .linear(duration: 0.25), value: clamped)
-            if showsPercentage {
-                Text("\(Int(clamped * 100))%")
-                    .font(.system(.title2, design: .default).weight(.light))
-                    .monospacedDigit()
-                    .foregroundStyle(Prism.ink)
-                    .transaction { $0.animation = nil }
-            }
+        GeometryReader { proxy in
+            Capsule().fill(Prism.track)
+            Capsule()
+                .fill(color.map { AnyShapeStyle($0) }
+                      ?? AnyShapeStyle(LinearGradient(colors: accent.gradient, startPoint: .leading, endPoint: .trailing)))
+                .frame(width: proxy.size.width * fraction)
+                .animation(interpolated ? nil : PrismMotion.animation(.progress, reduceMotion: reduceMotion), value: fraction)
         }
+        .frame(height: 3)
         .accessibilityElement()
         .accessibilityLabel("Progress")
-        .accessibilityValue("\(Int(clamped * 100)) percent")
-    }
-
-    private var arcStyle: AnyShapeStyle {
-        if let color { return AnyShapeStyle(color) }
-        return AnyShapeStyle(AngularGradient(colors: Prism.spectrum, center: .center,
-                                             startAngle: .degrees(0), endAngle: .degrees(360 * max(clamped, 0.01))))
+        .accessibilityValue("\(Int(fraction * 100)) percent")
     }
 }
 
-/// Prism progress bar: a 6 pt recessed well, the spectral fill with a top sheen and a white bead
-/// at its head.
-struct ProgressBar: View {
-    var progress: Double
-    var height: CGFloat = 6
-    var interpolated = false
-    var color: Color? = nil
+/// Work with no measure: a light travels the line instead of pretending to fill it.
+struct PrismWaitingBar: View {
+    /// On a cover the line is pale.
+    var onCover = false
+    @Environment(\.prismAccent) private var accent
 
     var body: some View {
-        GeometryReader { geo in
-            let fraction = CGFloat(min(max(progress, 0), 1))
-            let width = max(height, geo.size.width * fraction)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Prism.well)
-                    .overlay(Capsule().strokeBorder(Prism.line, lineWidth: 0.5))
-                Capsule()
-                    .fill(color.map { AnyShapeStyle($0) }
-                          ?? AnyShapeStyle(LinearGradient(colors: Prism.spectrum, startPoint: .leading, endPoint: .trailing)))
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.55), .clear],
-                                                           startPoint: .top, endPoint: .center)))
-                    .shadow(color: Prism.rgb(0x788CFF).opacity(color == nil ? 0.45 : 0), radius: 5)
-                    .frame(width: width)
-                if fraction > 0.01 && fraction < 0.999 {
-                    Circle()
-                        .fill(.white)
-                        .frame(width: height + 4, height: height + 4)
-                        .shadow(color: Prism.rgb(0xAA96FF).opacity(0.8), radius: 4)
-                        .overlay(Circle().strokeBorder(Prism.rgb(0x1E2860).opacity(0.2), lineWidth: 0.5))
-                        .offset(x: width - (height + 4) / 2 - 1)
+        GeometryReader { geometry in
+            PrismProgressFrames(turning: true) { _, turn in
+                let position = 0.5 - 0.5 * cos(turn * 2 * Double.pi)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(onCover ? Color.white.opacity(0.28) : Prism.track)
+                    Capsule().fill(onCover ? Prism.coverKey : accent.fill)
+                        .frame(width: geometry.size.width * 0.34)
+                        .offset(x: geometry.size.width * 0.66 * CGFloat(position))
                 }
             }
-            .animation(interpolated ? nil : .linear(duration: 0.25), value: progress)
         }
-        .frame(height: height + 4)
+        .frame(height: 3)
         .accessibilityElement()
-        .accessibilityLabel("Progress")
-        .accessibilityValue("\(Int(min(max(progress, 0), 1) * 100)) percent")
+        .accessibilityLabel("In progress")
     }
 }
 
@@ -97,7 +67,7 @@ struct PrismProgressFrames<Content: View>: View {
     }
 
     @Environment(\.scenePhase) private var scene
-    @Environment(\.auroraActive) private var activeTab
+    @Environment(\.tabVisible) private var activeTab
     @Environment(\.accessibilityReduceMotion) private var reduced
     @ObservedObject private var power = PowerMonitor.shared
     @State private var visible = true
@@ -137,7 +107,7 @@ struct PrismProgressFrames<Content: View>: View {
 
 struct StageCheck: View {
     let state: PrismCheck.Kind
-    var size: CGFloat = 24
+    var size: CGFloat = 22
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -154,27 +124,5 @@ struct StageCheck: View {
         }
         .animation(PrismMotion.animation(.success, reduceMotion: reduced), value: state)
         .accessibilityHidden(true)
-    }
-}
-
-/// A short travelling highlight signals unknown work without implying a full or empty transfer.
-struct PrismWaitingBar: View {
-    var body: some View {
-        GeometryReader { geometry in
-            PrismProgressFrames(turning: true) { _, turn in
-                let position = 0.5 - 0.5 * cos(turn * 2 * Double.pi)
-                Capsule().fill(Prism.well)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(LinearGradient(colors: Prism.spectrum, startPoint: .leading, endPoint: .trailing))
-                            .frame(width: geometry.size.width * 0.28)
-                            .offset(x: geometry.size.width * 0.72 * CGFloat(position))
-                    }
-                    .frame(height: 6)
-            }
-            .frame(height: 10)
-        }
-        .frame(height: 10)
-        .accessibilityElement()
-        .accessibilityLabel("In progress")
     }
 }

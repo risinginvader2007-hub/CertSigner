@@ -102,17 +102,4 @@ final class PrismFlowMotionTests: XCTestCase {
         XCTAssertFalse(accepted(order, from: 3))
         XCTAssertFalse(accepted(order, to: 4))
     }
-
-    func testScrubCoordinatesMirrorVelocityAndClampEdges() throws {
-        let left = try XCTUnwrap(ScrubSample(x: 48, width: 400, spacing: 4, count: 4, velocity: 200, rtl: false))
-        let right = try XCTUnwrap(ScrubSample(x: 348, width: 400, spacing: 4, count: 4, velocity: -200, rtl: true))
-        XCTAssertEqual(left.index, 0)
-        XCTAssertEqual(left.slot, right.slot)
-        XCTAssertEqual(left.velocity, 2)
-        XCTAssertEqual(left.velocity, right.velocity)
-        XCTAssertEqual(ScrubSample(x: 500, width: 400, spacing: 4, count: 4, velocity: 0, rtl: false)?.index, 3)
-        XCTAssertNil(ScrubSample(x: 0, width: 0, spacing: 4, count: 4, velocity: 0, rtl: false))
-        XCTAssertNil(ScrubSample(x: .nan, width: 400, spacing: 4, count: 4, velocity: 0, rtl: false))
-        XCTAssertEqual(ScrubIntent.classify(CGSize(width: 15, height: 10)), .vertical)
-    }
 }

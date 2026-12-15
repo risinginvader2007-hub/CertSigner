@@ -37,6 +37,14 @@ struct RepoDownload: Equatable {
     }
 }
 
+/// Why the last download of an app stopped, until it is tried again.
+struct RepoDownloadFailure: Equatable {
+    let version: RepoVersion
+    let received: Int64
+    let reason: String
+    let signAndInstall: Bool
+}
+
 /// An app together with the source that lists it.
 struct SourceEntry: Identifiable {
     let repo: Repository
@@ -53,6 +61,9 @@ final class RepositoryStore: ObservableObject {
     /// Keyed by `downloadKey(repoID:app:)`.
     @Published private(set) var downloads: [String: RepoDownload] = [:]
 
+    /// Keyed like `downloads`. Not saved: a new launch starts clean.
+    @Published private(set) var failures: [String: RepoDownloadFailure] = [:]
+
     private var downloadTasks: [String: Task<Void, Never>] = [:]
     /// One running refresh per source, owned by the store (app lifetime) so leaving or redrawing
     /// a screen can never cancel it. A second request for the same source reuses the running one.
@@ -60,9 +71,8 @@ final class RepositoryStore: ObservableObject {
     private var lastAutoRefresh: Date?
     private let indexURL: URL
 
-    init() {
-        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Sources", isDirectory: true)
+    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0], refreshesOnLaunch: Bool = true) {
+        let folder = documents.appendingPathComponent("Sources", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         indexURL = folder.appendingPathComponent("sources.json")
         repositories = load().map { repo in
@@ -78,6 +88,7 @@ final class RepositoryStore: ObservableObject {
             repo.apps = merged.apps
             return repo
         }
+        guard refreshesOnLaunch else { return }
         // Refresh on launch, independent of any screen.
         Task { @MainActor [weak self] in self?.refreshIfStale() }
     }
@@ -356,6 +367,10 @@ final class RepositoryStore: ObservableObject {
         return nil
     }
 
+    func downloadFailure(repoID: UUID, app: RepoApp) -> RepoDownloadFailure? {
+        app.versions.lazy.compactMap { self.failures[Self.downloadKey(repoID: repoID, app: app, version: $0)] }.first
+    }
+
     /// Download links the server answered 404 / 410 for in this session.
     @Published private(set) var unavailableLinks: Set<URL> = []
 
@@ -383,6 +398,7 @@ final class RepositoryStore: ObservableObject {
         let download = RepoDownload(expected: build.size)
         let attempt = download.attempt
         downloads[key] = download
+        for version in app.versions { failures[Self.downloadKey(repoID: repo.id, app: app, version: version)] = nil }
         AppLog.info("Downloading \(app.name) \(build.version) from \(repo.name): \(link.absoluteString)")
 
         downloadTasks[key] = Task { [weak self] in
@@ -408,6 +424,7 @@ final class RepositoryStore: ObservableObject {
                 self.finishDownload(key, attempt: attempt)
             } catch {
                 guard let self, self.downloads[key]?.attempt == attempt else { return }
+                let received = self.downloads[key]?.received ?? 0
                 self.finishDownload(key, attempt: attempt)
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     toasts.show("Download of \(app.name) cancelled.", kind: .info)
@@ -418,6 +435,8 @@ final class RepositoryStore: ObservableObject {
                     toasts.show("\(app.name) \(build.version) is no longer available on the server.", kind: .warning)
                 } else {
                     AppLog.error("Download of \(app.name) failed: \(error.localizedDescription)")
+                    self.failures[key] = RepoDownloadFailure(version: build, received: received,
+                                                             reason: RepositoryStore.reason(for: error), signAndInstall: signAndInstall)
                     toasts.show("Couldn\'t download \(app.name). \(RepositoryStore.reason(for: error))", kind: .error)
                 }
             }

@@ -270,12 +270,13 @@ enum SigningWorker {
 final class SigningJob: ObservableObject {
     /// One job object per signing attempt; a retry creates a new job and a new attempt ID.
     let attemptID = UUID()
+    enum Outcome: Equatable { case success, failure }
     @Published private(set) var step: SigningStep?
     /// Attempt-wide progress. Stays below 1 until the signed app is committed to the store, so a
     /// full bar always means a real result (CODEX-REVIEW P1).
     @Published private(set) var progress: Double = 0
     @Published private(set) var log: [LogLine] = []
-    @Published private(set) var result: AnimatedResultIcon.Result?
+    @Published private(set) var result: Outcome?
     @Published private(set) var errorMessage: String?
     @Published private(set) var signedApp: SignedApp?
     @Published private(set) var isRunning = false

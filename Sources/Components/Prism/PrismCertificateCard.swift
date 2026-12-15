@@ -53,6 +53,11 @@ struct CertificateFace: Equatable {
         }
     }
 
+    var daysLine: String {
+        guard state != .expired else { return "Expired" }
+        return days.map { $0 == 1 ? "1 day left" : "\($0) days left" } ?? "No expiry date"
+    }
+
     var spoken: String {
         var parts = [name, kind]
         if state == .expired { parts.append("Expired") }
@@ -65,8 +70,22 @@ struct CertificateFace: Equatable {
 /// The certificate. A slab in the ID-1 card ratio with a crystal lens set into it; the lens holds
 /// the validity dial. Text is native and sits over the Metal slab.
 struct PrismCertificateCard: View {
+    /// Review & Sign puts the app into the lens and says what the certificate is for.
+    struct Signing: Equatable {
+        var icon: UIImage?
+        var name: String
+        var canChange: Bool
+    }
+
     let face: CertificateFace
+    var signing: Signing?
     var light: CGPoint = PrismLight.rest
+
+    init(face: CertificateFace, signing: Signing? = nil, light: CGPoint = PrismLight.rest) {
+        self.face = face
+        self.signing = signing
+        self.light = light
+    }
 
     static let design = CGSize(width: 358, height: 226)
 
@@ -159,7 +178,7 @@ struct PrismCertificateCard: View {
     }
 
     private var kind: some View {
-        Text(face.kind)
+        Text(signing == nil ? face.kind : "Sign with")
             .font(size(13, .medium))
             .foregroundStyle(ink2)
             .lineLimit(1)
@@ -179,8 +198,10 @@ struct PrismCertificateCard: View {
 
     private var validity: some View {
         VStack(alignment: .leading, spacing: 3 * unit) {
-            Text(face.caption).font(size(13, .medium)).foregroundStyle(captionInk)
-            if let expires = face.expires {
+            Text(signing == nil ? face.caption : face.daysLine).font(size(13, .medium)).foregroundStyle(captionInk)
+            if let signing {
+                if signing.canChange { Text("Change").font(size(17, .semibold)).tracking(-0.25).foregroundStyle(ink) }
+            } else if let expires = face.expires {
                 Text(expires.formatted(.dateTime.month(.abbreviated).day().year()))
                     .font(size(17, .semibold)).monospacedDigit().tracking(-0.25).foregroundStyle(ink)
                     .shadow(color: lit ? .clear : .white.opacity(0.65), radius: 0, y: 1)
@@ -192,7 +213,9 @@ struct PrismCertificateCard: View {
 
     @ViewBuilder
     private var figures: some View {
-        if face.state == .expired {
+        if let signing {
+            AppIconView(image: signing.icon, name: signing.name, size: 62 * unit)
+        } else if face.state == .expired {
             Image(systemName: "xmark").font(size(26, .light)).foregroundStyle(ink.opacity(0.62))
         } else {
             VStack(spacing: 3 * unit) {
@@ -217,6 +240,7 @@ struct PrismCertificateCard: View {
 /// still (no sensor, no redraws) as soon as it isn't the thing being looked at.
 struct PrismLiveCertificate: View {
     let face: CertificateFace
+    var signing: PrismCertificateCard.Signing?
     /// False while something covers it (a sheet, a menu, another tab).
     var active = true
 
@@ -225,17 +249,20 @@ struct PrismLiveCertificate: View {
     @State private var hot = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.auroraActive) private var tabActive
+    @Environment(\.tabVisible) private var tabVisible
+    @Environment(\.sheetDepth) private var sheetDepth
+    /// Settings, Appearance, "Light moves with iPhone".
+    @AppStorage(SettingsKeys.backgroundAnimation) private var moves = true
     @ObservedObject private var power = PowerMonitor.shared
-    @ObservedObject private var activity = BackgroundActivity.shared
+    @ObservedObject private var sheets = SheetDepth.shared
 
     private var liveliness: PrismLiveliness {
-        PrismLiveliness(onscreen: onscreen, sceneActive: scenePhase == .active, covered: !active || !tabActive || activity.sheets > 0,
+        PrismLiveliness(onscreen: onscreen, sceneActive: scenePhase == .active, covered: !active || !moves || !tabVisible || sheets.count > sheetDepth,
                         reduceMotion: reduceMotion, lowPower: power.lowPower, hot: hot)
     }
 
     var body: some View {
-        PrismCertificateCard(face: face, light: light.position)
+        PrismCertificateCard(face: face, signing: signing, light: light.position)
             .animation(liveliness.allowsMotion ? nil : PrismMotion.animation(.elevation, reduceMotion: reduceMotion), value: liveliness.allowsMotion)
             .gesture(TouchLight { unit in
                 guard liveliness.allowsMotion else { return }

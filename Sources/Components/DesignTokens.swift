@@ -1,259 +1,206 @@
 import SwiftUI
+import UIKit
 
-// CertSigner design tokens: the one place for spacing, radii, type, elevation, borders,
-// semantic colours and motion. Screens and components use these, never raw numbers.
-// Documented in DESIGN.md.
-
-// MARK: - Motion
-
-/// Shared motion spec. Springs for interactions; ease-in-out for colour and opacity; 0.2 – 0.45 s.
-enum Motion {
-    /// Taps, toggles, selection pills: quick and crisp.
-    static let snappy = Animation.spring(response: 0.28, dampingFraction: 0.82)
-    /// Layout changes, cards appearing, sheets' inner content.
-    static let smooth = Animation.spring(response: 0.45, dampingFraction: 0.86)
-    /// Playful confirmations: checkmarks, badges, icons popping in.
-    static let bouncy = Animation.spring(response: 0.42, dampingFraction: 0.68)
-    /// Sliding selection highlights (segmented controls, swatch rings, tab bar).
-    static let selection = Animation.spring(response: 0.35, dampingFraction: 0.82)
-    /// Opacity changes.
-    static let fade = Animation.easeInOut(duration: 0.25)
-    /// Colour changes (theme / accent cross-fade).
-    static let color = Animation.easeInOut(duration: 0.35)
-    /// Ambient loops only (glows, breathing). Not for interactions.
-    static let gentle = Animation.easeInOut(duration: 0.6)
-
-    /// Durations (seconds) for non-spring timing.
-    static let quick: Double = 0.2
-    static let standard: Double = 0.3
-    static let slow: Double = 0.45
-    /// Theme / accent / appearance cross-fade.
-    static let themeCrossfade: Double = 0.35
-    /// Delay between items in staggered entrances (capped so a whole list is in by 0.3 s).
-    static let stagger: Double = 0.04
-    static let maxStaggerDelay: Double = 0.16
-
-    /// With Reduce Motion on, movement becomes a short cross-fade.
-    static func adaptive(_ animation: Animation, reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : animation
-    }
-}
+// CertSigner design tokens: spacing, type, colour. Screens and components use these, never raw
+// numbers. Motion lives in `PrismMotion`. Documented in DESIGN.md.
 
 // MARK: - Spacing
 
-/// 4/8 pt spacing grid. Named scale: xs 4 · s 8 · m 12 · l 16 · xl 24 · xxl 32.
+/// 4 pt spacing grid.
 enum Space {
-    /// 2 pt: only for tight line gaps inside one text block (title / subtitle).
+    /// Tight line gaps inside one text block.
     static let hair: CGFloat = 2
     static let x1: CGFloat = 4
     static let x2: CGFloat = 8
     static let x3: CGFloat = 12
     static let x4: CGFloat = 16
-    /// 20 pt: gap between top-level sections on a screen.
     static let x5: CGFloat = 20
     static let x6: CGFloat = 24
+    static let x7: CGFloat = 28
     static let x8: CGFloat = 32
-
-    static let xs = x1
-    static let s = x2
-    static let m = x3
-    static let l = x4
-    static let xl = x6
-    static let xxl = x8
-}
-
-// MARK: - Corner radii
-
-/// One corner-radius scale; always used with `style: .continuous`.
-enum Radius {
-    static let xs: CGFloat = 8
-    static let sm: CGFloat = 12
-    static let md: CGFloat = 16
-    static let lg: CGFloat = 22
-    static let xl: CGFloat = 28
-    /// Fully rounded ends (use `Capsule()` where possible).
-    static let pill: CGFloat = 999
-    /// Icon tiles: the same squircle proportion as an app icon (radius = 28% of the side).
-    static func tile(_ side: CGFloat) -> CGFloat { (side * 0.28).rounded() }
-
-    static let small = sm
-    static let medium = md
-    static let large = lg
-
-    /// Nested shapes: inner radius = outer radius − padding (never below 4).
-    static func inner(_ outer: CGFloat, padding: CGFloat) -> CGFloat {
-        max(4, outer - padding)
-    }
-}
-
-// MARK: - Type scale
-
-/// Fixed type scale (SF Pro, the system design). All sizes scale with
-/// Dynamic Type.
-enum TypeScale {
-    static let largeTitle = Font.largeTitle.weight(.bold)
-    static let title = Font.title2.weight(.semibold)
-    static let headline = Font.headline
-    static let body = Font.body
-    static let callout = Font.callout
-    static let subheadline = Font.subheadline
-    static let caption = Font.caption.weight(.medium)
-    static let captionStrong = Font.caption.weight(.semibold)
-    /// Section titles above cards / list sections.
-    static let sectionTitle = Font.caption.weight(.semibold)
-    /// Big numbers (stats, storage totals): Prism readout, SF Pro light, tabular.
-    static let number = Font.system(.title, design: .default).weight(.light)
-}
-
-// MARK: - Semantic colours
-
-/// Semantic colours. All are dynamic (light / dark); the accent follows the active theme via
-/// `@Environment(\.themeAccent)`.
-enum SemanticColor {
-    static let surface = Theme.surface
-    static let elevatedSurface = Theme.surfaceRaised
-    static let background = Theme.background
-    static let textPrimary = Prism.ink
-    static let textSecondary = Prism.ink2
-    static let success = Theme.success
-    static let warning = Theme.warning
-    static let danger = Theme.danger
-    static let hairline = Theme.hairline
-}
-
-// MARK: - Borders & elevation
-
-enum Border {
-    static let width: CGFloat = 1
-    static let hairlineWidth: CGFloat = 0.75
-}
-
-enum Elevation {
-    /// Flat rows inside a card.
-    case flat
-    /// Cards on the screen background.
-    case raised
-    /// Things floating above content (toasts, tab bar, sheets' hero).
-    case floating
-}
-
-extension View {
-    /// Shared shadow styles.
-    func elevation(_ level: Elevation) -> some View {
-        modifier(ElevationShadow(level: level))
-    }
-}
-
-private struct ElevationShadow: ViewModifier {
-    let level: Elevation
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let dark = scheme == .dark
-        switch level {
-        case .flat:
-            content
-        case .raised:
-            content.shadow(color: .black.opacity(dark ? 0.35 : 0.07), radius: 14, x: 0, y: 6)
-        case .floating:
-            content.shadow(color: .black.opacity(dark ? 0.4 : 0.12), radius: 18, x: 0, y: 8)
-        }
-    }
 }
 
 // MARK: - Prism
 
-/// Prism design tokens (DESIGN.md, design-lab/PRISM-SPEC.md). Optical glass lit by one key light
-/// from the top-left: pearl ground in light mode, obsidian in dark. Spectral colour is reserved for
-/// signature objects (certificate slab, signing instrument, progress, the primary button's and the
-/// selected lens's lower-right rim). Every value here is a token; components never use raw ones.
+/// Quiet lit ground, solid keys, flat rows, and one precious object: the certificate. Colour has a
+/// job. The user's accent marks what can be tapped, is on, is selected or is working; amber, red and
+/// green are status; everything else comes from the apps' own icons.
 enum Prism {
-    // Ink: ink2 ≥ 7:1 and ink3 ≥ 4.5:1 on the ground.
-    static let ink = dynamic(light: 0x0B1020, dark: 0xF4F6FB)
-    static let ink2 = dynamic(light: 0x4A5163, dark: 0xA8AFC0)
-    static let ink3 = dynamic(light: 0x6B7285, dark: 0x878EA1)
-    static let ink4 = dynamic(light: 0x9AA0B0, dark: 0x5E6476)
+    static let ink = dynamic(light: 0x1A1918, dark: 0xF2F0EC)
+    static let ink2 = dynamic(light: 0x595551, dark: 0xA9A6A1, strongLight: 0x33302D, strongDark: 0xD8D5D0)
 
-    /// Status colours are always paired with a glyph and a word (`PrismStatusLabel`).
-    static let ok = dynamic(light: 0x0E8A5F, dark: 0x4CD6A0)
-    static let warn = dynamic(light: 0xA35F00, dark: 0xFFBE5C)
-    static let bad = dynamic(light: 0xD12F45, dark: 0xFF6B7A)
+    /// Status. Always paired with a word.
+    static let ok = dynamic(light: 0x1B5E3C, dark: 0x7FD6A4)
+    static let warn = dynamic(light: 0x8F3D05, dark: 0xFFB25E)
+    static let bad = dynamic(light: 0xA01C1C, dark: 0xFF9089)
+    /// Status as light rather than text: the signing arc and progress.
+    static let done = dynamic(light: 0x2E8B5B, dark: 0x7FD6A4)
+    static let stopped = dynamic(light: 0xC23A32, dark: 0xFF8077)
 
-    /// The soft spectrum, in order (rose → amber → citrine → mint → sky → periwinkle → lilac).
-    static let spectrum: [Color] = [0xFF7C98, 0xFFC071, 0xF6DE6A, 0x6FDCA6, 0x5CCBF6, 0x7887FF, 0xB497FF].map(Prism.rgb)
-    /// Closed loop for angular gradients (first stop repeated).
-    static let spectrumLoop: [Color] = spectrum + [spectrum[0]]
+    /// Hairline between rows.
+    static let line = Color(uiColor: UIColor { traits in
+        let dark = traits.userInterfaceStyle == .dark, strong = traits.accessibilityContrast == .high
+        return dark ? UIColor(red: 1, green: 252 / 255, blue: 246 / 255, alpha: strong ? 0.42 : 0.13)
+                    : UIColor(red: 34 / 255, green: 30 / 255, blue: 26 / 255, alpha: strong ? 0.5 : 0.15)
+    })
+    /// Second actions, quiet controls and wells.
+    static let fill = dynamic(light: 0x2A241E, dark: 0xFFFCF6, lightAlpha: 0.085, darkAlpha: 0.115)
+    static let fillPressed = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.17, darkAlpha: 0.17)
+    static let fillDisabled = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.06, darkAlpha: 0.06)
+    static let inkDisabled = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.42, darkAlpha: 0.42)
+    /// Empty part of a progress bar.
+    static let track = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.14, darkAlpha: 0.14)
 
-    /// Switch track when on (dark: slate, so the system's white knob reads).
-    static let toggleOn = dynamic(light: 0x1B2134, dark: 0x7D88C9)
+    /// The one solid key.
+    static let keyTop = dynamic(light: 0x2A2928, dark: 0xF5F3EF)
+    static let keyBottom = dynamic(light: 0x1A1919, dark: 0xE2DFD9)
+    static let onKey = dynamic(light: 0xFAF8F5, dark: 0x171616)
 
-    /// Label on the primary crystal (white on smoked, ink on pearl).
-    static let onPrimary = dynamic(light: 0xFFFFFF, dark: 0x0B1020)
+    /// Ink on a cover. The cover itself guarantees the contrast.
+    static let coverInk = rgb(0xFFFAF2)
+    static let coverInk2 = rgb(0xF0ECE6)
+    static let coverKey = rgb(0xFAF7F2)
 
-    /// Hairlines between rows inside one surface.
-    static let line = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.075, darkAlpha: 0.075)
-    static let line2 = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.13, darkAlpha: 0.15)
-    /// Recessed wells: fields, segment tracks, progress tracks.
-    static let well = dynamic(light: 0x0B1020, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
-    /// Opaque grounds for Reduce Transparency.
-    static let groundSolid = dynamic(light: 0xF2F3F8, dark: 0x0A0B10)
-    static let surfaceSolid = dynamic(light: 0xFFFFFF, dark: 0x15171F)
+    static let field = dynamic(light: 0xFDFCFA, dark: 0x161617)
+    static let fieldLine = dynamic(light: 0x362E26, dark: 0xFFFFFF, lightAlpha: 0.34, darkAlpha: 0.16)
+    static let sheet = dynamic(light: 0xF5F3F0, dark: 0x2A2A2C)
+    /// The ground as one colour: Reduce Transparency, and behind a sticky action.
+    static let groundSolid = dynamic(light: 0xECE8E5, dark: 0x242424)
 
     enum Radius {
-        static let tile: CGFloat = 8
-        static let field: CGFloat = 16
-        static let row: CGFloat = 20
-        static let smallCard: CGFloat = 22
-        static let card: CGFloat = 24
-        static let slab: CGFloat = 30
+        static let key: CGFloat = 14
+        static let field: CGFloat = 14
+        static let keyMedium: CGFloat = 12
+        static let keySmall: CGFloat = 10
     }
 
     enum Metrics {
-        static let margin: CGFloat = 16
-        static let rowHeight: CGFloat = 52
-        static let appRowHeight: CGFloat = 64
+        /// Text sits 20 pt in; keys, fields and the certificate 16 pt.
+        static let margin: CGFloat = 20
+        static let edge: CGFloat = 16
+        static let rowHeight: CGFloat = 50
         static let minTarget: CGFloat = 44
     }
 
-    /// Capsule button heights (the hit area is never below 44 pt).
-    enum ButtonHeight {
-        static let large: CGFloat = 54
-        static let medium: CGFloat = 44
-        static let small: CGFloat = 34
-    }
-
-    /// SF Pro through Dynamic Type text styles. Readouts scale with `@ScaledMetric` in their views.
+    /// Names and titles are a little wider than SF Pro, figures a lot narrower.
     enum Typeface {
-        /// Names and titles: a little wider than SF Pro, well short of Expanded, so long names still fit.
         static let wide = Font.Width(0.1)
-        static let largeTitle = Font.largeTitle.weight(.bold)
-        static let title2 = Font.title2.weight(.semibold)
-        static let title3 = Font.title3.weight(.semibold)
-        static let headline = Font.headline
-        static let body = Font.body
-        static let footnote = Font.footnote
-        static let section = Font.footnote.weight(.semibold)
-        static let caption = Font.caption.weight(.medium)
-        static let identifier = Font.system(.footnote, design: .monospaced)
-    }
-
-    /// Colour with a job (PRISM2-SPEC §14): what can be tapped, is on, is selected or is working.
-    enum Accent {
-        static let text = dynamic(light: 0x1F57B8, dark: 0x9CC0FF)
-        static let fill = dynamic(light: 0x2F6FDB, dark: 0x8FB8FF)
-        static let done = dynamic(light: 0x2E8B5B, dark: 0x7FD6A4)
-        static let stopped = dynamic(light: 0xC23A32, dark: 0xFF8077)
+        static let figure = Font.Width.compressed
     }
 
     static func rgb(_ hex: Int) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 
-    static func dynamic(light: Int, dark: Int, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+    /// `strong` values are used with Increase Contrast.
+    static func dynamic(light: Int, dark: Int, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1,
+                        strongLight: Int? = nil, strongDark: Int? = nil) -> Color {
         func ui(_ hex: Int, _ alpha: CGFloat) -> UIColor {
             UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                     blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
         }
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark, darkAlpha) : ui(light, lightAlpha) })
+        return Color(uiColor: UIColor { traits in
+            let strong = traits.accessibilityContrast == .high
+            return traits.userInterfaceStyle == .dark ? ui(strong ? strongDark ?? dark : dark, darkAlpha)
+                                                      : ui(strong ? strongLight ?? light : light, lightAlpha)
+        })
     }
+}
+
+// MARK: - Type
+
+/// Every text role in the app. Sizes are the approved drawing's and scale with Dynamic Type.
+enum PrismText {
+    /// A screen's own title.
+    case title
+    /// A name on a cover or in a sheet.
+    case name
+    /// The name of the one app a block is about.
+    case appName
+    case heading
+    /// A sentence that says what is going on.
+    case say
+    case section
+    case group
+    case body
+    case row
+    case detail
+    case rowDetail
+    case caption
+    case button
+    case keySmall
+    case identifier
+
+    fileprivate var spec: (size: CGFloat, weight: Font.Weight, tracking: CGFloat, style: Font.TextStyle) {
+        switch self {
+        case .title: return (33, .semibold, -1.0, .largeTitle)
+        case .name: return (27, .semibold, -0.8, .title)
+        case .appName: return (23, .semibold, -0.6, .title2)
+        case .heading: return (20, .semibold, -0.4, .title3)
+        case .say: return (21, .medium, -0.5, .title3)
+        case .section: return (17, .semibold, -0.35, .headline)
+        case .group: return (14, .semibold, -0.1, .subheadline)
+        case .body: return (17, .regular, -0.28, .body)
+        case .row: return (17, .medium, -0.35, .body)
+        case .detail: return (15, .regular, -0.12, .subheadline)
+        case .rowDetail: return (14.5, .regular, -0.12, .subheadline)
+        case .caption: return (13, .regular, 0, .footnote)
+        case .button: return (17, .semibold, -0.3, .body)
+        case .keySmall: return (15, .semibold, -0.2, .subheadline)
+        case .identifier: return (14.5, .medium, -0.4, .subheadline)
+        }
+    }
+
+    fileprivate var width: Font.Width {
+        switch self {
+        case .title, .name, .appName, .heading: return Prism.Typeface.wide
+        default: return .standard
+        }
+    }
+
+    fileprivate var lineSpacing: CGFloat { self == .detail || self == .body ? 2.5 : 0 }
+}
+
+private struct PrismTextStyle: ViewModifier {
+    let role: PrismText
+    @ScaledMetric private var size: CGFloat
+
+    init(role: PrismText) {
+        self.role = role
+        _size = ScaledMetric(wrappedValue: role.spec.size, relativeTo: role.spec.style)
+    }
+
+    func body(content: Content) -> some View {
+        let spec = role.spec
+        content
+            .font(.system(size: size, weight: spec.weight, design: role == .identifier ? .monospaced : .default).width(role.width))
+            .tracking(spec.tracking * size / spec.size)
+            .lineSpacing(role.lineSpacing)
+    }
+}
+
+/// A readout: narrow, tabular, as tall as it is asked to be. Large figures grow less than text with
+/// Dynamic Type, because they are already the biggest thing on screen.
+private struct PrismFigureStyle: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let limit: CGFloat
+
+    init(size: CGFloat) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: size > 60 ? .largeTitle : .title3)
+        limit = size > 60 ? size * 1.25 : size * 2
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: min(size, limit), weight: .regular).width(Prism.Typeface.figure).monospacedDigit())
+            .lineLimit(1)
+    }
+}
+
+extension View {
+    func prismText(_ role: PrismText) -> some View { modifier(PrismTextStyle(role: role)) }
+    func prismFigure(_ size: CGFloat) -> some View { modifier(PrismFigureStyle(size: size)) }
+
+    /// Rolling digits.
+    func numericTransition() -> some View { contentTransition(.numericText()) }
 }

@@ -1,15 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// An accent: an id, a name and 1 to 3 colours. The original accents (`AccentOption`) keep their
-/// exact colours; blended presets and the user's custom blends are gradients.
+/// The user's accent. It has three jobs: text that can be tapped, things that are on or selected,
+/// and work in progress. Each job has its own contrast floor, checked against the darkest (light
+/// mode) and lightest (dark mode) point of the ground, so every accent works everywhere.
 ///
 /// - `colors`: the raw stops, shown on the swatch.
-/// - `gradient`: what big accent surfaces fill with (buttons, selected segment, rings, glows).
-///   For blends, any stop that would leave the label under 4.5:1 is nudged just far enough.
-/// - `tint`: one colour for small elements (text, icons, thin strokes): the gradient's mid-point,
-///   adjusted per appearance so it stays visible on light and dark backgrounds.
-/// - `onAccent`: black or white, whichever reads better on the gradient.
+/// - `text`: 4.5:1. `fill`: 3:1. `light`: the fill as emitted light (the signing arc).
+/// - `gradient`: what a progress bar fills with. Solid accents repeat one colour.
 struct Accent: Identifiable, Equatable {
     enum Group: String, CaseIterable, Identifiable {
         case solid, blended
@@ -20,63 +18,57 @@ struct Accent: Identifiable, Equatable {
     let id: String
     let name: String
     let colors: [Color]
+    let text: Color
+    let fill: Color
+    let light: Color
     let gradient: [Color]
-    let tint: Color
-    let onAccent: Color
     let group: Group
     let isCustom: Bool
-    /// Resolved values kept for tests and the contrast check.
-    let surfaceStops: [RGBA]
-    let onAccentIsWhite: Bool
+    /// The resolved colours, for the contrast tests.
+    let resolved: Resolved
+
+    struct Resolved: Equatable {
+        var textLight, textDark, fillLight, fillDark: RGBA
+        var stops: [RGBA]
+    }
 
     static let defaultID = AccentOption.aurora.rawValue
-    static let minimumContrast = 4.5
+    static let textContrast = 4.5
+    static let fillContrast = 3.0
+    /// The least favourable ground in each appearance.
+    static let groundLight = RGBA(r: 0xDE / 255, g: 0xDA / 255, b: 0xD7 / 255, a: 1)
+    static let groundDark = RGBA(r: 0x33 / 255, g: 0x33 / 255, b: 0x33 / 255, a: 1)
 
-    /// An original accent, unchanged: same tint, same gradient, white labels.
     init(_ option: AccentOption) {
-        id = option.rawValue
-        name = option.title
-        colors = option.gradient
-        gradient = option.gradient
-        tint = option.color
-        onAccent = .white
-        group = .solid
-        isCustom = false
-        surfaceStops = []
-        onAccentIsWhite = true
+        self.init(id: option.rawValue, name: option.title, stops: [option.base], group: .solid, isCustom: false, approved: option.approved)
     }
 
     /// A blend from 1 to 3 hex colours.
     init(id: String, name: String, hex: [String], isCustom: Bool = false) {
         let stops = Array(hex.compactMap(RGBA.init(hex:)).prefix(3))
-        let raw = stops.isEmpty ? [RGBA(r: 0.58, g: 0.34, b: 1, a: 1)] : stops
+        self.init(id: id, name: name, stops: stops.isEmpty ? [AccentOption.aurora.base] : stops, group: .blended, isCustom: isCustom, approved: nil)
+    }
+
+    private init(id: String, name: String, stops: [RGBA], group: Group, isCustom: Bool, approved: Resolved?) {
+        let mid = Accent.midpoint(stops)
+        let resolved = approved ?? Resolved(
+            textLight: Accent.readable(mid, on: Accent.groundLight, minimum: Accent.textContrast),
+            textDark: Accent.readable(mid, on: Accent.groundDark, minimum: 6),
+            fillLight: Accent.readable(mid, on: Accent.groundLight, minimum: Accent.fillContrast),
+            fillDark: Accent.readable(mid, on: Accent.groundDark, minimum: 3.6),
+            stops: stops)
         self.id = id
         self.name = name
+        self.group = group
         self.isCustom = isCustom
-        group = .blended
-        colors = raw.count == 1 ? [raw[0].color, raw[0].color] : raw.map(\.color)
-
-        // Label colour: whichever of white / black has the better worst-case contrast.
-        let white = RGBA(r: 1, g: 1, b: 1, a: 1), black = RGBA(r: 0, g: 0, b: 0, a: 1)
-        let worstWhite = raw.map { $0.contrast(with: white) }.min() ?? 1
-        let worstBlack = raw.map { $0.contrast(with: black) }.min() ?? 1
-        let useWhite = worstWhite >= worstBlack
-        let label = useWhite ? white : black
-        // Nudge only the stops that fall short, only as far as needed.
-        let surface = raw.map { stop -> RGBA in
-            var c = stop
-            var steps = 0
-            while c.contrast(with: label) < Accent.minimumContrast && steps < 40 {
-                c = c.mixed(with: useWhite ? black : white, 0.04)
-                steps += 1
-            }
-            return c
-        }
-        surfaceStops = surface
-        onAccentIsWhite = useWhite
-        onAccent = useWhite ? .white : .black
-        gradient = surface.count == 1 ? [surface[0].color, surface[0].color] : surface.map(\.color)
-        tint = Accent.readableTint(Accent.midpoint(raw))
+        self.resolved = resolved
+        colors = stops.count == 1 ? [stops[0].color, stops[0].color] : stops.map(\.color)
+        text = Accent.dynamic(resolved.textLight, resolved.textDark)
+        fill = Accent.dynamic(resolved.fillLight, resolved.fillDark)
+        light = Accent.dynamic(resolved.fillLight, resolved.fillDark.mixed(with: RGBA(r: 1, g: 1, b: 1, a: 1), 0.32))
+        let bar = stops.count == 1 ? [resolved.fillLight, resolved.fillLight] : stops.map { Accent.readable($0, on: Accent.groundLight, minimum: Accent.fillContrast) }
+        let barDark = stops.count == 1 ? [resolved.fillDark, resolved.fillDark] : stops.map { Accent.readable($0, on: Accent.groundDark, minimum: Accent.fillContrast) }
+        gradient = zip(bar, barDark).map { Accent.dynamic($0, $1) }
     }
 
     static func midpoint(_ stops: [RGBA]) -> RGBA {
@@ -88,25 +80,23 @@ struct Accent: Identifiable, Equatable {
         }
     }
 
-    /// The mid-point colour, moved toward black (light mode) or white (dark mode) until it has
-    /// at least 3:1 against the screen background, so text, icons and strokes stay visible.
-    static func readableTint(_ mid: RGBA) -> Color {
-        Color(UIColor { traits in
-            let c = adjustedTint(mid, dark: traits.userInterfaceStyle == .dark)
-            return UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
-        })
-    }
-
-    static func adjustedTint(_ mid: RGBA, dark: Bool) -> RGBA {
-        let background = dark ? RGBA(r: 0.06, g: 0.06, b: 0.08, a: 1) : RGBA(r: 1, g: 1, b: 1, a: 1)
-        let toward = dark ? RGBA(r: 1, g: 1, b: 1, a: 1) : RGBA(r: 0, g: 0, b: 0, a: 1)
-        var c = mid
+    /// `color`, moved away from the ground only as far as the contrast needs.
+    static func readable(_ color: RGBA, on ground: RGBA, minimum: Double) -> RGBA {
+        let away = ground.luminance > 0.4 ? RGBA(r: 0, g: 0, b: 0, a: 1) : RGBA(r: 1, g: 1, b: 1, a: 1)
+        var c = color
         var steps = 0
-        while c.contrast(with: background) < 3 && steps < 40 {
-            c = c.mixed(with: toward, 0.04)
+        while steps < 80, c.contrast(with: ground) < minimum || (c.luminance > ground.luminance) == (away.luminance < 0.5) {
+            c = c.mixed(with: away, 0.03)
             steps += 1
         }
         return c
+    }
+
+    private static func dynamic(_ light: RGBA, _ dark: RGBA) -> Color {
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
+        })
     }
 
     // MARK: Catalogue
@@ -218,14 +208,14 @@ extension RGBA {
     }
 }
 
-private struct ThemeOnAccentKey: EnvironmentKey {
-    static let defaultValue: Color = .white
+private struct PrismAccentKey: EnvironmentKey {
+    static let defaultValue = Accent(AccentOption.aurora)
 }
 
 extension EnvironmentValues {
-    /// Label colour (black or white) for content drawn on the accent gradient.
-    var themeOnAccent: Color {
-        get { self[ThemeOnAccentKey.self] }
-        set { self[ThemeOnAccentKey.self] = newValue }
+    /// The user's accent.
+    var prismAccent: Accent {
+        get { self[PrismAccentKey.self] }
+        set { self[PrismAccentKey.self] = newValue }
     }
 }

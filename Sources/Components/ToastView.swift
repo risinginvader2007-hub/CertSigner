@@ -8,24 +8,6 @@ struct Toast: Identifiable, Equatable {
     let message: String
     /// Optional trailing button (e.g. "Undo").
     var actionTitle: String? = nil
-
-    var systemImage: String {
-        switch kind {
-        case .success: return "checkmark.circle.fill"
-        case .error: return "xmark.octagon.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .info: return "info.circle.fill"
-        }
-    }
-
-    var color: Color {
-        switch kind {
-        case .success: return Theme.success
-        case .error: return Theme.danger
-        case .warning: return Theme.warning
-        case .info: return Prism.ink2
-        }
-    }
 }
 
 @MainActor
@@ -49,7 +31,7 @@ final class ToastCenter: ObservableObject {
         expirePrevious()
         self.action = action
         self.onExpire = onExpire
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        withAnimation(PrismMotion.animation(.sheetContent)) {
             current = Toast(kind: kind, message: message, actionTitle: action == nil ? nil : actionTitle)
         }
         dismissTask?.cancel()
@@ -64,7 +46,7 @@ final class ToastCenter: ObservableObject {
     func dismiss() {
         dismissTask?.cancel()
         expirePrevious()
-        withAnimation(.easeIn(duration: 0.25)) { current = nil }
+        withAnimation(PrismMotion.animation(.close)) { current = nil }
     }
 
     /// The toast's button was tapped: run the action instead of the expiry.
@@ -73,7 +55,7 @@ final class ToastCenter: ObservableObject {
         self.action = nil
         onExpire = nil
         dismissTask?.cancel()
-        withAnimation(.easeIn(duration: 0.25)) { current = nil }
+        withAnimation(PrismMotion.animation(.close)) { current = nil }
         action?()
     }
 
@@ -85,7 +67,7 @@ final class ToastCenter: ObservableObject {
     }
 }
 
-/// Prism toast: an elevated Liquid Glass capsule (M3) with the status glyph and one line of ink.
+/// A short message on system glass, with its status glyph and one line of ink.
 struct ToastView: View {
     let toast: Toast
     var onAction: () -> Void = {}
@@ -103,14 +85,15 @@ struct ToastView: View {
         HStack(spacing: Space.x3 - 2) {
             if toast.kind == .info {
                 Image(systemName: "info.circle")
-                    .font(.body.weight(.semibold))
+                    .font(.body)
                     .foregroundStyle(Prism.ink2)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
             } else {
                 PrismCheck(state: check)
             }
             Text(toast.message)
-                .font(.subheadline.weight(.semibold))
+                .prismText(.detail)
+                .fontWeight(.medium)
                 .foregroundStyle(Prism.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +137,7 @@ struct ToastHost: ViewModifier {
                                 if value.translation.height < -24 || value.predictedEndTranslation.height < -60 {
                                     center.dismiss()
                                 }
-                                withAnimation(Motion.snappy) { drag = 0 }
+                                withAnimation(PrismMotion.animation(.release)) { drag = 0 }
                             }
                     )
                     .accessibilityHint(toast.actionTitle == nil ? "Tap or swipe up to dismiss" : "Swipe up to dismiss")

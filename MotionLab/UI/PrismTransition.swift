@@ -6,17 +6,20 @@ enum PrismTransitionID: Hashable {
 }
 
 extension View {
-    /// Apply to the source label inside a native navigation link.
+    /// The icon that opens an app's page. Put it on the icon itself, inside the link's label: any
+    /// scale or press effect outside it would make the icon jump when the page closes.
     @ViewBuilder
-    func prismZoomSource(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
+    func prismZoomSource(_ id: PrismTransitionID, side: CGFloat = 44, namespace: Namespace.ID, enabled: Bool) -> some View {
         if enabled {
-            matchedTransitionSource(id: id, in: namespace)
+            matchedTransitionSource(id: id, in: namespace) { source in
+                source.clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))
+            }
         } else {
             self
         }
     }
 
-    /// Call on the destination root.
+    /// The page the icon opens. Call on the destination's root.
     @ViewBuilder
     func prismZoomDestination(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
         if enabled {
@@ -26,13 +29,19 @@ extension View {
         }
     }
 
-    /// For an alternate element inside the same hierarchy. Keep one source at a time.
+    /// A certificate's page, opened from Home. The certificate stands in the same place on both
+    /// pages, so on iOS 27 only what surrounds it changes. A zoom scaled the whole page into the card
+    /// and showed the certificate twice.
     @ViewBuilder
-    func prismMatchedElement(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
-        if enabled {
-            matchedGeometryEffect(id: id, in: namespace)
+    func prismCertificatePage() -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            navigationTransition(.crossFade)
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }

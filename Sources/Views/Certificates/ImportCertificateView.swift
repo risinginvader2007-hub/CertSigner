@@ -46,7 +46,6 @@ struct ImportCertificateView: View {
     @State private var errorMessage: String?
     @State private var shakes = 0
     @FocusState private var focused: Field?
-    @State private var importFeedback: PrimaryButton.Feedback?
 
     private var canImport: Bool {
         p12 != nil && profileFile != nil && !nickname.trimmingCharacters(in: .whitespaces).isEmpty
@@ -57,109 +56,66 @@ struct ImportCertificateView: View {
         errorMessage?.localizedCaseInsensitiveContains("password") == true
     }
 
+    /// What the empty place says: the next thing it needs.
+    private var slot: (title: String, symbol: String, tone: Color) {
+        if passwordInvalid { return ("Still locked", "key", Prism.bad) }
+        if p12 == nil { return ("Start with the .p12 file", "doc.badge.plus", Prism.ink) }
+        if profileFile == nil { return ("Now its profile", "doc.badge.plus", Prism.ink) }
+        return ("Unlock it with its password", "key", Prism.ink)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.x5) {
-                    field("Nickname") {
-                        TextField("e.g. Personal Development", text: $nickname)
-                            .focused($focused, equals: .nickname)
-                            .submitLabel(.next)
-                            .onSubmit { focused = .password }
-                            .frame(minHeight: 24)
-                            .focusGlow(focused == .nickname)
-                    }
-
-                    field("Files") {
-                        PrismGroup(cornerRadius: 24) {
-                            FilePickRow(
-                                title: p12?.name ?? "Certificate (.p12)",
-                                subtitle: p12.map { "Certificate · \(Int64($0.data.count).byteString)" } ?? "Tap to choose",
-                                isDone: p12 != nil
-                            ) { openPicker(.p12) }
-                            PrismHairline(inset: 68)
-                            FilePickRow(
-                                title: profileFile?.name ?? "Provisioning profile",
-                                subtitle: profileSubtitle,
-                                isDone: profilePreview != nil
-                            ) { openPicker(.profile) }
+                VStack(alignment: .leading, spacing: 0) {
+                    CertificateSlot(title: slot.title, systemImage: slot.symbol, tone: slot.tone)
+                        .prismEdge()
+                        .onTapGesture {
+                            if p12 == nil { openPicker(.p12) } else if profileFile == nil { openPicker(.profile) } else { focused = .password }
                         }
+                        .accessibilityHidden(true)
+                    PrismGroup {
+                        fileRow("Certificate", name: p12?.name, detail: p12.map { Int64($0.data.count).byteString }, kind: .p12)
+                        fileRow("Profile", name: profileFile?.name, detail: profileDetail, kind: .profile)
                     }
-
-                    field("Password") {
-                        HStack {
-                            Group {
-                                if revealPassword {
-                                    TextField("p12 password", text: $password)
-                                } else {
-                                    SecureField("p12 password", text: $password)
-                                }
-                            }
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($focused, equals: .password)
-                            .submitLabel(.done)
-
-                            Button {
-                                revealPassword.toggle()
-                                Haptics.selection()
-                            } label: {
-                                Image(systemName: revealPassword ? "eye.slash" : "eye")
-                                    .foregroundStyle(Prism.ink2)
-                                    .symbolReplace()
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(revealPassword ? "Hide password" : "Show password")
-                        }
-                        .padding(.trailing, -Space.x2)
-                        .frame(minHeight: 24)
-                        .focusGlow(focused == .password, invalid: passwordInvalid)
-                        .shake(passwordInvalid ? shakes : 0)
-                        if let errorMessage {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "xmark").font(.footnote.weight(.bold))
-                                Text(errorMessage)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Prism.bad)
-                            .padding(.horizontal, Space.x1)
-                            .padding(.top, Space.x1)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                        }
-                    }
-
-                    HStack(alignment: .top, spacing: Space.x3) {
-                        Image(systemName: "lock")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Prism.ink2)
-                        Text("Saved in this iPhone\u{2019}s Keychain. The password and private key never leave the device. Leave the password empty if the .p12 has none.")
-                            .font(Prism.Typeface.footnote)
-                            .foregroundStyle(Prism.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, Space.x1)
-                    .padding(.top, Space.x2)
+                    .padding(.top, Space.x5)
+                    label("Name").padding(.top, Space.x6)
+                    TextField("Personal Development", text: $nickname)
+                        .focused($focused, equals: .nickname)
+                        .submitLabel(.next)
+                        .onSubmit { focused = .password }
+                        .prismField(focused: focused == .nickname)
+                        .prismEdge()
+                        .accessibilityLabel("Name")
+                    label("Password").padding(.top, Space.x5)
+                    passwordField
+                    note.padding(.top, 10)
                 }
                 .padding(.horizontal, Prism.Metrics.margin)
-                .padding(.vertical, Space.x3)
+                .padding(.top, Space.x2)
+                .padding(.bottom, Space.x6)
                 .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: errorMessage)
+                .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: slot.title)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                PrimaryButton(title: "Import Certificate", isLoading: isImporting, feedback: importFeedback) {
+            .background(PrismGround())
+            .prismBottomBar {
+                PrimaryButton(title: errorMessage == nil ? "Import Certificate" : "Try Again", isLoading: isImporting) {
                     Task { await runImport() }
                 }
                 .disabled(!canImport)
-                .shake(passwordInvalid ? 0 : shakes)
-                .prismBottomBar()
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Import Certificate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("Cancel")
+                    .disabled(isImporting)
                 }
             }
             .sheet(isPresented: $showPicker) {
@@ -186,28 +142,87 @@ struct ImportCertificateView: View {
         .onChange(of: password) { _, _ in if passwordInvalid { errorMessage = nil } }
     }
 
-    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Space.x2) {
-            SectionHeader(title)
-            content()
+    private func label(_ title: String) -> some View {
+        Text(title).prismText(.section).foregroundStyle(Prism.ink).padding(.bottom, Space.x2).accessibilityHidden(true)
+    }
+
+    private func fileRow(_ title: String, name: String?, detail: String?, kind: PickTarget) -> some View {
+        Button {
+            openPicker(kind)
+        } label: {
+            PrismRow(title, detail: name == nil ? nil : detail) {
+                PrismValue(text: name ?? "Choose", opens: true)
+            }
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityLabel("\(title), \(name ?? "not chosen")")
+        .accessibilityHint("Opens Files")
+    }
+
+    private var passwordField: some View {
+        HStack(spacing: Space.x3) {
+            Image(systemName: "key").foregroundStyle(Prism.ink2).accessibilityHidden(true)
+            Group {
+                if revealPassword {
+                    TextField("Password", text: $password)
+                } else {
+                    SecureField("Password", text: $password)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focused, equals: .password)
+            .submitLabel(.done)
+            Button {
+                revealPassword.toggle()
+                Haptics.selection()
+            } label: {
+                Image(systemName: revealPassword ? "eye.slash" : "eye")
+                    .foregroundStyle(Prism.ink2)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(revealPassword ? "Hide password" : "Show password")
+            .padding(.trailing, -Space.x3)
+        }
+        .prismField(focused: focused == .password, invalid: passwordInvalid)
+        .prismEdge()
+        .refusal(passwordInvalid ? shakes : 0)
+    }
+
+    @ViewBuilder
+    private var note: some View {
+        if let errorMessage {
+            VStack(alignment: .leading, spacing: Space.x1) {
+                PrismNote(text: errorMessage)
+                if passwordInvalid {
+                    Text("It\u{2019}s the one chosen when the file was exported. Capitals count.")
+                        .prismText(.detail)
+                        .foregroundStyle(Prism.ink2)
+                }
+            }
+            .transition(.opacity)
+        } else {
+            Text("Checked on this iPhone, then kept in its Keychain. Leave it empty if the .p12 has none.")
+                .prismText(.detail)
+                .foregroundStyle(Prism.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
     }
 
-    private var profileSubtitle: String {
-        if let profilePreview {
-            var parts = [profilePreview.type.rawValue]
-            if profilePreview.provisionsAllDevices {
-                parts.append("all devices")
-            } else {
-                parts.append("\(profilePreview.devices.count) device\(profilePreview.devices.count == 1 ? "" : "s")")
-            }
-            if let expiry = profilePreview.expirationDate {
-                let days = Int(ceil(expiry.timeIntervalSinceNow / 86_400))
-                parts.append(days < 0 ? "expired" : "\(days) day\(days == 1 ? "" : "s") left")
-            }
-            return parts.joined(separator: " · ")
+    private var profileDetail: String? {
+        guard let profilePreview else { return nil }
+        var parts = [profilePreview.type.rawValue]
+        parts.append(profilePreview.provisionsAllDevices ? "every device"
+                     : "\(profilePreview.devices.count) \(profilePreview.devices.count == 1 ? "device" : "devices")")
+        if let expiry = profilePreview.expirationDate {
+            let days = Int(ceil(expiry.timeIntervalSinceNow / 86_400))
+            parts.append(days < 0 ? "expired" : "\(days) \(days == 1 ? "day" : "days") left")
         }
-        return profileFile?.name ?? "Tap to choose"
+        return parts.joined(separator: ", ")
     }
 
     private func openPicker(_ kind: PickTarget) {
@@ -300,57 +315,6 @@ struct ImportCertificateView: View {
     private func fail(_ message: String) {
         errorMessage = message
         toasts.show(message, kind: .error) // also plays the error haptic
-        if !reduceMotion { withAnimation(.linear(duration: 0.45)) { shakes += 1 } }
-        importFeedback = .error
-        Task {
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            importFeedback = nil
-        }
-    }
-}
-
-/// One picked file (PrismF-ImportCertificate): a pearl document tile, file name, what it is, and a
-/// Prism check once read (a chevron while still to choose).
-struct FilePickRow: View {
-    let title: String
-    let subtitle: String
-    let isDone: Bool
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Space.x3) {
-                PrismSealTile(systemImage: "doc", side: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Prism.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(subtitle)
-                        .font(Prism.Typeface.footnote)
-                        .foregroundStyle(Prism.ink2)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: Space.x2)
-                Group {
-                    if isDone {
-                        PrismCheck(state: .ok, size: 26)
-                            .transition(.scale(scale: 0.5).combined(with: .opacity))
-                    } else {
-                        PrismChevron()
-                    }
-                }
-                .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: isDone)
-            }
-            .padding(.horizontal, Space.x4)
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityLabel("\(title): \(subtitle)")
-        .accessibilityHint(isDone ? "Choose a different file" : "Choose a file")
+        shakes += 1
     }
 }

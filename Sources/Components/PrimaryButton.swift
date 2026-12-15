@@ -1,50 +1,36 @@
 import SwiftUI
 
-/// The one action-button look in the app (Prism capsule family): a 54 pt capsule. Every primary, secondary and
-/// destructive action (including `ShareLink`s and buttons inside sheets) uses this style, so
-/// shapes, heights and press effects are identical everywhere. Navigation and information are
-/// rows inside a card instead (see `Card`, `ListRow`).
+/// The button family. One solid key per screen; everything else steps back into the page.
 struct AppButtonStyle: ButtonStyle {
     enum Kind {
-        /// Smoked crystal (light) / pearl crystal (dark). One per screen.
+        /// The main action: solid ink, one per screen.
         case primary
-        /// Liquid Glass (iOS 26) / material glass; red label and rim in a red-tinted context.
+        /// A flat tonal fill.
         case secondary
-        /// Destructive confirm: filled red, white label.
+        /// The same flat fill with a red label.
         case destructive
-        /// Quiet action inside a row or card: a faint ink wash, no glass (Re-sign, Get, Retry).
-        case tinted
-        /// Text-only action under a primary (Share IPA, Not Now): ink label, a wash only when pressed.
-        case plain
+        /// On a cover: a pale key that reads on any picture.
+        case cover
+        /// Text that can be tapped: accent, underlined.
+        case text
+        case destructiveText
     }
 
     enum Size {
-        /// Full-width, 52 pt.
+        /// 50 pt, as wide as it is given.
         case regular
-        /// Hugs its label, 34 pt (44 pt hit area): for a single action inside a row or card.
-        case compact
-        /// 44 pt: paired actions side by side.
+        /// 42 pt, for a pair inside a list.
         case medium
-
-        var height: CGFloat {
-            switch self {
-            case .regular: return AppButtonStyle.height
-            case .medium: return Prism.ButtonHeight.medium
-            case .compact: return Prism.ButtonHeight.small
-            }
-        }
+        /// 34 pt, hugs its label (44 pt to touch): the action of one row.
+        case compact
     }
-
-    static let height: CGFloat = Prism.ButtonHeight.large
 
     var kind: Kind = .primary
     var size: Size = .regular
-    /// Brief success / error tint used by `PrimaryButton`'s feedback morph.
-    var feedback: PrimaryButton.Feedback? = nil
     var isLoading = false
 
     func makeBody(configuration: Configuration) -> some View {
-        AppButtonBody(configuration: configuration, kind: kind, size: size, feedback: feedback, isLoading: isLoading)
+        AppButtonBody(configuration: configuration, kind: kind, size: size, isLoading: isLoading)
     }
 }
 
@@ -52,182 +38,124 @@ private struct AppButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let kind: AppButtonStyle.Kind
     let size: AppButtonStyle.Size
-    let feedback: PrimaryButton.Feedback?
     let isLoading: Bool
 
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.themeAccent) private var accent
+    @Environment(\.prismAccent) private var accent
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Secondary actions inside a red-tinted context (destructive glass: red label and rim).
-    private var isDestructiveGlass: Bool { (kind == .secondary || kind == .tinted || kind == .plain) && accent == Theme.danger }
-
-    private var foreground: Color {
-        if !isEnabled && !isLoading { return Prism.ink4 }
-        if feedback != nil || kind == .destructive { return .white }
-        switch kind {
-        case .primary: return Prism.onPrimary
-        case .secondary: return isDestructiveGlass ? Prism.bad : Prism.ink
-        case .destructive: return .white
-        case .tinted, .plain: return isDestructiveGlass ? Prism.bad : Prism.ink
-        }
-    }
-
-    private var usesNativePress: Bool {
-        kind == .secondary && feedback == nil && !reduceTransparency
-    }
+    private var isText: Bool { kind == .text || kind == .destructiveText }
+    private var active: Bool { isEnabled || isLoading }
 
     var body: some View {
-        // Codex's press contract: engagement and compression resolve from the native isPressed,
-        // so a quick tap or a cancelled touch retargets from the current pose (never jumps).
+        // Engagement and compression resolve from the real isPressed, so a quick tap or a cancelled
+        // touch retargets from the pose on screen and never jumps.
         let context = MotionContext(isVisible: true, isSceneActive: scenePhase == .active, reduceMotion: reduceMotion)
-        let pose = PressPose(isPressed: configuration.isPressed && !usesNativePress, isEnabled: isEnabled,
-                             isLoading: isLoading, context: context)
-        configuration.label
-            .font(size == .compact ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-            .tracking(-0.25)
-            .lineLimit(1)
+        let pose = PressPose(isPressed: configuration.isPressed, isEnabled: isEnabled, isLoading: isLoading, context: context)
+        Group {
+            if isText { textLabel(pressed: pose.isEngaged) } else { key(pressed: pose.isEngaged) }
+        }
+        .scaleEffect(pose.allowsCompression && !isText ? 0.965 : 1)
+        .animation(PrismMotion.animation(pose.isEngaged ? .press : .release, reduceMotion: reduceMotion), value: pose)
+        .frame(minHeight: Prism.Metrics.minTarget)
+        .contentShape(Rectangle())
+    }
+
+    private func textLabel(pressed: Bool) -> some View {
+        let color = !active ? Prism.inkDisabled : (kind == .destructiveText ? Prism.bad : accent.text)
+        return configuration.label
+            .labelStyle(KeyLabelStyle())
+            .prismText(.button)
+            .multilineTextAlignment(.leading)
+            .underline(active, color: color.opacity(0.36))
+            .foregroundStyle(color)
+            .opacity(pressed ? 0.55 : 1)
+    }
+
+    private func key(pressed: Bool) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let shape = RoundedRectangle(cornerRadius: radius(large), style: .continuous)
+        return configuration.label
+            .labelStyle(KeyLabelStyle())
+            .prismText(size == .regular ? .button : .keySmall)
+            .lineLimit(large ? 2 : 1)
             .minimumScaleFactor(0.75)
-            .foregroundStyle(foreground)
-            .padding(.horizontal, size == .regular ? Space.x6 : (size == .medium ? 18 : 14))
-            .frame(maxWidth: size == .regular ? .infinity : nil)
-            .frame(height: size.height)
-            .background { surface(pressed: pose.isEngaged) }
-            .contentShape(Capsule())
-            .scaleEffect(pose.allowsCompression ? 0.97 : 1)
-            .animation(PrismMotion.animation(pose.isEngaged ? .press : .release, reduceMotion: reduceMotion), value: pose)
-            .frame(minHeight: Prism.Metrics.minTarget)
-            .contentShape(Rectangle())
+            .foregroundStyle(ink)
+            .padding(.horizontal, size == .regular ? 16 : 13)
+            .padding(.vertical, large ? 8 : 0)
+            .frame(maxWidth: size == .compact ? nil : .infinity, minHeight: height(large))
+            .background { surface(shape, pressed: pressed) }
+            .overlay {
+                if contrast == .increased && active && kind != .primary && kind != .cover {
+                    shape.strokeBorder(ink.opacity(0.6), lineWidth: 1)
+                }
+            }
+            .contentShape(shape)
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect(.highlight)
+    }
+
+    private func height(_ large: Bool) -> CGFloat {
+        switch size {
+        case .regular: return large ? 60 : 50
+        case .medium: return large ? 56 : 42
+        case .compact: return large ? 50 : 34
+        }
+    }
+
+    private func radius(_ large: Bool) -> CGFloat {
+        switch size {
+        case .regular: return large ? 17 : Prism.Radius.key
+        case .medium: return large ? 16 : Prism.Radius.keyMedium
+        case .compact: return large ? 14 : Prism.Radius.keySmall
+        }
+    }
+
+    private var ink: Color {
+        guard active else { return Prism.inkDisabled }
+        switch kind {
+        case .primary: return Prism.onKey
+        case .destructive: return Prism.bad
+        case .cover: return Prism.rgb(0x171616)
+        default: return Prism.ink
+        }
     }
 
     @ViewBuilder
-    private func surface(pressed: Bool) -> some View {
+    private func surface(_ shape: RoundedRectangle, pressed: Bool) -> some View {
         let dark = scheme == .dark
-        if !isEnabled && !isLoading && kind == .plain {
-            Color.clear
-        } else if !isEnabled && !isLoading {
-            Capsule().fill(Prism.well)
-                .overlay(Capsule().strokeBorder(Prism.line, lineWidth: 0.75))
-        } else if let feedback {
-            filled(feedback == .success ? Prism.ok : Prism.bad, pressed: pressed)
+        if !active {
+            shape.fill(Prism.fillDisabled)
+        } else if kind == .primary || kind == .cover {
+            shape
+                .fill(kind == .cover ? AnyShapeStyle(Prism.coverKey)
+                                     : AnyShapeStyle(LinearGradient(colors: [Prism.keyTop, Prism.keyBottom], startPoint: .top, endPoint: .bottom)))
+                .overlay {
+                    // The lit top edge; gone while the key is down.
+                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark || kind == .cover ? 1 : 0.22), location: 0),
+                                                              .init(color: .white.opacity(0), location: 0.22)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
+                        .opacity(pressed ? 0 : 1)
+                }
+                .overlay { shape.fill(.black.opacity(pressed ? (dark || kind == .cover ? 0.11 : 0.3) : 0)) }
+                .shadow(color: dark ? .black.opacity(0.5) : Prism.rgb(0x362E26).opacity(0.30), radius: pressed ? 0 : 1, y: pressed ? 0 : 1)
         } else {
-            switch kind {
-            case .destructive:
-                filled(Prism.bad, pressed: pressed, gradient: [Prism.rgb(0xEE5566), Prism.rgb(0xC8243A)])
-            case .secondary:
-                Capsule().fill(Color.clear)
-                    .prismGlass(in: Capsule(), interactive: true)
-                    .overlay {
-                        if isDestructiveGlass { Capsule().strokeBorder(Prism.bad.opacity(0.45), lineWidth: 1) }
-                    }
-                    .overlay(Capsule().fill(Color.black.opacity(pressed ? (dark ? 0.12 : 0.04) : 0)))
-            case .plain:
-                Capsule().fill(Prism.ink.opacity(pressed ? 0.07 : 0))
-            case .tinted:
-                Capsule().fill(isDestructiveGlass ? Prism.bad.opacity(0.10) : Prism.ink.opacity(dark ? 0.10 : 0.065))
-                    .overlay(Capsule().strokeBorder(isDestructiveGlass ? Prism.bad.opacity(0.3) : Prism.line, lineWidth: 0.5))
-                    .overlay(Capsule().fill(Prism.ink.opacity(pressed ? 0.06 : 0)))
-            case .primary:
-                primaryCrystal(dark: dark, pressed: pressed)
-            }
+            shape.fill(pressed ? Prism.fillPressed : Prism.fill)
         }
-    }
-
-    /// Primary: smoked crystal (light) / pearl crystal (dark) — PRISM-SPEC `.bt.pri`. A quiet body
-    /// with a top inner highlight, a spectral tint only inside the lower-right rim (light leaving
-    /// the crystal) and a soft projected caustic beneath. Pressed: shadow contracts, caustic dims.
-    @ViewBuilder
-    private func primaryCrystal(dark: Bool, pressed: Bool) -> some View {
-        let showsSpectrum = !reduceTransparency && contrast != .increased
-        ZStack {
-            if showsSpectrum {
-                // Projected caustic under the lower edge (screen in dark, multiply in light).
-                Capsule()
-                    .fill(LinearGradient(colors: Prism.spectrum, startPoint: .leading, endPoint: .trailing))
-                    .frame(height: size == .regular ? 18 : 14)
-                    .padding(.horizontal, 24)
-                    .blur(radius: size == .regular ? 13 : 8)
-                    .opacity((dark ? 0.42 : 0.26) * (pressed ? 0.45 : 1))
-                    .blendMode(dark ? .screen : .multiply)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .offset(y: size == .regular ? 12 : 8)
-            }
-            Capsule().fill(LinearGradient(
-                colors: dark ? [.white, Prism.rgb(0xEEF1F8), Prism.rgb(0xDCE1EC)]
-                             : [Prism.rgb(0x2A3350), Prism.rgb(0x141A2E), Prism.rgb(0x0A0E1B)],
-                startPoint: .top, endPoint: .bottom))
-                .shadow(color: dark ? .black.opacity(0.5) : Prism.rgb(0x0A0E1B).opacity(0.28), radius: 1, x: 0, y: 1)
-                .shadow(color: dark ? .black.opacity(pressed ? 0.6 : 0.75) : Prism.rgb(0x0A0E1B).opacity(pressed ? 0.35 : 0.5),
-                        radius: pressed ? 5 : 11, x: 0, y: pressed ? 3 : 9)
-            if !dark {
-                // Light catches the upper half of the smoked crystal.
-                Capsule().fill(LinearGradient(stops: [
-                    .init(color: .white.opacity(0.14), location: 0),
-                    .init(color: .white.opacity(0.02), location: 0.46),
-                    .init(color: .clear, location: 0.5)
-                ], startPoint: .top, endPoint: .bottom))
-            }
-            // Top inner highlight and lower inner edge (thickness).
-            Capsule().strokeBorder(LinearGradient(stops: [
-                .init(color: .white.opacity(dark ? 1 : (pressed ? 0.16 : 0.30)), location: 0),
-                .init(color: .white.opacity(0), location: 0.18),
-                .init(color: .clear, location: 0.85),
-                .init(color: (dark ? Prism.rgb(0x0C1222).opacity(0.16) : Color.black.opacity(0.4)), location: 1)
-            ], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            if showsSpectrum {
-                Capsule().strokeBorder(AngularGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: Prism.spectrum[6], location: 0.045),
-                    .init(color: Prism.spectrum[4], location: 0.095),
-                    .init(color: Prism.spectrum[3], location: 0.14),
-                    .init(color: Prism.spectrum[1], location: 0.185),
-                    .init(color: Prism.spectrum[0], location: 0.22),
-                    .init(color: .clear, location: 0.285),
-                    .init(color: .clear, location: 1)
-                ], center: .center, angle: .degrees(-20)), lineWidth: 1)
-                .opacity(0.42)
-            }
-            if pressed {
-                Capsule().fill(Color.black.opacity(dark ? 0.06 : 0.18)).blendMode(.multiply)
-            }
-        }
-    }
-
-    private func filled(_ tone: Color, pressed: Bool, gradient: [Color]? = nil) -> some View {
-        ZStack {
-            Capsule().fill(LinearGradient(colors: gradient ?? [tone, tone], startPoint: .top, endPoint: .bottom))
-            Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
-                .opacity(pressed ? 0.5 : 1)
-            PrismRim(shape: Capsule()).opacity(0.5)
-        }
-        .shadow(color: tone.opacity(0.35), radius: pressed ? 4 : 10, x: 0, y: pressed ? 2 : 6)
     }
 }
 
-/// Press feedback for a tap row inside a card: a faint highlight, no scale (so the card's
-/// clipped edge never shifts and no corner peeks out).
-struct RowPressStyle: ButtonStyle {
-    /// Rows highlight instead of compressing (scale 1); the pose still gates on enabled/scene state.
+/// Icon and title, 8 pt apart.
+private struct KeyLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        PrismPressStyle(scale: 1) { configuration, pose in
-            configuration.label
-                .overlay(Prism.ink.opacity(pose.isEngaged ? 0.06 : 0).allowsHitTesting(false))
+        HStack(spacing: Space.x2) {
+            configuration.icon.imageScale(.medium)
+            configuration.title
         }
-        .makeBody(configuration: configuration)
-    }
-}
-
-extension View {
-    /// A button placed directly in a List/Form section: no row card behind it (so the card above
-    /// keeps its rounded corners), no insets, a little vertical breathing room.
-    func buttonRow() -> some View {
-        listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: Space.x1, leading: 0, bottom: Space.x1, trailing: 0))
-            .listRowSeparator(.hidden)
     }
 }
 
@@ -237,30 +165,43 @@ extension ButtonStyle where Self == AppButtonStyle {
     }
 }
 
-/// A full-width action button in `AppButtonStyle`, with an optional icon, loading spinner and a
-/// brief success / error morph.
-struct PrimaryButton: View {
-    /// `filled` = primary, `tinted` = secondary, `destructive` = red fill.
-    enum Style { case filled, tinted, destructive }
-    /// Brief morph after an action: green check or red cross.
-    enum Feedback: Equatable { case success, error }
+/// Press feedback for a whole row: a faint wash that reaches a little past the text. No scale, so
+/// nothing in a list shifts.
+struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PrismPressStyle(scale: 1) { configuration, pose in
+            configuration.label
+                .contentShape(Rectangle())
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Prism.ink.opacity(pose.isEngaged ? 0.07 : 0))
+                        .padding(.horizontal, -10)
+                }
+        }
+        .makeBody(configuration: configuration)
+    }
+}
 
+/// Compresses an object you can pick up (a certificate, a cover).
+struct PressableButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.965
+
+    func makeBody(configuration: Configuration) -> some View {
+        PrismPressStyle(scale: scale) { configuration, _ in configuration.label }
+            .makeBody(configuration: configuration)
+    }
+}
+
+/// A full-width key with an optional symbol and a loading state.
+struct PrimaryButton: View {
     let title: String
     var systemImage: String? = nil
-    var style: Style = .filled
-    var isLoading: Bool = false
-    var feedback: Feedback? = nil
+    var kind: AppButtonStyle.Kind = .primary
+    var isLoading = false
+    /// Off when the action itself ends in a haptic.
     var playsActivationHaptic = true
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var kind: AppButtonStyle.Kind {
-        switch style {
-        case .filled: return .primary
-        case .tinted: return .secondary
-        case .destructive: return .destructive
-        }
-    }
 
     var body: some View {
         Button {
@@ -270,23 +211,60 @@ struct PrimaryButton: View {
         } label: {
             HStack(spacing: Space.x2) {
                 if isLoading {
-                    ProgressView().tint(kind == .secondary ? nil : (kind == .primary ? Prism.onPrimary : .white))
-                } else if let feedback {
-                    Image(systemName: feedback == .success ? "checkmark" : "xmark")
-                        .fontWeight(.bold)
-                        .symbolBounce(value: feedback)
-                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                    ProgressView().tint(kind == .primary ? Prism.onKey : Prism.ink)
                 } else if let systemImage {
                     Image(systemName: systemImage)
-                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
                 Text(title)
             }
         }
-        .buttonStyle(AppButtonStyle(kind: kind, feedback: feedback, isLoading: isLoading))
+        .buttonStyle(AppButtonStyle(kind: kind, isLoading: isLoading))
         .disabled(isLoading)
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: isLoading)
-        .animation(PrismMotion.animation(.success, reduceMotion: reduceMotion), value: feedback)
         .accessibilityLabel(title)
+    }
+}
+
+/// Two keys side by side, the first one wider. They stack at accessibility text sizes.
+struct KeyPair<Lead: View, Other: View>: View {
+    var weights: (CGFloat, CGFloat) = (1.5, 1)
+    @ViewBuilder var lead: Lead
+    @ViewBuilder var other: Other
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 10) { lead; other }
+        } else {
+            WeightedRow(weights: [weights.0, weights.1], spacing: Space.x2) { lead; other }
+        }
+    }
+}
+
+/// Splits its width by weight, the way the approved key rows do.
+private struct WeightedRow: Layout {
+    let weights: [CGFloat]
+    let spacing: CGFloat
+
+    private func widths(_ count: Int, total: CGFloat) -> [CGFloat] {
+        let used = (0..<count).map { $0 < weights.count ? weights[$0] : 1 }
+        let room = max(0, total - spacing * CGFloat(max(0, count - 1)))
+        let sum = max(used.reduce(0, +), 0.001)
+        return used.map { room * $0 / sum }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let total = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 50)).width
+        let w = widths(subviews.count, total: total)
+        let height = zip(subviews, w).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: total, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(subviews.count, total: bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .init(width: width, height: bounds.height))
+            x += width + spacing
+        }
     }
 }

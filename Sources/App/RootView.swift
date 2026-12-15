@@ -15,15 +15,12 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var queue: SigningQueue
     @AppStorage(SettingsKeys.appearance) private var appearance: AppearanceOption = .system
-    /// The selected accent's id (original accents keep their old stored value as their id).
+    /// The selected accent's id. Ids from before 2.0 still resolve.
     @AppStorage(SettingsKeys.accent) private var accent = Accent.defaultID
-    /// Live theme colours: fades every view together when the accent changes.
     @StateObject private var theme = ThemeStore(accent: Accent.resolve(id: UserDefaults.standard.string(forKey: SettingsKeys.accent)))
     @Environment(\.scenePhase) private var scenePhase
-    /// The animated intro plays once, on first launch.
+    /// The intro plays once, on first launch.
     @AppStorage("ui.introSeen") private var introSeen = false
-    /// Settings → Background light: the accent tints the ground's key light.
-    @AppStorage(SettingsKeys.backgroundAnimation) private var backgroundLight = true
     @ObservedObject private var updates = UpdateService.shared
 
     var body: some View {
@@ -31,29 +28,23 @@ struct RootView: View {
             .overlay {
                 if !introSeen {
                     IntroOverlay {
-                        withAnimation(.easeOut(duration: Motion.standard)) { introSeen = true }
+                        withAnimation(PrismMotion.animation(.appearance)) { introSeen = true }
                     }
                     .transition(.opacity)
                     .zIndex(10)
                 }
             }
-            // Prism has no accent chrome: controls, links and selection are ink. The user's accent
-            // colours the ground's key light (PrismGround), so the setting keeps a visible effect.
-            .tint(Prism.ink)
+            .tint(theme.accent.text)
             .toggleStyle(PrismToggleStyle())
-            .environment(\.themeAccent, Prism.ink)
-            .environment(\.themeGradient, Prism.spectrum)
-            .environment(\.prismKeyLight, backgroundLight ? theme.accent : nil)
-            .environment(\.themeFade, theme.fade)
-            .environment(\.themeOnAccent, theme.onAccent)
+            .environment(\.prismAccent, theme.accent)
             .environmentObject(theme)
+            .background(AppearanceAnchor(option: appearance))
             .onChange(of: accent) { _, newValue in theme.apply(Accent.resolve(id: newValue)) }
+            .onChange(of: appearance) { _, option in AppearanceSwitch.apply(option) }
             .onChange(of: scenePhase) { _, phase in
-                AuroraClock.shared.setRunning(phase == .active)
                 // Back in the foreground: quiet update check (throttled to once a minute).
                 if phase == .active { Task { await updates.checkIfDue() } }
             }
-            .preferredColorScheme(appearance.colorScheme)
             .modifier(ToastHost(center: toasts))
             .sheet(isPresented: $importer.showCertificateImport) {
                 ImportCertificateView()
@@ -73,6 +64,7 @@ struct RootView: View {
                     .sheetChrome()
             }
             .onOpenURL { url in handleIncoming(url) }
+            .task { await PrismOptics.prewarm() }
             .task {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 // "Updated to build N" after an in-app update, then the check for a newer one (when due).
@@ -140,6 +132,18 @@ private func tabScreen(_ tab: AppTab) -> some View {
     }
 }
 
+private struct TabVisibleKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False on the tabs that are kept alive behind the current one.
+    var tabVisible: Bool {
+        get { self[TabVisibleKey.self] }
+        set { self[TabVisibleKey.self] = newValue }
+    }
+}
+
 /// Native TabView: the system Liquid Glass bar, correct safe areas and keyboard handling,
 /// and the Search tab rendered as its own glass button.
 private struct TabShell: View {
@@ -150,24 +154,24 @@ private struct TabShell: View {
     var body: some View {
         TabView(selection: $router.tab) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
-                tabScreen(.home).environment(\.auroraActive, router.tab == .home)
+                tabScreen(.home).environment(\.tabVisible, router.tab == .home)
             }
             Tab(AppTab.library.title, systemImage: AppTab.library.systemImage, value: AppTab.library) {
-                tabScreen(.library).environment(\.auroraActive, router.tab == .library)
+                tabScreen(.library).environment(\.tabVisible, router.tab == .library)
             }
             .badge(signedApps.attentionCount)
             Tab(AppTab.sources.title, systemImage: AppTab.sources.systemImage, value: AppTab.sources) {
-                tabScreen(.sources).environment(\.auroraActive, router.tab == .sources)
+                tabScreen(.sources).environment(\.tabVisible, router.tab == .sources)
             }
             Tab(AppTab.settings.title, systemImage: AppTab.settings.systemImage, value: AppTab.settings) {
-                tabScreen(.settings).environment(\.auroraActive, router.tab == .settings)
+                tabScreen(.settings).environment(\.tabVisible, router.tab == .settings)
             }
             // The system tab bar (iOS 26+) can't take a custom view, and an empty badge isn't
             // guaranteed to be drawn (build 102: no dot seen). A count badge is the one form every
             // iOS version draws — the same API as the Library tab's count.
             .badge(updates.showsDot ? 1 : 0)
             Tab(value: AppTab.search, role: .search) {
-                tabScreen(.search)
+                tabScreen(.search).environment(\.tabVisible, router.tab == .search)
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

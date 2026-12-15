@@ -3,12 +3,40 @@ import UIKit
 import XCTest
 @testable import CertSigner
 
-/// Native simulator renders of every Prism screen and state for visual review against
-/// design-lab/shots/PrismF-*.png. Fictional data only (no real certificates, team IDs or UDIDs).
-/// Runs only when CS_SCREENSHOTS names an output folder (set by .github/workflows/signing-test.yml);
-/// every image is also attached to the test result.
+/// Renders every screen in the simulator, to be looked at beside the approved Round 8 images. All names
+/// are made up (no real certificates, team IDs or UDIDs). Runs only when CS_SCREENSHOTS names a folder
+/// (set by .github/workflows/signing-test.yml).
 @MainActor
 final class PrismScreenshotTests: XCTestCase {
+    /// The stores every screen reads, filled with made-up data in their own folder.
+    private struct World {
+        let certificates: CertificateStore
+        let library: LibraryStore
+        let signedApps: SignedAppsStore
+        let queue: SigningQueue
+        let sources: RepositoryStore
+        let toasts = ToastCenter()
+        let router = TabRouter()
+        let importer = ImportCoordinator()
+
+        init(documents: URL, defaults: UserDefaults) {
+            certificates = CertificateStore(documents: documents, defaults: defaults)
+            library = LibraryStore(documents: documents)
+            signedApps = SignedAppsStore(documents: documents, defaults: defaults)
+            sources = RepositoryStore(documents: documents, refreshesOnLaunch: false)
+            queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
+                                 documents: documents, automaticallyProcesses: false)
+        }
+
+        func around<V: View>(_ view: V) -> some View {
+            view.tint(Accent(.aurora).text)
+                .toggleStyle(PrismToggleStyle())
+                .environmentObject(certificates).environmentObject(library).environmentObject(signedApps)
+                .environmentObject(queue).environmentObject(sources).environmentObject(ServerCertificateStore())
+                .environmentObject(toasts).environmentObject(router).environmentObject(importer)
+        }
+    }
+
     private var output: URL!
     private var documents: URL!
     private var suite = ""
@@ -22,7 +50,6 @@ final class PrismScreenshotTests: XCTestCase {
         documents = FileManager.default.temporaryDirectory.appendingPathComponent("prism-shots-\(UUID().uuidString)", isDirectory: true)
         suite = "certsigner.prism-shots.\(UUID().uuidString)"
         UserDefaults.standard.set(true, forKey: "ui.introSeen")
-        try makeFixtures()
     }
 
     override func tearDown() async throws {
@@ -30,260 +57,291 @@ final class PrismScreenshotTests: XCTestCase {
         if let documents { try? FileManager.default.removeItem(at: documents) }
     }
 
+    private func world(empty: Bool = false) throws -> World {
+        if empty { try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true) } else { try makeFixtures() }
+        return World(documents: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    }
+
     // MARK: Shots
 
-    func testHomeLightAndDark() async throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let certificates = CertificateStore(documents: documents, defaults: defaults)
-        let library = LibraryStore(documents: documents)
-        let signedApps = SignedAppsStore(documents: documents, defaults: defaults)
-        let toasts = ToastCenter()
-        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
-                                 documents: documents, automaticallyProcesses: false)
-        XCTAssertNotNil(certificates.active, "fixture certificate is active")
-        XCTAssertEqual(signedApps.apps.count, 6, "fixture signed apps load")
-        let root = RootView()
-            .environmentObject(certificates)
-            .environmentObject(library)
-            .environmentObject(signedApps)
-            .environmentObject(queue)
-            .environmentObject(ServerCertificateStore())
-            .environmentObject(toasts)
-            .environmentObject(TabRouter())
-            .environmentObject(ImportCoordinator())
-            .environmentObject(RepositoryStore())
-        try await capture(root, name: "Home-Light", style: .light)
-        try await capture(root, name: "Home-Dark", style: .dark)
-    }
-
-    func testSigningInstrumentStates() async throws {
-        for style in [UIUserInterfaceStyle.light, .dark] {
-            let suffix = style == .dark ? "Dark" : "Light"
-            try await capture(instrument(.measured(0.64), stage: .signing, status: "Packaging…"),
-                              name: "Signing-\(suffix)", style: style)
-            try await capture(instrument(.indeterminate, stage: .signing, status: "Signing with your certificate…"),
-                              name: "SigningIndeterminate-\(suffix)", style: style)
-            try await capture(instrument(nil, stage: .packaging, status: "Saved to Signed Apps", title: "Tidepool is signed"),
-                              name: "SigningDone-\(suffix)", style: style)
+    /// The whole app with its real tab bar, on every tab.
+    func testTabs() async throws {
+        let world = try world()
+        XCTAssertNotNil(world.certificates.active, "the fixture certificate is active")
+        XCTAssertEqual(world.signedApps.apps.count, 7, "the fixture apps load")
+        for (tab, name) in [(AppTab.home, "Home"), (.library, "Library"), (.sources, "Sources"), (.settings, "Settings"), (.search, "Search")] {
+            world.router.tab = tab
+            try await both(world.around(RootView()), name, end: tab != .search)
         }
     }
 
-    /// Every migrated screen, light and dark, on the same fictional fixtures. Sheets are rendered
-    /// as their root view inside a NavigationStack (the sheet chrome itself is the system's).
-    func testScreensLightAndDark() async throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let certificates = CertificateStore(documents: documents, defaults: defaults)
-        let library = LibraryStore(documents: documents)
-        let signedApps = SignedAppsStore(documents: documents, defaults: defaults)
-        let toasts = ToastCenter()
-        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
-                                 documents: documents, automaticallyProcesses: false)
-        let certificateID = try XCTUnwrap(certificates.active?.id)
-        let appID = try XCTUnwrap(signedApps.apps.first?.id)
+    func testPages() async throws {
+        let world = try world()
+        let certificate = try XCTUnwrap(world.certificates.active?.id), app = try XCTUnwrap(world.signedApps.apps.first?.id)
+        let repo = try XCTUnwrap(world.sources.repositories.first), listed = try XCTUnwrap(repo.apps.first)
+        func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }) }
+        try await both(page(CertificatesView()), "Certificates")
+        try await both(page(CertificateDetailView(certificateID: certificate)), "CertificateDetail", end: true)
+        try await both(page(SignedAppDetailView(appID: app)), "AppDetail", end: true)
+        try await both(page(RepositoryView(repoID: repo.id)), "SourceDetail")
+        try await both(page(SourceAppDetailView(repoID: repo.id, appID: listed.id)), "SourceApp", end: true)
+        try await both(page(AllSourceAppsView()), "AllApps")
+        try await both(page(AppearanceView()), "Appearance", end: true)
+        try await both(page(AppIconView.Picker()), "AppIcon")
+        try await both(page(StorageView()), "Storage", end: true)
+        try await both(page(StorageCategoryView(category: .signed)), "StorageSigned")
+        try await both(page(InstallSettingsView()), "InstallSettings", end: true)
+        try await both(page(CustomServerCertificateView()), "ServerCertificate")
+        try await both(page(DeviceIDView()), "DeviceID")
+        try await both(page(PrivacyView()), "Privacy")
+    }
 
-        // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
-        func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
-            // Same root environment as RootView: ink tint and Prism toggles.
-            AnyView(Group { if pushed { NavigationStack { view } } else { view } }
-                .tint(Prism.ink)
-                .toggleStyle(PrismToggleStyle())
-                .environmentObject(certificates)
-                .environmentObject(library)
-                .environmentObject(signedApps)
-                .environmentObject(queue)
-                .environmentObject(ServerCertificateStore())
-                .environmentObject(toasts)
-                .environmentObject(TabRouter())
-                .environmentObject(ImportCoordinator())
-                .environmentObject(RepositoryStore()))
-        }
+    func testSheets() async throws {
+        let world = try world()
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first)
+        try await both(world.around(SignAppSheet(app: app)), "ReviewAndSign", end: true)
+        try await both(world.around(ImportCertificateView()), "ImportCertificate")
+        try await both(world.around(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker")
+        try await both(world.around(AddSourceSheet()), "AddSource")
+        try await both(world.around(UpdateSheet()), "Update")
+        try await both(world.around(CustomBlendSheet { _, _ in }), "CustomBlend")
+    }
 
-        let screens: [(String, AnyView)] = [
-            ("Library", screen(LibraryView())),
-            ("AppDetail", screen(SignedAppDetailView(appID: appID), pushed: true)),
-            ("Certificates", screen(CertificatesView(), pushed: true)),
-            ("CertificateDetail", screen(CertificateDetailView(certificateID: certificateID), pushed: true)),
-            ("ImportCertificate", screen(ImportCertificateView())),
-            ("Sources", screen(SourcesView())),
-            ("AddSource", screen(AddSourceSheet())),
-            ("Search", screen(SearchView())),
-            ("Settings", screen(SettingsView())),
-            ("InstallSettings", screen(InstallSettingsView(), pushed: true)),
-            ("Update", screen(UpdateSheet()))
+    func testSigningStates() async throws {
+        let icon = Self.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8])
+        let states: [(String, SigningArcState, Double)] = [
+            ("Unpacking", SigningArcState(step: .unpacking, progress: 0.19, isEstimated: false, failed: false, isCommitted: false), 0.19),
+            ("Signing", SigningArcState(step: .signing, progress: 0.5, isEstimated: true, failed: false, isCommitted: false), 0.37),
+            ("Signed", .finished, 1), ("Stopped", .stopped(at: .packaging, share: 0.55), 0.93)
         ]
-        for (name, view) in screens {
-            try await capture(view, name: "\(name)-Light", style: .light)
-            try await capture(view, name: "\(name)-Dark", style: .dark)
+        for (name, state, share) in states {
+            let view = SigningInstrument(state: state, share: share, icon: icon, name: "Tidepool")
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(Prism.Metrics.margin).background(PrismGround(tone: .work))
+            try await both(view, "Instrument\(name)")
         }
     }
 
-    /// Empty library (no signed apps, no certificate): the empty state and its two actions.
-    func testEmptyStates() async throws {
-        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("prism-empty-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: empty) }
-        let emptySuite = "certsigner.prism-empty.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: emptySuite))
-        defer { defaults.removePersistentDomain(forName: emptySuite) }
-        let certificates = CertificateStore(documents: empty, defaults: defaults)
-        let library = LibraryStore(documents: empty)
-        let signedApps = SignedAppsStore(documents: empty, defaults: defaults)
-        let toasts = ToastCenter()
-        let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
-                                 documents: empty, automaticallyProcesses: false)
-        XCTAssertTrue(signedApps.apps.isEmpty)
-        // Tab roots and sheets own their NavigationStack; pushed screens (pushed: true) get one here.
-        func screen<V: View>(_ view: V, pushed: Bool = false) -> AnyView {
-            // Same root environment as RootView: ink tint and Prism toggles.
-            AnyView(Group { if pushed { NavigationStack { view } } else { view } }
-                .tint(Prism.ink)
-                .toggleStyle(PrismToggleStyle())
-                .environmentObject(certificates)
-                .environmentObject(library)
-                .environmentObject(signedApps)
-                .environmentObject(queue)
-                .environmentObject(ServerCertificateStore())
-                .environmentObject(toasts)
-                .environmentObject(TabRouter())
-                .environmentObject(ImportCoordinator())
-                .environmentObject(RepositoryStore()))
+    /// Nothing signed, no certificate, no source.
+    func testEmptyScreens() async throws {
+        let world = try world(empty: true)
+        XCTAssertTrue(world.signedApps.apps.isEmpty)
+        for (tab, name) in [(AppTab.home, "HomeEmpty"), (.library, "LibraryEmpty"), (.sources, "SourcesEmpty"), (.settings, "SettingsEmpty")] {
+            world.router.tab = tab
+            try await both(world.around(RootView()), name)
         }
-        for (name, view) in [("LibraryEmpty", screen(LibraryView())),
-                             ("CertificatesEmpty", screen(CertificatesView(), pushed: true))] {
-            try await capture(view, name: "\(name)-Light", style: .light)
-            try await capture(view, name: "\(name)-Dark", style: .dark)
+        try await both(world.around(NavigationStack { CertificatesView() }), "CertificatesEmpty")
+    }
+
+    /// The largest text people set. Everything has to stay readable and reachable.
+    func testLargeText() async throws {
+        let world = try world()
+        let certificate = try XCTUnwrap(world.certificates.active?.id)
+        for (tab, name) in [(AppTab.home, "Home"), (.library, "Library"), (.sources, "Sources"), (.settings, "Settings")] {
+            world.router.tab = tab
+            try await shoot(world.around(RootView()).environment(\.dynamicTypeSize, .accessibility3), "\(name)-Large", .light, end: true)
+        }
+        let pages: [(String, AnyView)] = [("CertificateDetail", AnyView(CertificateDetailView(certificateID: certificate))), ("Storage", AnyView(StorageView())),
+                                          ("Appearance", AnyView(AppearanceView()))]
+        for (name, view) in pages {
+            try await shoot(world.around(NavigationStack { view }).environment(\.dynamicTypeSize, .accessibility3), "\(name)-Large", .dark, end: true)
         }
     }
 
     func testComponentGallery() async throws {
         let gallery = ScrollView {
             VStack(alignment: .leading, spacing: Space.x4) {
-                Text("Buttons").font(Prism.Typeface.section).foregroundStyle(Prism.ink2)
                 Button { } label: { Label("Install Tidepool", systemImage: "arrow.down.to.line") }.buttonStyle(.app(.primary))
-                Button { } label: { Label("Share IPA", systemImage: "square.and.arrow.up") }.buttonStyle(.app(.secondary))
+                KeyPair {
+                    Button("Install") { }.buttonStyle(.app(.primary))
+                } other: {
+                    Button("Share") { }.buttonStyle(.app(.secondary))
+                }
                 Button("Remove Certificate") { }.buttonStyle(.app(.destructive))
                 Button("Disabled") { }.buttonStyle(.app(.primary)).disabled(true)
                 HStack {
                     Button("Switch") { }.buttonStyle(.app(.secondary, size: .compact))
                     Button("Manage") { }.buttonStyle(.app(.primary, size: .compact))
+                    Button("Skip") { }.buttonStyle(.app(.text))
                 }
                 PrimaryButton(title: "Signing", isLoading: true) { }
-                Text("Status").font(Prism.Typeface.section).foregroundStyle(Prism.ink2)
-                HStack {
-                    PrismStatusPill(text: "Valid", tone: .ok)
-                    PrismStatusPill(text: "Expiring soon", tone: .warn, systemImage: "clock")
-                    PrismStatusPill(text: "Expired", tone: .bad, systemImage: "xmark")
+                ProgressBar(progress: 0.62)
+                PrismWaitingBar()
+                HStack(spacing: Space.x4) {
+                    ForEach([PrismCheck.Kind.ok, .warn, .bad, .wait, .now], id: \.self) { PrismCheck(state: $0) }
                 }
-                Text("Surfaces").font(Prism.Typeface.section).foregroundStyle(Prism.ink2)
-                Text("Content glass (M1)").padding(Space.x4).frame(maxWidth: .infinity, alignment: .leading).prismContent()
-                Text("Functional glass (M2)").padding(Space.x4).frame(maxWidth: .infinity, alignment: .leading)
-                    .prismGlass(in: Capsule())
-                PrismLens(lifted: true).frame(height: 44)
+                PrismReadout(figure: "212", eyebrow: "Days", title: "until it expires", detail: "15 July 2027")
+                PrismStatement("Nothing here", message: "An empty place says what to do next.")
+                PrismNote(text: "The profile doesn\u{2019}t include this iPhone.")
+                PrismGroup("Rows") {
+                    PrismRow("Storage", value: "142 MB", opens: true)
+                    PrismRow("Remove my certificate", tint: Prism.bad)
+                }
             }
             .padding(Prism.Metrics.margin)
             .padding(.top, 60)
         }
         .background(PrismGround())
-        try await capture(gallery, name: "Components-Light", style: .light)
-        try await capture(gallery, name: "Components-Dark", style: .dark)
+        try await both(gallery, "Components")
+    }
+
+    // MARK: Layout
+
+    /// Regression: the last control of a certificate's page stood under the tab bar.
+    func testContentEndsAboveTheTabBar() async throws {
+        let world = try world()
+        world.router.tab = .settings
+        let window = try present(world.around(RootView()), .light)
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let bar = try XCTUnwrap(Self.all(UITabBar.self, in: window).first { !$0.isHidden && $0.window != nil }, "the system tab bar is on screen")
+        let top = bar.convert(bar.bounds, to: window).minY
+        let scroll = try XCTUnwrap(Self.pageScroll(in: window))
+        Self.scrollToEnd(scroll)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let end = scroll.convert(CGPoint(x: 0, y: scroll.contentSize.height), to: window).y
+        XCTAssertLessThanOrEqual(end, top + 1, "the page's end scrolls clear of the bar")
     }
 
     // MARK: Rendering
 
-    private func instrument(_ quantity: SigningPresentation.Quantification?, stage: SigningPresentation.Stage,
-                            status: String, title: String = "Tidepool") -> some View {
-        let attempt = UUID()
-        let session = SigningMotionSession(attempt: attempt)
-        // Reduce Motion context: the ring lands on the value without a running curve, so the frame
-        // is deterministic. Success still needs the committed result.
-        let context = MotionContext(isVisible: true, isSceneActive: true, reduceMotion: true)
-        let now = ProcessInfo.processInfo.systemUptime
-        if let quantity {
-            session.receive(.init(attempt: attempt, sequence: 1, event: .progress(stage, quantity)),
-                            at: now, in: context, hapticsEnabled: false)
-        } else {
-            session.receive(.init(attempt: attempt, sequence: 1, event: .progress(.packaging, .measured(0.9))),
-                            at: now, in: context, hapticsEnabled: false)
-            session.receive(.init(attempt: attempt, sequence: 2, event: .committed(CommittedSigningResult(signedAppID: UUID()))),
-                            at: now, in: context, hapticsEnabled: false)
-        }
-        return ScrollView {
-            PrismSigningRing(session: session, context: context, title: title, status: status) {
-                AppIconView(image: Self.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8]), name: "Tidepool", size: 104)
-            }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, 80)
-        }
-        .background(PrismGround())
+    private func both<V: View>(_ view: V, _ name: String, end: Bool = false) async throws {
+        try await shoot(view, "\(name)-Light", .light, end: end)
+        try await shoot(view, "\(name)-Dark", .dark, end: end)
     }
 
-    private func capture<V: View>(_ view: V, name: String, style: UIUserInterfaceStyle) async throws {
+    private func present<V: View>(_ view: V, _ style: UIUserInterfaceStyle) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // RootView applies the stored choice to its window.
+        UserDefaults.standard.set(style == .dark ? "dark" : "light", forKey: SettingsKeys.appearance)
         let window = UIWindow(windowScene: scene)
         window.frame = scene.screen.bounds
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        try await Task.sleep(nanoseconds: 2_000_000_000) // layout, store loads, glass and entrance settle
+        return window
+    }
+
+    private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false) async throws {
+        let window = try present(view, style)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            UserDefaults.standard.removeObject(forKey: SettingsKeys.appearance)
+        }
+        try await Task.sleep(nanoseconds: 1_600_000_000) // stores load, covers are made, entrances settle
+        try save(window, name)
+        guard end, let scroll = Self.pageScroll(in: window), scroll.contentSize.height > scroll.bounds.height else { return }
+        Self.scrollToEnd(scroll)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        Self.scrollToEnd(scroll) // lazy rows have their real heights now
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try save(window, name + "-End")
+    }
+
+    private func save(_ window: UIWindow, _ name: String) throws {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        let png = try XCTUnwrap(image.pngData())
-        try png.write(to: output.appendingPathComponent("Prism-\(name).png"))
-        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        try XCTUnwrap(image.pngData()).write(to: output.appendingPathComponent("Prism-\(name).png"))
     }
 
-    // MARK: Fixtures (fictional)
+    private static func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
+    }
+
+    /// The vertical scroll view that fills the screen.
+    private static func pageScroll(in window: UIWindow) -> UIScrollView? {
+        func scrolls(_ view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        return scrolls(window).filter { !$0.isHidden && $0.window != nil && $0.bounds.height > window.bounds.height * 0.5 }
+            .max { $0.contentSize.height < $1.contentSize.height }
+    }
+
+    private static func scrollToEnd(_ scroll: UIScrollView) {
+        let y = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        scroll.setContentOffset(CGPoint(x: 0, y: max(-scroll.adjustedContentInset.top, y)), animated: false)
+    }
+
+    // MARK: Fixtures (made up)
 
     private func makeFixtures() throws {
         let fm = FileManager.default
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let now = Date()
-
-        let certificatesRoot = documents.appendingPathComponent("Certificates", isDirectory: true)
-        let record = CertificateRecord(id: UUID(), nickname: "Personal Development", dateAdded: now,
-                                       signingCertificate: nil, matchesProfile: true)
-        let folder = certificatesRoot.appendingPathComponent(record.id.uuidString, isDirectory: true)
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let profile: [String: Any] = [
-            "Name": "Personal Development", "UUID": UUID().uuidString, "TeamIdentifier": ["ABCDE12345"],
-            "TeamName": "Example Team", "ProvisionsAllDevices": true,
-            "CreationDate": now.addingTimeInterval(-86400 * 153), "ExpirationDate": now.addingTimeInterval(86400 * 212.5),
-            "Entitlements": ["application-identifier": "ABCDE12345.*"]
-        ]
-        try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
-            .write(to: folder.appendingPathComponent("embedded.mobileprovision"))
-        try encoder.encode([record]).write(to: certificatesRoot.appendingPathComponent("index.json"))
-        UserDefaults(suiteName: suite)?.set(record.id.uuidString, forKey: "certificates.activeID")
-
-        let signedRoot = documents.appendingPathComponent("Signed", isDirectory: true)
-        let apps: [(String, String, String, [Int], Double)] = [
-            ("Tidepool", "4.2.0", "water.waves", [0x5CCBF6, 0x1E4FD8], 6),
-            ("Pixel Forge", "1.0.3", "exclamationmark.triangle", [0x3A3F4F, 0x0B0D14], 212),
-            ("Fieldclock", "7.1.0", "clock", [0x6FDCA6, 0x13804F], 212),
-            ("Low Tide Radio", "3.3.1", "music.note", [0xFF7CC0, 0x8E1F6B], 212),
-            ("Ember", "2.0", "flame", [0xFFC071, 0xE0482B], 199),
-            ("Northstar", "5.4", "star", [0x7887FF, 0x2B2F8F], 180)
-        ]
-        var records: [SignedApp] = []
-        for (index, app) in apps.enumerated() {
-            let id = UUID()
-            let appFolder = signedRoot.appendingPathComponent(id.uuidString, isDirectory: true)
-            try fm.createDirectory(at: appFolder, withIntermediateDirectories: true)
-            try Data("IPA".utf8).write(to: appFolder.appendingPathComponent("\(app.0)-signed.ipa"))
-            try Self.icon(symbol: app.2, colors: app.3).pngData()?.write(to: appFolder.appendingPathComponent("icon.png"))
-            records.append(SignedApp(id: id, name: app.0, bundleID: "org.example.\(index)", version: app.1,
-                                     signedAt: now.addingTimeInterval(-Double(index) * 3600), certificateID: record.id,
-                                     certificateName: record.nickname, expiresAt: now.addingTimeInterval(86400 * app.4 + 3600),
-                                     fileName: "\(app.0)-signed.ipa", iconFileName: "icon.png", size: 3, sourceAppID: nil))
+        let now = Date(), day = 86_400.0
+        func folder(_ parts: String...) throws -> URL {
+            let url = parts.reduce(documents!) { $0.appendingPathComponent($1, isDirectory: true) }
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
         }
-        try encoder.encode(records).write(to: signedRoot.appendingPathComponent("index.json"))
+
+        // Three certificates: a development one, one about to expire, one that has.
+        let people: [(name: String, team: String, development: Bool, age: Double, left: Double)] = [
+            ("Personal Development", "ABCDE12345", true, 153, 212.5), ("Studio Distribution", "FGHIJ67890", false, 353, 12.5),
+            ("Archive Team", "KLMNO24680", false, 400, -35)
+        ]
+        var certificates: [CertificateRecord] = []
+        for person in people {
+            let record = CertificateRecord(id: UUID(), nickname: person.name, dateAdded: now.addingTimeInterval(-person.age * day),
+                                           signingCertificate: nil, matchesProfile: true)
+            var profile: [String: Any] = [
+                "Name": person.name, "UUID": UUID().uuidString, "TeamIdentifier": [person.team], "TeamName": "Example Team",
+                "CreationDate": now.addingTimeInterval(-person.age * day), "ExpirationDate": now.addingTimeInterval(person.left * day),
+                "Entitlements": ["application-identifier": "\(person.team).*", "get-task-allow": person.development] as [String: Any]
+            ]
+            if person.development { profile["ProvisionedDevices"] = ["00000000-0000000000000000"] } else { profile["ProvisionsAllDevices"] = true }
+            try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+                .write(to: folder("Certificates", record.id.uuidString).appendingPathComponent("embedded.mobileprovision"))
+            certificates.append(record)
+        }
+        try encoder.encode(certificates).write(to: folder("Certificates").appendingPathComponent("index.json"))
+        UserDefaults(suiteName: suite)?.set(certificates[0].id.uuidString, forKey: "certificates.activeID")
+
+        let icons: [(name: String, symbol: String, colors: [Int])] = [
+            ("Tidepool", "water.waves", [0x5CCBF6, 0x1E4FD8]), ("Pixel Forge", "hammer.fill", [0x3A3F4F, 0x0B0D14]),
+            ("Fieldclock", "clock.fill", [0x6FDCA6, 0x13804F]), ("Low Tide Radio", "music.note", [0xFF7CC0, 0x8E1F6B]),
+            ("Ember", "flame.fill", [0xFFC071, 0xE0482B]), ("Northstar", "star.fill", [0x7887FF, 0x2B2F8F]), ("Papermill", "book.fill", [0xF2E6D0, 0xC99A56])
+        ]
+        var signed: [SignedApp] = []
+        for (index, left) in [6, 12, 12, 199, 212, 212, -4].map(Double.init).enumerated() {
+            let icon = icons[index], id = UUID(), home = try folder("Signed", id.uuidString)
+            let by = left < 0 ? certificates[2] : left == 12 ? certificates[1] : certificates[0]
+            try Data(count: (index + 1) * 900_000).write(to: home.appendingPathComponent("app.ipa"))
+            try Self.icon(symbol: icon.symbol, colors: icon.colors).pngData()?.write(to: home.appendingPathComponent("icon.png"))
+            signed.append(SignedApp(id: id, name: icon.name, bundleID: "org.example.\(index)", version: "\(index + 1).2", signedAt: now.addingTimeInterval(-Double(index) * day),
+                                    certificateID: by.id, certificateName: by.nickname, expiresAt: now.addingTimeInterval(left * day + 3600),
+                                    fileName: "app.ipa", iconFileName: "icon.png", size: Int64((index + 1) * 900_000), sourceAppID: nil))
+        }
+        try encoder.encode(signed).write(to: folder("Signed").appendingPathComponent("index.json"))
+
+        // One imported IPA, waiting to be signed.
+        let imported = UUID(), home = try folder("Library", imported.uuidString)
+        try Data(count: 1_400_000).write(to: home.appendingPathComponent("tidepool.ipa"))
+        try Self.icon(symbol: icons[0].symbol, colors: icons[0].colors).pngData()?.write(to: home.appendingPathComponent("icon.png"))
+        try encoder.encode([LibraryApp(id: imported, name: "Tidepool", bundleID: "org.example.tidepool", version: "4.2.0", build: "420", size: 1_400_000,
+                                       dateAdded: now, minimumOS: "17.0", fileName: "tidepool.ipa", iconFileName: "icon.png",
+                                       originalFileName: "Tidepool.ipa", extensionBundleIDs: ["org.example.tidepool.widget"])])
+            .write(to: folder("Library").appendingPathComponent("index.json"))
+
+        // Two sources; their icons are files on this Mac, so nothing is loaded from the internet.
+        let pictures = try folder("Pictures")
+        func listed(_ index: Int, days: Double, notes: String? = nil) throws -> RepoApp {
+            let icon = icons[index], file = pictures.appendingPathComponent("\(index).png")
+            try Self.icon(symbol: icon.symbol, colors: icon.colors).pngData()?.write(to: file)
+            let link = URL(string: "https://example.org/\(index).ipa")
+            return RepoApp(name: icon.name, bundleID: "org.example.listed\(index)", developer: "Example Studio", subtitle: "A small, calm tool",
+                           appDescription: "Keeps an eye on the tides near you and tells you when to go. Works without a connection.", iconURL: file,
+                           category: "Utilities", screenshotURLs: [],
+                           versions: [RepoVersion(version: "4.2.0", date: now.addingTimeInterval(-days * day), downloadURL: link, size: 24_800_000, minOSVersion: "17.0", notes: notes),
+                                      RepoVersion(version: "4.1.2", date: now.addingTimeInterval(-(days + 30) * day), downloadURL: link, size: 24_100_000, minOSVersion: "17.0")])
+        }
+        let harbour = Repository(id: UUID(), url: URL(string: "https://example.org/harbour.json")!, name: "Harbour", subtitle: "Small tools by the sea",
+                                 apps: [try listed(4, days: 1, notes: "The map opens where you left it."), try listed(0, days: 3), try listed(2, days: 5), try listed(3, days: 9)],
+                                 lastUpdated: now.addingTimeInterval(-300), dateAdded: now)
+        let workshop = Repository(id: UUID(), url: URL(string: "https://example.org/workshop.json")!, name: "Workshop", subtitle: nil,
+                                  apps: [try listed(1, days: 2), try listed(5, days: 20)], lastUpdated: now.addingTimeInterval(-7200), dateAdded: now)
+        try encoder.encode([harbour, workshop]).write(to: folder("Sources").appendingPathComponent("sources.json"))
     }
 
     /// A fictional app icon: a two-colour gradient with a white SF Symbol.
