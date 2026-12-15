@@ -156,16 +156,13 @@ struct PrismScreenTitle: View {
     }
 }
 
-/// The same heading on a cover, which starts behind the bar.
+/// The same heading on a cover.
 struct PrismCoverTitle: View {
     let title: String
-    @Environment(\.prismPageArea) private var page
 
     var body: some View {
         PrismScreenTitle(title: title, ink: Prism.coverInk)
             .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1)
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, page.top)
     }
 }
 

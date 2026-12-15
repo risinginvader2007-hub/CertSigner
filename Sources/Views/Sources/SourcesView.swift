@@ -61,7 +61,6 @@ struct SourcesView: View {
         return List {
             Group {
                 cover
-                    .overlay(alignment: .topLeading) { PrismCoverTitle(title: "Sources") }
                     .listRowInsets(EdgeInsets())
                     .padding(.bottom, Space.x2)
                 ForEach(store.repositories) { repo in
@@ -127,7 +126,7 @@ struct SourcesView: View {
     private var cover: some View {
         if offline {
             let first = latest.first
-            RemoteCover(url: first?.app.iconURL, name: first?.app.name ?? "Sources", faded: true) {
+            RemoteCover(url: first?.app.iconURL, name: first?.app.name ?? "Sources", heading: "Sources", faded: true) {
                 AdaptiveRow(spacing: Space.x4) {
                     CoverText(eyebrow: saved, title: "You\u{2019}re offline",
                               detail: "Browse as usual. Get works again once you\u{2019}re connected.")
@@ -138,7 +137,7 @@ struct SourcesView: View {
                 }
             }
         } else if let first = latest.first {
-            RemoteCover(url: first.app.iconURL, name: first.app.name) {
+            RemoteCover(url: first.app.iconURL, name: first.app.name, heading: "Sources") {
                 AdaptiveRow(spacing: Space.x4) {
                     NavigationLink {
                         SourceAppDetailView(repoID: first.repo.id, appID: first.app.id)
@@ -153,7 +152,7 @@ struct SourcesView: View {
             }
         } else {
             let repo = store.repositories.first { store.refreshing.contains($0.id) } ?? store.repositories[0]
-            RemoteCover(url: repo.iconURL, name: repo.name) {
+            RemoteCover(url: repo.iconURL, name: repo.name, heading: "Sources") {
                 VStack(alignment: .leading, spacing: 14) {
                     CoverText(title: repo.name, detail: store.refreshing.contains(repo.id) ? "Loading its apps" : "No apps yet")
                     if store.refreshing.contains(repo.id) { PrismWaitingBar(onCover: true) }

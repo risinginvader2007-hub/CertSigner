@@ -6,6 +6,8 @@ struct CoverView<Content: View>: View {
     let name: String
     let icon: UIImage?
     var layout: CoverArt.Layout
+    /// The page's own title, when the cover belongs to a tab.
+    let heading: String?
     /// Grey: what is shown is a saved copy.
     var faded: Bool
     private let key: String
@@ -14,10 +16,12 @@ struct CoverView<Content: View>: View {
     @State private var picture: UIImage?
     @State private var shownKey: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.prismPageArea) private var page
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(name: String, icon: UIImage?, layout: CoverArt.Layout = .source, faded: Bool = false, @ViewBuilder content: () -> Content) {
+    init(name: String, icon: UIImage?, layout: CoverArt.Layout = .source, heading: String? = nil, faded: Bool = false, @ViewBuilder content: () -> Content) {
         self.name = name
+        self.heading = heading
         self.icon = icon
         self.layout = layout
         self.faded = faded
@@ -27,20 +31,29 @@ struct CoverView<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.bottom, Space.x5)
-            .padding(.top, 116)
-            .frame(maxWidth: .infinity, minHeight: CGFloat(layout.height), alignment: .bottomLeading)
-            .background { art }
-            .task(id: key) {
-                guard shownKey != key else { return }
-                let made = await CoverStore.shared.cover(icon: icon, name: name, layout: layout)
-                guard !Task.isCancelled, let made else { return }
-                shownKey = key
-                guard made !== picture else { return }
-                withAnimation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion)) { picture = made }
+        VStack(alignment: .leading, spacing: Space.x4) {
+            // At accessibility sizes the words reach up to the title, so it stands above them.
+            if let heading, typeSize.isAccessibilitySize { PrismCoverTitle(title: heading) }
+            content
+        }
+        .padding(.horizontal, Prism.Metrics.margin)
+        .padding(.bottom, Space.x5)
+        .padding(.top, 116)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(layout.height), alignment: .bottomLeading)
+        .overlay(alignment: .topLeading) {
+            if let heading, !typeSize.isAccessibilitySize {
+                PrismCoverTitle(title: heading).padding(.horizontal, Prism.Metrics.margin).padding(.top, page.top)
             }
+        }
+        .background { art }
+        .task(id: key) {
+            guard shownKey != key else { return }
+            let made = await CoverStore.shared.cover(icon: icon, name: name, layout: layout)
+            guard !Task.isCancelled, let made else { return }
+            shownKey = key
+            guard made !== picture else { return }
+            withAnimation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion)) { picture = made }
+        }
     }
 
     private var art: some View {

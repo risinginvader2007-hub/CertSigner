@@ -35,4 +35,15 @@ final class PrismLayoutTests: XCTestCase {
         }
         XCTAssertEqual(height(CertificateDeck { EmptyView() }, offered: 400), 0, accuracy: 1)
     }
+
+    /// Regression: at the largest text sizes "Sources" lay on top of the cover's own words.
+    func testACoverMakesRoomForTheTabsTitleAtAccessibilitySizes() {
+        func cover(_ heading: String?, _ size: DynamicTypeSize) -> CGFloat {
+            height(CoverView(name: "Ember", icon: nil, heading: heading) {
+                CoverText(eyebrow: "New from Harbour", title: "Ember", detail: "A small, calm tool")
+            }.environment(\.dynamicTypeSize, size), offered: 900)
+        }
+        XCTAssertEqual(cover("Sources", .large), cover(nil, .large), accuracy: 1, "in the bar it takes no room")
+        XCTAssertGreaterThan(cover("Sources", .accessibility5), cover(nil, .accessibility5) + 40, "above the words it has its own line")
+    }
 }

@@ -312,12 +312,14 @@ struct RemoteCover<Content: View>: View {
     let url: URL?
     let name: String
     var layout: CoverArt.Layout = .source
+    let heading: String?
     var faded = false
     private let content: Content
     @State private var image: UIImage?
 
-    init(url: URL?, name: String, layout: CoverArt.Layout = .source, faded: Bool = false, @ViewBuilder content: () -> Content) {
+    init(url: URL?, name: String, layout: CoverArt.Layout = .source, heading: String? = nil, faded: Bool = false, @ViewBuilder content: () -> Content) {
         self.url = url
+        self.heading = heading
         self.name = name
         self.layout = layout
         self.faded = faded
@@ -326,7 +328,7 @@ struct RemoteCover<Content: View>: View {
     }
 
     var body: some View {
-        CoverView(name: name, icon: image, layout: layout, faded: faded) { content }
+        CoverView(name: name, icon: image, layout: layout, heading: heading, faded: faded) { content }
             .task(id: url) { image = if let url { await RemoteImageCache.shared.icon(url) } else { nil } }
     }
 }
