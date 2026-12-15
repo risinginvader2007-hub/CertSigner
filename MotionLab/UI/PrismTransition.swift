@@ -61,6 +61,12 @@ struct PrismPageArea: Equatable {
         top = insets.top
         size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
     }
+
+    /// The room between a certificate and this page's edges, when it stands where its own page has it.
+    func room(around certificate: CGSize) -> EdgeInsets {
+        let side = max(0, (size.width - certificate.width) / 2), above = top + Self.certificateTop
+        return EdgeInsets(top: above, leading: side, bottom: max(0, size.height - above - certificate.height), trailing: side)
+    }
 }
 
 extension EnvironmentValues {
@@ -75,18 +81,15 @@ private struct PrismCertificateSource: ViewModifier {
     @State private var size = CGSize.zero
 
     func body(content: Content) -> some View {
-        // Room around the certificate up to the page's edges, taken back outside the source: what is
-        // around it in the list doesn't move.
-        let side = max(0, (page.size.width - size.width) / 2)
-        let above = page.top + PrismPageArea.certificateTop
-        let below = max(0, page.size.height - above - size.height)
+        // Taken back outside the source: what is around the certificate in the list doesn't move.
+        let room = page.room(around: size)
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .padding(EdgeInsets(top: above, leading: side, bottom: below, trailing: side))
+            .padding(room)
             // A trace of the page's own colour: the system passes over a source that draws nothing at
             // its edges and zooms out of the middle of the screen instead.
             .background { Prism.groundSolid.opacity(0.004).allowsHitTesting(false).accessibilityHidden(true) }
             .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace)
-            .padding(EdgeInsets(top: -above, leading: -side, bottom: -below, trailing: -side))
+            .padding(EdgeInsets(top: -room.top, leading: -room.leading, bottom: -room.bottom, trailing: -room.trailing))
     }
 }

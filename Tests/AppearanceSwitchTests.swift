@@ -81,10 +81,9 @@ final class AppearanceSwitchTests: XCTestCase {
 
     // MARK: While something else is on screen
 
-    /// The whole window, small: 40 × 80 pixels. Where the window is see-through, what it shows is not its own.
+    /// The whole window, small: 40 × 80 pixels. Only for a window at rest: a photograph taken during a
+    /// dissolve disturbs it, and shows the old look at the wrong size or long after it has gone.
     private func picture(_ window: UIWindow, save name: String? = nil) throws -> [UInt8] {
-        // At the screen's own scale. A dissolve keeps its picture of the old look at the scale of whatever
-        // draws it first: photographed at 1x, that picture stood in the corner at a third of its size.
         let format = UIGraphicsImageRendererFormat()
         format.scale = window.traitCollection.displayScale
         format.preferredRange = .standard
@@ -103,8 +102,6 @@ final class AppearanceSwitchTests: XCTestCase {
         }
         return pixels
     }
-
-    private func brightness(_ pixels: [UInt8]) -> Double { Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count) / 255 }
 
     private enum Setting: String, CaseIterable { case page, sheet, signing, navigating }
 
@@ -139,11 +136,14 @@ final class AppearanceSwitchTests: XCTestCase {
         return (window, navigation)
     }
 
-    /// Light to dark and back with a sheet open, while signing and in the middle of a push: no frame is
-    /// brighter or darker than both looks (the flash), and it ends as if it had always been that way (no veil).
-    func testTheAppearanceChangesWithoutAFlashWhateverIsOnScreen() async throws {
+    /// Light to dark and back with a sheet open, while signing and in the middle of a push. The flash
+    /// came from a picture laid over the change, so nothing may be added to the window, and it has to
+    /// end as if it had always been that way (no veil). The frames in between are the system's own
+    /// dissolve; they were judged on a screen recording.
+    func testTheAppearanceChangesCleanlyWhateverIsOnScreen() async throws {
         for setting in Setting.allCases {
             for (from, to) in [(UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark), (.dark, .light)] {
+                let way = "\(setting.rawValue)-\(to == .dark ? "dark" : "light")"
                 let reference = try await stage(setting, to)
                 reference.navigation?.pushViewController(UIHostingController(rootView: PrismGround()), animated: false)
                 try await Task.sleep(for: .milliseconds(300))
@@ -152,23 +152,20 @@ final class AppearanceSwitchTests: XCTestCase {
 
                 let (window, navigation) = try await stage(setting, from)
                 defer { window.isHidden = true }
-                let before = brightness(try picture(window)), after = brightness(expected)
                 navigation?.pushViewController(UIHostingController(rootView: PrismGround()), animated: true)
+                let views = window.subviews.count
                 AppearanceSwitch.set(to, on: window, animated: true)
-                let start = ContinuousClock.now, way = "\(setting.rawValue)-\(to == .dark ? "dark" : "light")"
-                var course: [String] = []
-                defer { print("appearance \(way): \(before) to \(after):", course.joined(separator: " ")) }
-                while ContinuousClock.now < start + .milliseconds(1100) {
-                    let time = Int((ContinuousClock.now - start) / .milliseconds(1))
-                    let now = brightness(try picture(window, save: course.count < 14 ? "\(way)-\(String(format: "%02d", course.count))" : nil))
-                    course.append("\(time):\(String(format: "%.3f", now))")
-                    XCTAssertGreaterThan(now, min(before, after) - 0.05, "\(setting.rawValue): darker than either look")
-                    XCTAssertLessThan(now, max(before, after) + 0.05, "\(setting.rawValue): brighter than either look")
-                    try await Task.sleep(for: .milliseconds(16))
+                XCTAssertEqual(window.traitCollection.userInterfaceStyle, to, "\(way): the new look is real at once")
+                XCTAssertEqual(window.subviews.count, views, "\(way): nothing is laid over the change")
+                try await Task.sleep(for: .milliseconds(700))
+                var difference = 1.0
+                for attempt in 0..<10 where difference >= 0.02 {
+                    try await Task.sleep(for: .milliseconds(400))
+                    let now = try picture(window, save: "\(way)-\(attempt)")
+                    difference = Double(zip(now, expected).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(now.count) / 255
                 }
-                let settled = try picture(window)
-                let difference = zip(settled, expected).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
-                XCTAssertLessThan(Double(difference) / Double(settled.count) / 255, 0.02, "\(setting.rawValue): a veil is left over the screen")
+                XCTAssertLessThan(difference, 0.02, "\(way): a veil is left over the screen")
+                XCTAssertEqual(window.subviews.count, views, "\(way): nothing is left in the window")
             }
         }
     }
