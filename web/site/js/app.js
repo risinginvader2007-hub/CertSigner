@@ -26,6 +26,10 @@ async function loadApp() {
   state.ipa = null;
   state.ipaError = null;
   $('app-version').hidden = true;
+  const asks = release === 'ask';
+  $('release-choice').hidden = !asks;
+  $('release-line').hidden = asks;
+  if (asks) { refresh(); return; }
   $('release-note').textContent = release === 'legacy'
     ? `You get build ${LEGACY_BUILD}, the last one for iOS 16 to 18. Newer builds need iOS ${MINIMUM_IOS}.`
     : `Needs iOS ${MINIMUM_IOS} or later.`;
@@ -52,11 +56,15 @@ async function loadApp() {
   refresh();
 }
 
-$('release-switch').addEventListener('click', () => {
-  state.release = state.release === 'legacy' ? 'current' : 'legacy';
-  log(`Switched to the ${state.release} build`);
+function chooseRelease(release) {
+  state.release = release;
+  log(`Switched to the ${release} build`);
   loadApp();
-});
+}
+
+$('release-switch').addEventListener('click', () => chooseRelease(state.release === 'legacy' ? 'current' : 'legacy'));
+$('release-current').addEventListener('click', () => chooseRelease('current'));
+$('release-legacy').addEventListener('click', () => chooseRelease('legacy'));
 
 // ---------- signing worker ----------
 
@@ -120,6 +128,7 @@ function showList(element, items) {
 function refresh() {
   const password = $('password').value;
   const missing = [];
+  if (state.release === 'ask') missing.push('your iOS version');
   if (!state.p12) missing.push('the .p12');
   if (!password) missing.push('its password');
   if (!state.profile) missing.push('the profile');

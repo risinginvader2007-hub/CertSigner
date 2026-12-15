@@ -172,3 +172,26 @@ test('webkit: an iPhone below iOS 26 gets the last build that runs on it, and ca
     server.close();
   }
 });
+
+test('webkit: a browser that hides the iOS version is asked, and nothing is downloaded before the answer', { skip: !ready && 'needs playwright + WASM build + IPA + fixtures', timeout: 60000 }, async () => {
+  const server = await serve();
+  const browser = await playwright.webkit.launch();
+  try {
+    const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1';
+    const page = await (await browser.newContext({ ...playwright.devices['iPhone 14'], userAgent })).newPage();
+    const asked = [];
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForSelector('#release-choice:not([hidden])');
+    assert.equal(await page.isVisible('#release-line'), false);
+    assert.match(await page.textContent('#sign-hint'), /your iOS version/);
+    assert.ok(!asked.some((path) => path.endsWith('.ipa')), 'no build is downloaded before the answer');
+    await page.click('#release-legacy');
+    await page.waitForFunction(() => /build 118/.test(document.getElementById('app-version').textContent));
+    assert.equal(await page.isVisible('#release-choice'), false);
+    assert.match(await page.textContent('#release-note'), /last one for iOS 16 to 18/);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});

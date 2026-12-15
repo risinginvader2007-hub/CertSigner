@@ -63,9 +63,18 @@
       <div class="notice error" id="files-error" role="alert" hidden></div>
       <div class="notice" id="files-notes" hidden></div>
 
+      <fieldset class="choice" id="release-choice" hidden>
+        <legend>Which iOS is on this iPhone?</legend>
+        <div class="row">
+          <button type="button" class="button secondary compact" id="release-current">iOS 26 or later</button>
+          <button type="button" class="button secondary compact" id="release-legacy">iOS 16 to 18</button>
+        </div>
+        <p class="hint">This browser doesn’t say. You’ll find it in Settings › General › About.</p>
+      </fieldset>
+
       <button class="button primary" id="sign" disabled>Check &amp; Sign</button>
       <p class="hint" id="sign-hint">Choose both files and enter the password.</p>
-      <p class="hint"><span id="release-note"></span> <button type="button" class="text-button" id="release-switch"></button></p>
+      <p class="hint" id="release-line"><span id="release-note"></span> <button type="button" class="text-button" id="release-switch"></button></p>
     </section>
 
     <!-- 2: working -->

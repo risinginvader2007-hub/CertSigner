@@ -17,8 +17,12 @@ export function iosMajor(userAgent) {
   return major === 18 ? null : major;
 }
 
-/// "legacy" only when the phone is known to be too old; everything else gets the current release.
+/// "legacy" or "current" when the version is known. An iPhone that doesn't say gets "ask": iOS refuses
+/// the wrong build only after signing, so the page asks instead of guessing. Computers get the current
+/// release; the page says what it needs and can switch.
 export function pickRelease(userAgent) {
+  if (!/iPhone|iPad|iPod/.test(userAgent)) return 'current';
   const major = iosMajor(userAgent);
-  return major !== null && major < MINIMUM_IOS ? 'legacy' : 'current';
+  if (major === null) return 'ask';
+  return major < MINIMUM_IOS ? 'legacy' : 'current';
 }

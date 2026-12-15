@@ -118,6 +118,9 @@ h1 { font-size: 34px; line-height: 1.1; margin: 6px 0 0; font-weight: 800; lette
 .hint { font-size: 14px; text-align: center; }
 .text-button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 
+.choice { margin: 0; padding: 0; border: 0; }
+.choice legend { padding: 0 0 10px; font-weight: 600; }
+
 /* Buttons: one shape, 52 px capsules (36 px compact). */
 .button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform 0.28s var(--spring), opacity 0.25s ease, filter 0.25s ease; }
 .button:active { transform: scale(0.97); filter: brightness(1.12); }

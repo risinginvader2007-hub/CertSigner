@@ -13,10 +13,18 @@ test('the page offers the iOS 26 build only to phones that can run it', () => {
   assert.equal(pickRelease(agent('18_7', 'Version/27.1 Mobile/15E148 Safari/604.1')), 'current');
 });
 
-test('other browsers and computers: old versions are recognised, anything unclear stays current', () => {
-  assert.equal(pickRelease(agent('17_4', 'CriOS/124.0 Mobile/15E148 Safari/604.1')), 'legacy');
-  assert.equal(iosMajor(agent('18_7', 'CriOS/140.0 Mobile/15E148 Safari/604.1')), null);
-  assert.equal(pickRelease(agent('18_7', 'CriOS/140.0 Mobile/15E148 Safari/604.1')), 'current');
-  assert.equal(pickRelease(agent('26_1', 'CriOS/140.0 Mobile/15E148 Safari/604.1')), 'current');
+test('other browsers: old versions are recognised, and the page asks when the phone does not say', () => {
+  for (const browser of ['CriOS/140.0', 'FxiOS/143.0', 'EdgiOS/140.0 Version/18.0']) {
+    const rest = `${browser} Mobile/15E148 Safari/604.1`;
+    assert.equal(pickRelease(agent('17_4', rest)), 'legacy', browser);
+    // iOS 18 and every later version report 18 here.
+    assert.equal(iosMajor(agent('18_7', rest)), null, browser);
+    assert.equal(pickRelease(agent('18_7', rest)), 'ask', browser);
+    assert.equal(pickRelease(agent('26_1', rest)), 'current', browser);
+  }
+});
+
+test('a computer gets the current release', () => {
   assert.equal(pickRelease('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36'), 'current');
+  assert.equal(pickRelease('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15'), 'current');
 });
