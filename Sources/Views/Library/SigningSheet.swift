@@ -66,7 +66,7 @@ struct SigningLogSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(PrismGround(tone: .work))
-        .prismBottomBar(on: Prism.groundSolid) { actions }
+        .prismBottomBar(on: Prism.groundFoot) { actions }
         .onReceive(queue.$jobs) { jobs in
             if let job = jobs[taskID] { heldJob = job }
         }

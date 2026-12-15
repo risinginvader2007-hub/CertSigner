@@ -98,7 +98,7 @@ struct ImportCertificateView: View {
                 .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: slot.title)
             }
             .background(PrismGround())
-            .prismBottomBar(on: Prism.groundSolid) {
+            .prismBottomBar(on: Prism.groundFoot) {
                 PrimaryButton(title: errorMessage == nil ? "Import Certificate" : "Try Again", isLoading: isImporting) {
                     Task { await runImport() }
                 }

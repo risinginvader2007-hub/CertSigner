@@ -66,6 +66,8 @@ enum Prism {
     static let sheet = dynamic(light: 0xF5F3F0, dark: 0x2A2A2C)
     /// The ground as one colour: Reduce Transparency, and behind a sticky action.
     static let groundSolid = dynamic(light: 0xECE8E5, dark: 0x242424)
+    /// The ground at the foot of the screen, behind keys pinned there.
+    static let groundFoot = dynamic(light: 0xE1DDDB, dark: 0x1D1D1D)
 
     enum Radius {
         static let key: CGFloat = 14

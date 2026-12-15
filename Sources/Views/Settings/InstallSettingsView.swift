@@ -140,7 +140,7 @@ struct CustomServerCertificateView: View {
             .padding(.top, Space.x5)
         }
         .scrollDismissesKeyboard(.interactively)
-        .prismBottomBar(on: Prism.groundSolid) {
+        .prismBottomBar(on: Prism.groundFoot) {
             PrimaryButton(title: "Save Certificate") { save() }
                 .disabled(certificatePEM == nil || keyPEM == nil || hostname.isEmpty)
                 .refusal(shakes)
