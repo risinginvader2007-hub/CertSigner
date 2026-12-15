@@ -344,11 +344,17 @@ final class RowDeleteRequests: ObservableObject {
 
 // MARK: - Sticky keys
 
+extension EnvironmentValues {
+    /// What a tonal key stands on when the page scrolls under it, so no text shows through.
+    @Entry var prismKeyBacking: Color?
+}
+
 extension View {
     /// Keys pinned under a scrolling sheet. The system keeps content clear of them.
-    func prismBottomBar<Keys: View>(@ViewBuilder keys: () -> Keys) -> some View {
+    func prismBottomBar<Keys: View>(on surface: Color = Prism.sheet, @ViewBuilder keys: () -> Keys) -> some View {
         safeAreaBar(edge: .bottom) {
             VStack(spacing: Space.x2) { keys() }
+                .environment(\.prismKeyBacking, surface)
                 .padding(.horizontal, Prism.Metrics.edge)
                 .padding(.top, Space.x2)
                 .padding(.bottom, Space.x3)

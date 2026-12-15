@@ -47,6 +47,7 @@ private struct AppButtonBody: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.prismKeyBacking) private var backing
 
     private var isText: Bool { kind == .text || kind == .destructiveText }
     private var active: Bool { isEnabled || isLoading }
@@ -88,7 +89,10 @@ private struct AppButtonBody: View {
             .padding(.horizontal, size == .regular ? 16 : 13)
             .padding(.vertical, large ? 8 : 0)
             .frame(maxWidth: size == .compact ? nil : .infinity, minHeight: height(large))
-            .background { surface(shape, pressed: pressed) }
+            .background {
+                surface(shape, pressed: pressed)
+                    .background { if let backing { shape.fill(backing) } }
+            }
             .overlay {
                 if contrast == .increased && active && kind != .primary && kind != .cover {
                     shape.strokeBorder(ink.opacity(0.6), lineWidth: 1)
