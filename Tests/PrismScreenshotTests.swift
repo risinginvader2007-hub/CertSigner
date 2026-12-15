@@ -9,6 +9,7 @@ import XCTest
 @MainActor
 final class PrismScreenshotTests: XCTestCase {
     /// The stores every screen reads, filled with made-up data in their own folder.
+    @MainActor
     private struct World {
         let certificates: CertificateStore
         let library: LibraryStore
@@ -53,11 +54,14 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        if !suite.isEmpty { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        if !suite.isEmpty {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removeObject(forKey: SettingsKeys.appearance) // set by present()
+        }
         if let documents { try? FileManager.default.removeItem(at: documents) }
     }
 
-    private func world(empty: Bool = false) throws -> World {
+    private func makeWorld(empty: Bool = false) throws -> World {
         if empty { try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true) } else { try makeFixtures() }
         return World(documents: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
     }
@@ -66,7 +70,7 @@ final class PrismScreenshotTests: XCTestCase {
 
     /// The whole app with its real tab bar, on every tab.
     func testTabs() async throws {
-        let world = try world()
+        let world = try makeWorld()
         XCTAssertNotNil(world.certificates.active, "the fixture certificate is active")
         XCTAssertEqual(world.signedApps.apps.count, 7, "the fixture apps load")
         for (tab, name) in [(AppTab.home, "Home"), (.library, "Library"), (.sources, "Sources"), (.settings, "Settings"), (.search, "Search")] {
@@ -76,7 +80,7 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     func testPages() async throws {
-        let world = try world()
+        let world = try makeWorld()
         let certificate = try XCTUnwrap(world.certificates.active?.id), app = try XCTUnwrap(world.signedApps.apps.first?.id)
         let repo = try XCTUnwrap(world.sources.repositories.first), listed = try XCTUnwrap(repo.apps.first)
         func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }) }
@@ -97,7 +101,7 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     func testSheets() async throws {
-        let world = try world()
+        let world = try makeWorld()
         await world.library.load()
         let app = try XCTUnwrap(world.library.apps.first)
         try await both(world.around(SignAppSheet(app: app)), "ReviewAndSign", end: true)
@@ -124,7 +128,7 @@ final class PrismScreenshotTests: XCTestCase {
 
     /// Nothing signed, no certificate, no source.
     func testEmptyScreens() async throws {
-        let world = try world(empty: true)
+        let world = try makeWorld(empty: true)
         XCTAssertTrue(world.signedApps.apps.isEmpty)
         for (tab, name) in [(AppTab.home, "HomeEmpty"), (.library, "LibraryEmpty"), (.sources, "SourcesEmpty"), (.settings, "SettingsEmpty")] {
             world.router.tab = tab
@@ -135,7 +139,7 @@ final class PrismScreenshotTests: XCTestCase {
 
     /// The largest text people set. Everything has to stay readable and reachable.
     func testLargeText() async throws {
-        let world = try world()
+        let world = try makeWorld()
         let certificate = try XCTUnwrap(world.certificates.active?.id)
         for (tab, name) in [(AppTab.home, "Home"), (.library, "Library"), (.sources, "Sources"), (.settings, "Settings")] {
             world.router.tab = tab
@@ -189,10 +193,13 @@ final class PrismScreenshotTests: XCTestCase {
 
     /// Regression: the last control of a certificate's page stood under the tab bar.
     func testContentEndsAboveTheTabBar() async throws {
-        let world = try world()
+        let world = try makeWorld()
         world.router.tab = .settings
         let window = try present(world.around(RootView()), .light)
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         let bar = try XCTUnwrap(Self.all(UITabBar.self, in: window).first { !$0.isHidden && $0.window != nil }, "the system tab bar is on screen")
         let top = bar.convert(bar.bounds, to: window).minY
