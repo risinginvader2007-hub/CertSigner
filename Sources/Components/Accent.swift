@@ -27,6 +27,12 @@ struct Accent: Identifiable, Equatable {
     /// The resolved colours, for the contrast tests.
     let resolved: Resolved
 
+    /// The same accent with the same values. The colours follow from `resolved`; comparing them would
+    /// not work, because a light-and-dark `UIColor` only equals itself.
+    static func == (a: Accent, b: Accent) -> Bool {
+        a.id == b.id && a.name == b.name && a.group == b.group && a.isCustom == b.isCustom && a.resolved == b.resolved
+    }
+
     struct Resolved: Equatable {
         var textLight, textDark, fillLight, fillDark: RGBA
         var stops: [RGBA]

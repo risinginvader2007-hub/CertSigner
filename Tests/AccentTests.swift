@@ -36,6 +36,16 @@ final class AccentTests: XCTestCase {
         }
     }
 
+    /// Two copies of one accent are the same accent, so choosing it again changes nothing on screen.
+    func testTheSameAccentIsEqualAndADifferentOneIsNot() {
+        XCTAssertEqual(Accent(.orange), Accent(.orange))
+        XCTAssertNotEqual(Accent(.orange), Accent(.green))
+        func blend(_ name: String, _ hex: [String]) -> Accent { Accent(id: "mine", name: name, hex: hex, isCustom: true) }
+        XCTAssertEqual(blend("Mine", ["#112233", "#AABBCC"]), blend("Mine", ["#112233", "#AABBCC"]))
+        XCTAssertNotEqual(blend("Mine", ["#112233", "#AABBCC"]), blend("Mine", ["#112233", "#AABBCD"]), "an edited blend is a change")
+        XCTAssertNotEqual(blend("Mine", ["#112233"]), blend("Yours", ["#112233"]))
+    }
+
     func testLightLevelIsStoredPerAppearance() throws {
         let suite = "light-level-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
