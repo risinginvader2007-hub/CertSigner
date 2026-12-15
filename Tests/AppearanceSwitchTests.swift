@@ -81,13 +81,16 @@ final class AppearanceSwitchTests: XCTestCase {
 
     // MARK: While something else is on screen
 
-    /// The whole window, small: 40 × 80 pixels.
-    private func picture(_ window: UIWindow) throws -> [UInt8] {
+    /// The whole window, small: 40 × 80 pixels. Where the window is see-through, what it shows is not its own.
+    private func picture(_ window: UIWindow, save name: String? = nil) throws -> [UInt8] {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }
+        if let name, let folder = ProcessInfo.processInfo.environment["CS_SCREENSHOTS"], !folder.isEmpty {
+            try? image.pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("Look-\(name).png"))
         }
         var pixels = [UInt8](repeating: 0, count: 40 * 80)
         try pixels.withUnsafeMutableBytes { buffer in
@@ -150,9 +153,13 @@ final class AppearanceSwitchTests: XCTestCase {
                 let before = brightness(try picture(window)), after = brightness(expected)
                 navigation?.pushViewController(UIHostingController(rootView: PrismGround()), animated: true)
                 AppearanceSwitch.set(to, on: window, animated: true)
-                let end = ContinuousClock.now + .milliseconds(1100)
-                while ContinuousClock.now < end {
-                    let now = brightness(try picture(window))
+                let start = ContinuousClock.now, way = "\(setting.rawValue)-\(to == .dark ? "dark" : "light")"
+                var course: [String] = []
+                defer { print("appearance \(way): \(before) to \(after):", course.joined(separator: " ")) }
+                while ContinuousClock.now < start + .milliseconds(1100) {
+                    let time = Int((ContinuousClock.now - start) / .milliseconds(1))
+                    let now = brightness(try picture(window, save: course.count < 14 ? "\(way)-\(String(format: "%02d", course.count))" : nil))
+                    course.append("\(time):\(String(format: "%.3f", now))")
                     XCTAssertGreaterThan(now, min(before, after) - 0.05, "\(setting.rawValue): darker than either look")
                     XCTAssertLessThan(now, max(before, after) + 0.05, "\(setting.rawValue): brighter than either look")
                     try await Task.sleep(for: .milliseconds(16))
