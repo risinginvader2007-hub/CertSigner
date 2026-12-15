@@ -50,6 +50,71 @@ final class PrismOpticsTests: XCTestCase {
         XCTAssertNotEqual(light.position, held)
     }
 
+    // MARK: Sensor
+
+    private final class FakeTilt: TiltSensor {
+        var isAvailable = true
+        private(set) var starts = 0, stops = 0, interval: TimeInterval?
+        private var receive: ((Double, Double, TimeInterval) -> Void)?
+        private var time: TimeInterval = 0
+
+        func start(every interval: TimeInterval, _ receive: @escaping @MainActor (Double, Double, TimeInterval) -> Void) {
+            if self.interval == nil { starts += 1 }
+            (self.interval, self.receive) = (interval, receive)
+        }
+
+        func stop() { stops += 1; interval = nil }
+
+        /// Holds one pose for a while at whatever rate it was asked for.
+        func hold(_ roll: Double, for seconds: TimeInterval) {
+            let end = time + seconds
+            while time < end, let interval { time += interval; receive?(roll, 0, time) }
+        }
+    }
+
+    func testEveryCertificateSharesOneSensorAndTheLastOneTurnsItOff() {
+        let sensor = FakeTilt(), source = TiltSource(sensor: sensor), a = PrismLight(), b = PrismLight()
+        XCTAssertEqual(sensor.starts, 0, "a certificate that isn't live costs nothing")
+        a.start(source); a.start(source); b.start(source)
+        XCTAssertEqual(sensor.starts, 1)
+        a.stop(source)
+        XCTAssertNotNil(sensor.interval)
+        b.stop(source); b.stop(source)
+        XCTAssertEqual(sensor.stops, 1)
+        var gone: PrismLight? = PrismLight()
+        gone?.start(source)
+        gone = nil
+        sensor.hold(0, for: 0.1)
+        XCTAssertNil(sensor.interval, "a light that went away without saying so doesn't keep the sensor on")
+    }
+
+    func testTheSensorRestsWhileThePhoneIsHeldAndWakesAtOnce() {
+        let sensor = FakeTilt(), source = TiltSource(sensor: sensor), light = PrismLight()
+        light.start(source)
+        sensor.hold(0, for: 3)
+        XCTAssertEqual(sensor.interval, TiltSource.slow)
+        XCTAssertEqual(light.position, PrismLight.rest, "held still, nothing is drawn again")
+        sensor.hold(0.3, for: TiltSource.slow)
+        XCTAssertEqual(sensor.interval, TiltSource.fast, "the first sample of a tilt is enough")
+        sensor.hold(0.3, for: 1)
+        XCTAssertEqual(sensor.interval, TiltSource.fast, "full rate for as long as the light moves")
+        XCTAssertNotEqual(light.position, PrismLight.rest)
+        sensor.hold(0.3, for: 30)
+        XCTAssertEqual(sensor.interval, TiltSource.slow)
+        XCTAssertTrue(light.isSettled)
+        light.stop(source)
+    }
+
+    func testTheLightMovesAtTheSameSpeedAtAnyRate() {
+        func position(rate: Double) -> CGFloat {
+            let light = PrismLight()
+            light.receive(roll: 0, pitch: 0)
+            for _ in 0..<Int(0.4 * rate) { light.receive(roll: 0.2, pitch: 0, elapsed: 1 / rate) }
+            return light.position.x
+        }
+        XCTAssertEqual(position(rate: 60), position(rate: 30), accuracy: 0.01)
+    }
+
     func testAnyReductionStopsMotion() {
         let alive = PrismLiveliness(onscreen: true, sceneActive: true, covered: false, reduceMotion: false, lowPower: false, hot: false)
         XCTAssertTrue(alive.allowsMotion)
@@ -71,10 +136,13 @@ final class PrismOpticsTests: XCTestCase {
         XCTAssertNil(state.lit(2))
         XCTAssertNil(state.lit(3))
         XCTAssertTrue(state.isTravelling)
-        for step in 0...100 {
-            let r = SigningArcState.travel(2, phase: Double(step) / 100)
-            XCTAssertGreaterThanOrEqual(r.lowerBound, SigningArcState.parts[2].lowerBound)
-            XCTAssertLessThanOrEqual(r.upperBound, SigningArcState.parts[2].upperBound)
+        for index in SigningArcState.parts.indices {
+            let part = SigningArcState.parts[index], tail = SigningArcState.tail(index)
+            XCTAssertGreaterThan(tail, 0)
+            XCTAssertLessThan(tail, part.upperBound - part.lowerBound)
+            // Out of sight at both ends of the loop, so it has no jump.
+            XCTAssertEqual(SigningArcState.head(index, phase: 0), part.lowerBound + SigningArcState.gap, accuracy: 0.0001)
+            XCTAssertEqual(SigningArcState.head(index, phase: 1) - tail, part.upperBound - SigningArcState.gap, accuracy: 0.0001)
         }
     }
 
@@ -92,6 +160,55 @@ final class PrismOpticsTests: XCTestCase {
             XCTAssertNotNil(r)
             XCTAssertLessThanOrEqual(r?.upperBound ?? 1, 0.30)
         }
+    }
+
+    // MARK: Dial
+
+    /// The two things the shader reads from the share, in its own arithmetic.
+    private func drawn(_ share: Double) -> [Float] {
+        let t = Float(share) * 60
+        let lead: Float = share >= 0.001 ? floor(t + 0.001) - 1 : -1
+        return [Float((0..<60).filter { t >= Float($0) + 0.5 }.count), lead]
+    }
+
+    func testRoundingTheShareNeverChangesTheDial() {
+        for step in 0...14_400 {
+            let share = Double(step) / 14_400
+            XCTAssertEqual(drawn(PrismOptics.ticks(share)), drawn(share), "share \(share)")
+        }
+        XCTAssertEqual(Set((0...14_400).map { PrismOptics.ticks(Double($0) / 14_400) }).count, 121, "the empty dial and two pictures per tick")
+        for odd in [-1, 2, .nan, .infinity] as [Double] { XCTAssertTrue((0...1.01).contains(PrismOptics.ticks(odd))) }
+    }
+
+    /// The same, on the pixels: the shader with the exact share against the view that rounds it.
+    func testRoundedSharesAreDrawnIdentically() async throws {
+        let shares = [1.0, 17, 30, 59.5].flatMap { tick in [-0.02, 0.02, 0.3].map { (tick + $0) / 60 } }
+        func optics(_ share: Double) -> PrismOptics {
+            PrismOptics(darkness: 1, fraction: share, accent: PrismOptics.valid, shape: .lens, lensRadius: 116, lensCenter: .zero, unit: 0.5)
+        }
+        func sheet<V: View>(_ dial: @escaping (Double) -> V) -> some View {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 0), count: 3), spacing: 0) {
+                ForEach(shares, id: \.self) { dial($0).frame(width: 132, height: 132) }
+            }
+        }
+        let size = CGSize(width: 396, height: 528), dial = CGSize(width: 132, height: 132)
+        let exact = try await snapshot(sheet { Rectangle().colorEffect(optics($0).shader(size: dial, scale: 3)) }, size: size, style: .dark)
+        let rounded = try await snapshot(sheet { optics($0) }, size: size, style: .dark)
+        let a = try pixels(exact), b = try pixels(rounded)
+        XCTAssertGreaterThan(Set(a).count, 64, "the shader drew the dials")
+        XCTAssertEqual(a.count, b.count)
+        XCTAssertLessThanOrEqual(zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1)
+    }
+
+    private func pixels(_ image: UIImage) throws -> [UInt8] {
+        let image = try XCTUnwrap(image.cgImage), space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return bytes
     }
 
     // MARK: Shader
@@ -163,6 +280,11 @@ final class PrismOpticsTests: XCTestCase {
     }
 
     private func shoot<V: View>(_ view: V, size: CGSize, name: String, style: UIUserInterfaceStyle, to folder: URL) async throws {
+        let image = try await snapshot(view, size: size, style: style)
+        try XCTUnwrap(image.pngData()).write(to: folder.appendingPathComponent("Prism-\(name).png"))
+    }
+
+    private func snapshot<V: View>(_ view: V, size: CGSize, style: UIUserInterfaceStyle) async throws -> UIImage {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
@@ -179,9 +301,8 @@ final class PrismOpticsTests: XCTestCase {
         try await Task.sleep(nanoseconds: 700_000_000)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3; format.opaque = false; format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             _ = window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
         }
-        try XCTUnwrap(image.pngData()).write(to: folder.appendingPathComponent("Prism-\(name).png"))
     }
 }

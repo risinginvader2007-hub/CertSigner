@@ -37,13 +37,16 @@ struct SigningArcState: Equatable {
         }
     }
 
-    /// Head and tail of the travelling light at `phase` 0…1. It enters and leaves its part completely,
-    /// so the loop has no jump.
-    static func travel(_ index: Int, phase: Double) -> ClosedRange<Double> {
+    /// How long the travelling light of step `index` is.
+    static func tail(_ index: Int) -> Double {
+        let part = parts[index]
+        return min(0.235, (part.upperBound - part.lowerBound - 2 * gap) * 0.55)
+    }
+
+    /// Where its head is at `phase` 0…1. It enters and leaves its part completely, so the loop has no jump.
+    static func head(_ index: Int, phase: Double) -> Double {
         let part = parts[index], a = part.lowerBound + gap, b = part.upperBound - gap
-        let tail = min(0.235, (b - a) * 0.55), head = a + (b - a + tail) * min(1, max(0, phase))
-        let end = min(b, head)
-        return min(max(a, head - tail), end)...end
+        return a + (b - a + tail(index)) * min(1, max(0, phase))
     }
 }
 
@@ -74,12 +77,7 @@ struct PrismSigningArc: View {
                 }
                 if let index = state.lights.firstIndex(of: .travelling), !state.committed {
                     light(full(index), accent.light.opacity(0.20), glow: false, unit: unit)
-                    TimelineView(.animation(paused: !moves)) { context in
-                        let phase = moves
-                            ? (context.date.timeIntervalSinceReferenceDate / SigningArcState.travelPeriod).truncatingRemainder(dividingBy: 1)
-                            : 0.60
-                        traveller(SigningArcState.travel(index, phase: phase), unit: unit)
-                    }
+                    PrismTraveller(index: index, color: accent.light, unit: unit, moves: moves)
                     .transition(.opacity)
                 }
             }
@@ -113,16 +111,63 @@ struct PrismSigningArc: View {
         }
         .rotationEffect(.degrees(-90))
     }
+}
 
-    private func traveller(_ range: ClosedRange<Double>, unit: CGFloat) -> some View {
-        let color = accent.light, length = max(0.0001, range.upperBound - range.lowerBound)
-        let fade = AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color.opacity(0.45), location: 0.6),
-                                           .init(color: color, location: 0.95), .init(color: color, location: 1)],
-                                   center: .center, startAngle: .degrees(range.lowerBound * 360), endAngle: .degrees(range.upperBound * 360))
-        return Circle().trim(from: range.lowerBound, to: range.upperBound)
-            .stroke(fade, style: StrokeStyle(lineWidth: 5 * unit, lineCap: length > 0.004 ? .butt : .round))
-            .shadow(color: color.opacity(0.55), radius: 5 * unit)
-            .rotationEffect(.degrees(-90))
+/// The light that runs through a step nobody can measure. It is drawn once; while it runs only its
+/// angle changes, and its part of the channel is a still mask.
+private struct PrismTraveller: View {
+    let index: Int
+    let color: Color
+    let unit: CGFloat
+    let moves: Bool
+
+    var body: some View {
+        let part = SigningArcState.parts[index], gap = SigningArcState.gap, tail = SigningArcState.tail(index)
+        TimelineView(.animation(paused: !moves)) { context in
+            let phase = moves
+                ? (context.date.timeIntervalSinceReferenceDate / SigningArcState.travelPeriod).truncatingRemainder(dividingBy: 1)
+                : 0.60
+            let angle = Angle.degrees((SigningArcState.head(index, phase: phase) - tail) * 360)
+            ZStack {
+                Comet(tail: tail, color: color, unit: unit, glows: true).equatable().rotationEffect(angle).mask { softPart(part) }
+                Comet(tail: tail, color: color, unit: unit, glows: false).equatable().rotationEffect(angle).mask {
+                    Circle().trim(from: part.lowerBound + gap, to: part.upperBound - gap).stroke(style: StrokeStyle(lineWidth: 7 * unit))
+                }
+            }
+        }
+        .rotationEffect(.degrees(-90))
+    }
+
+    /// The glow thins out in the gaps to the neighbouring steps instead of being cut.
+    private func softPart(_ part: ClosedRange<Double>) -> some View {
+        let length = part.upperBound - part.lowerBound, edge = 2 * SigningArcState.gap / length
+        return Circle().trim(from: part.lowerBound, to: part.upperBound)
+            .stroke(AngularGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: edge),
+                                            .init(color: .black, location: 1 - edge), .init(color: .clear, location: 1)],
+                                    center: .center, startAngle: .degrees(part.lowerBound * 360), endAngle: .degrees(part.upperBound * 360)),
+                    style: StrokeStyle(lineWidth: 34 * unit))
+    }
+
+    /// One picture, with its tail at angle zero.
+    private struct Comet: View, Equatable {
+        let tail: Double
+        let color: Color
+        let unit: CGFloat
+        let glows: Bool
+
+        var body: some View {
+            let room = 18 * unit
+            Circle().trim(from: 0, to: tail)
+                .stroke(AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color.opacity(0.45), location: 0.6),
+                                                .init(color: color, location: 0.95), .init(color: color, location: 1)],
+                                        center: .center, startAngle: .zero, endAngle: .degrees(tail * 360)),
+                        style: StrokeStyle(lineWidth: 5 * unit))
+                .blur(radius: glows ? 5 * unit : 0)
+                .opacity(glows ? 0.55 : 1)
+                .padding(room)
+                .drawingGroup()
+                .padding(-room)
+        }
     }
 }
 
