@@ -144,23 +144,30 @@ struct PrismCertificateCard: View {
 
     // MARK: Text
 
+    /// The width alone decides the card's height; the words are laid out on the finished card. (As
+    /// siblings in a stack they stretched the card to any height it was offered, and a deck that
+    /// measured its cards grew without end.)
     private var text: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear.aspectRatio(Self.design.width / Self.design.height, contentMode: .fit)
-            VStack(alignment: .leading, spacing: 0) {
-                kind
-                name.padding(.top, 4 * unit)
-                Spacer(minLength: 2 * unit)
-                validity
+        Color.clear
+            .aspectRatio(Self.design.width / Self.design.height, contentMode: .fit)
+            .fixedSize(horizontal: false, vertical: true)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 0) {
+                    kind
+                    name.padding(.top, 4 * unit)
+                    Spacer(minLength: 2 * unit)
+                    validity
+                }
+                .frame(width: 154 * unit, alignment: .leading)
+                .padding(.leading, 22 * unit)
+                .padding(.top, 20 * unit)
+                .padding(.bottom, 19 * unit)
             }
-            .frame(width: 154 * unit, alignment: .leading)
-            .padding(.leading, 22 * unit)
-            .padding(.top, 20 * unit)
-            .padding(.bottom, 19 * unit)
-            figures
-                .frame(width: 112 * unit, height: 148 * unit)
-                .position(x: 265 * unit, y: 113 * unit)
-        }
+            .overlay {
+                figures
+                    .frame(width: 112 * unit, height: 148 * unit)
+                    .position(x: 265 * unit, y: 113 * unit)
+            }
     }
 
     private var stackedText: some View {

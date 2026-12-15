@@ -20,12 +20,8 @@ struct CertificatesView: View {
     /// Cards playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
     @State private var opened: UUID?
-    @State private var cardHeight: CGFloat = 226
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    /// How much of a card shows above the one in front of it.
-    private static let peek: CGFloat = 98
 
     /// Back to front.
     private var deck: [Certificate] {
@@ -85,15 +81,11 @@ struct CertificatesView: View {
             // Large text needs the whole card, so nothing overlaps.
             VStack(spacing: Space.x4) { ForEach(deck.reversed()) { card($0, front: $0.id == deck.last?.id) } }
         } else {
-            ZStack(alignment: .top) {
+            CertificateDeck {
                 ForEach(Array(deck.enumerated()), id: \.element.id) { index, certificate in
-                    card(certificate, front: index == deck.count - 1)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                        .offset(y: CGFloat(index) * Self.peek)
-                        .zIndex(Double(index))
+                    card(certificate, front: index == deck.count - 1).zIndex(Double(index))
                 }
             }
-            .frame(height: cardHeight + CGFloat(max(0, deck.count - 1)) * Self.peek, alignment: .top)
         }
     }
 
@@ -157,6 +149,26 @@ struct CertificatesView: View {
             delete(certificate)
         } label: {
             Label("Remove", systemImage: "trash")
+        }
+    }
+}
+
+/// Cards stacked back to front, each showing `peek` points above the next. One layout pass from the
+/// width, with nothing measured into state, so it can't feed back on itself.
+struct CertificateDeck: Layout {
+    var peek: CGFloat = 98
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? PrismCertificateCard.design.width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let bottom = heights.enumerated().map { CGFloat($0.offset) * peek + $0.element }.max() ?? 0
+        return CGSize(width: width, height: bottom)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, card) in subviews.enumerated() {
+            card.place(at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * peek), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
 }
