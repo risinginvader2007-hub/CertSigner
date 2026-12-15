@@ -44,7 +44,7 @@ struct SignedAppDetailView: View {
                         } label: { Label("Copy Bundle ID", systemImage: "doc.on.doc") }
                         Button(role: .destructive) { deleteNow(app) } label: { Label("Delete App", systemImage: "trash") }
                     } label: {
-                        Image(systemName: "ellipsis").glassIconButton()
+                        Image(systemName: "ellipsis")
                     }
                     .accessibilityLabel("More")
                 }

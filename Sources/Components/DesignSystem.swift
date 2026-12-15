@@ -59,51 +59,14 @@ private struct AmbientGlow: ViewModifier {
 // MARK: - Glass surfaces
 
 extension View {
-    /// Liquid Glass on iOS 26+, layered material with highlight + hairline before.
-    /// With Reduce Transparency the fallback becomes an opaque surface.
-    @ViewBuilder
-    func glassSurface(cornerRadius: CGFloat = Theme.corner, interactive: Bool = false) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            // Concentric with the container (the screen / sheet), so a panel near the device's
-            // edge follows its corner curve instead of using a fixed radius.
-            if interactive {
-                self.glassEffect(.regular.interactive(), in: ConcentricRectangle())
-            } else {
-                self.glassEffect(.regular, in: ConcentricRectangle())
-            }
-        } else {
-            self.modifier(MaterialGlass(cornerRadius: cornerRadius))
-        }
-        #else
-        self.modifier(MaterialGlass(cornerRadius: cornerRadius))
-        #endif
+    /// Liquid Glass, concentric with the container (the screen or sheet), so a panel near the
+    /// device's edge follows its corner curve. The system makes it opaque under Reduce Transparency.
+    func glassSurface(interactive: Bool = false) -> some View {
+        glassEffect(interactive ? .regular.interactive() : .regular, in: ConcentricRectangle())
     }
 }
 
-private struct MaterialGlass: ViewModifier {
-    let cornerRadius: CGFloat
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .background {
-                if reduceTransparency {
-                    shape.fill(Theme.surfaceRaised)
-                } else {
-                    shape.fill(.ultraThinMaterial)
-                }
-            }
-            .overlay(
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.12), .clear], startPoint: .top, endPoint: .center))
-                    .allowsHitTesting(false)
-            )
-            .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false))
-    }
-}
-
-// MARK: - Symbol effects (iOS 17+, no-ops before; respect Reduce Motion)
+// MARK: - Symbol effects (respect Reduce Motion)
 
 extension View {
     /// Bounces an SF Symbol whenever `value` changes.
@@ -122,13 +85,8 @@ extension View {
     }
 
     /// Animated symbol swap when the image name changes.
-    @ViewBuilder
     func symbolReplace() -> some View {
-        if #available(iOS 17.0, *) {
-            self.contentTransition(.symbolEffect(.replace))
-        } else {
-            self
-        }
+        contentTransition(.symbolEffect(.replace))
     }
 }
 
@@ -137,14 +95,10 @@ private struct SymbolBounce<V: Equatable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            if reduceMotion {
-                content
-            } else {
-                content.symbolEffect(.bounce, value: value)
-            }
-        } else {
+        if reduceMotion {
             content
+        } else {
+            content.symbolEffect(.bounce, value: value)
         }
     }
 }
@@ -154,11 +108,7 @@ private struct SymbolPulse: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            content.symbolEffect(.pulse, isActive: active && !reduceMotion)
-        } else {
-            content
-        }
+        content.symbolEffect(.pulse, isActive: active && !reduceMotion)
     }
 }
 
@@ -167,11 +117,7 @@ private struct SymbolVariableColor: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            content.symbolEffect(.variableColor.iterative, isActive: active && !reduceMotion)
-        } else {
-            content
-        }
+        content.symbolEffect(.variableColor.iterative, isActive: active && !reduceMotion)
     }
 }
 
@@ -271,21 +217,17 @@ private struct ScrollTilt: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            if reduceMotion {
-                content
-            } else {
-                let screen = max(UIScreen.main.bounds.height, 1)
-                content.visualEffect { effect, proxy in
-                    let frame = proxy.frame(in: .global)
-                    let t = max(-1, min(1, (frame.midY - screen * 0.55) / (screen * 0.5)))
-                    return effect
-                        .rotation3DEffect(.degrees(-t * maxDegrees), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
-                        .offset(x: 0, y: t * -6)
-                }
-            }
-        } else {
+        if reduceMotion {
             content
+        } else {
+            let screen = max(UIScreen.main.bounds.height, 1)
+            content.visualEffect { effect, proxy in
+                let frame = proxy.frame(in: .global)
+                let t = max(-1, min(1, (frame.midY - screen * 0.55) / (screen * 0.5)))
+                return effect
+                    .rotation3DEffect(.degrees(-t * maxDegrees), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+                    .offset(x: 0, y: t * -6)
+            }
         }
     }
 }
@@ -360,30 +302,13 @@ struct PrismValidity: View {
 // MARK: - Sheet chrome
 
 extension View {
-    /// Consistent sheet look: SF Rounded and a visible grabber.
-    /// iOS 26+: the sheet container is left completely to the system (no corner radius, background
-    /// or clip override), so it gets native Liquid Glass whose corners follow the screen's curve.
-    /// iOS 16.4–25: large continuous corners as before.
+    /// A visible grabber; corners, glass and clipping are left to the system, so the sheet follows
+    /// the screen's curve.
     func sheetChrome() -> some View {
-        sheetChromeStyle()
+        presentationDragIndicator(.visible)
             // The background behind a sheet holds still while it's up.
             .onAppear { BackgroundActivity.shared.sheetAppeared() }
             .onDisappear { BackgroundActivity.shared.sheetDisappeared() }
-    }
-
-    @ViewBuilder
-    private func sheetChromeStyle() -> some View {
-        if #available(iOS 26.0, *) {
-            self
-                .presentationDragIndicator(.visible)
-        } else if #available(iOS 16.4, *) {
-            self
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(38)
-        } else {
-            self
-                .presentationDragIndicator(.visible)
-        }
     }
 }
 

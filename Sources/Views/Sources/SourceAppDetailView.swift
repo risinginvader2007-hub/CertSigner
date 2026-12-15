@@ -63,7 +63,7 @@ struct SourceAppDetailView: View {
                 .toolbar {
                     if let link = app.latest.downloadURL {
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            ShareLink(item: link) { Image(systemName: "square.and.arrow.up").glassIconButton() }
+                            ShareLink(item: link) { Image(systemName: "square.and.arrow.up") }
                                 .accessibilityLabel("Share download link")
                         }
                     }
@@ -175,7 +175,7 @@ struct SourceAppDetailView: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis").glassIconButton()
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("More for version \(version.version)")
     }

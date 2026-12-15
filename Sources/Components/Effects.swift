@@ -126,24 +126,14 @@ struct AnimatedResultIcon: View {
     }
 }
 
-// MARK: - iOS 18 zoom navigation transition (falls back to standard push)
+// MARK: - Zoom navigation transition
 
 extension View {
-    @ViewBuilder
     func zoomSource<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) {
-            self.matchedTransitionSource(id: id, in: namespace)
-        } else {
-            self
-        }
+        matchedTransitionSource(id: id, in: namespace)
     }
 
-    @ViewBuilder
     func zoomTransition<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) {
-            self.navigationTransition(.zoom(sourceID: id, in: namespace))
-        } else {
-            self
-        }
+        navigationTransition(.zoom(sourceID: id, in: namespace))
     }
 }

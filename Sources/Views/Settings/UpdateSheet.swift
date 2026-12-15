@@ -105,7 +105,7 @@ struct UpdateSheet: View {
             .sheetChrome()
         }
         // iOS has the update: close the sheet like the normal install sheet does (failures stay open).
-        .onChange(of: updatePhase) { phase in
+        .onChange(of: updatePhase) { _, phase in
             autoCloseTask?.cancel()
             guard autoClose, phase.isSuccess, updates.runState == .installing,
                   let appID = updates.trackedInstallAppID, install.appID == appID else { return }

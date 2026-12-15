@@ -121,7 +121,6 @@ struct LibraryView: View {
     @AppStorage("library.signedSort") private var sort: SignedSort = .date
     @State private var statusFilter: StatusFilter = .all
     @State private var certificateFilter: UUID?
-    @State private var search = ""
     @State private var showFilters = false
     @State private var path: [UUID] = []
     @State private var installTarget: SignedApp?
@@ -134,12 +133,10 @@ struct LibraryView: View {
     @Namespace private var zoom
 
     private var visibleApps: [SignedApp] {
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         let filtered = signedApps.apps.filter { app in
             if router.attentionOnly && !app.needsAttention() { return false }
             if !statusFilter.matches(app.status()) { return false }
             if let certificateFilter, app.certificateID != certificateFilter { return false }
-            if !query.isEmpty && !app.name.lowercased().contains(query) && !app.bundleID.lowercased().contains(query) { return false }
             return true
         }
         switch sort {
@@ -150,7 +147,7 @@ struct LibraryView: View {
     }
 
     private var isFiltering: Bool {
-        router.attentionOnly || statusFilter != .all || certificateFilter != nil || !search.isEmpty
+        router.attentionOnly || statusFilter != .all || certificateFilter != nil
     }
 
     private struct CertificateChoice: Identifiable {
@@ -209,7 +206,6 @@ struct LibraryView: View {
             .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: queue.tasks.map(\.id))
             .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: statusFilter)
             .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: sort)
-            .librarySearchable(text: $search)
             .refreshable { await reload() }
             .navigationTitle("Library")
             .toolbar { toolbar }
@@ -446,7 +442,6 @@ struct LibraryView: View {
             router.attentionOnly = false
             statusFilter = .all
             certificateFilter = nil
-            search = ""
         }
     }
 
@@ -458,7 +453,7 @@ struct LibraryView: View {
                 showFilters = true
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
-                    .glassIconButton()
+                    
                     .overlay(alignment: .topTrailing) {
                         if isFiltering {
                             Circle().fill(Prism.ink).frame(width: 7, height: 7).offset(x: 2, y: -2)
@@ -483,7 +478,7 @@ struct LibraryView: View {
             Button {
                 showPicker = true
             } label: {
-                Image(systemName: "plus").glassIconButton()
+                Image(systemName: "plus")
             }
             .accessibilityLabel("Import an IPA")
         }
@@ -971,11 +966,7 @@ private struct ObservedSigningProgress: View {
 
     var body: some View {
         VStack(spacing: Space.x6) {
-            if #available(iOS 18.0, *) {
-                instrument.onScrollVisibilityChange(threshold: 0.1) { ringOnscreen = $0 }
-            } else {
-                instrument
-            }
+            instrument.onScrollVisibilityChange(threshold: 0.1) { ringOnscreen = $0 }
             if !isQueued {
                 SigningProgressView(
                     currentStep: job.step,
@@ -996,14 +987,14 @@ private struct ObservedSigningProgress: View {
             visible = false
             motion.session.settlePresentation(at: ProcessInfo.processInfo.systemUptime)
         }
-        .onChange(of: job.progress) { _ in motion.sync(job, context: context) }
-        .onChange(of: job.step) { _ in motion.sync(job, context: context) }
-        .onChange(of: job.result) { _ in motion.sync(job, context: context) }
-        .onChange(of: job.log.count) { _ in
+        .onChange(of: job.progress) { _, _ in motion.sync(job, context: context) }
+        .onChange(of: job.step) { _, _ in motion.sync(job, context: context) }
+        .onChange(of: job.result) { _, _ in motion.sync(job, context: context) }
+        .onChange(of: job.log.count) { _, _ in
             if job.isProgressEstimated { motion.sync(job, context: context) }
         }
-        .onChange(of: job.attemptID) { _ in motion.replaceAttempt(with: job, context: context) }
-        .onChange(of: context) { newContext in
+        .onChange(of: job.attemptID) { _, _ in motion.replaceAttempt(with: job, context: context) }
+        .onChange(of: context) { _, newContext in
             if !newContext.allowsDecorativeMotion {
                 motion.session.settlePresentation(at: ProcessInfo.processInfo.systemUptime)
             }

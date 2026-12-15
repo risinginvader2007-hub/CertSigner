@@ -181,7 +181,7 @@ struct PrismContentSurface<S: InsettableShape>: ViewModifier {
 // MARK: - M2/M3 Functional glass
 
 /// The functional layer that floats above content (bar, search, sheets' chrome, secondary and icon
-/// buttons, toasts). iOS 26+: Apple's Liquid Glass. iOS 16–25: material + Prism rim + top glow.
+/// buttons, toasts). Apple's Liquid Glass, or an opaque surface under Reduce Transparency.
 struct PrismGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     var interactive = false
@@ -189,36 +189,18 @@ struct PrismGlass<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            if reduceTransparency {
-                fallback(content)
-            } else {
-                content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-            }
+        if reduceTransparency {
+            opaque(content)
         } else {
-            fallback(content)
+            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         }
-        #else
-        fallback(content)
-        #endif
     }
 
-    private func fallback(_ content: Content) -> some View {
-        let dark = scheme == .dark
-        return content
+    private func opaque(_ content: Content) -> some View {
+        content
             .background {
-                ZStack {
-                    if reduceTransparency {
-                        shape.fill(Prism.surfaceSolid)
-                    } else {
-                        shape.fill(.ultraThinMaterial)
-                        // Inner edge glow: thickness catching the key light.
-                        shape.fill(LinearGradient(colors: [.white.opacity(dark ? 0.10 : 0.42), .white.opacity(0)],
-                                                  startPoint: .top, endPoint: .center))
-                    }
-                }
-                .shadow(color: .black.opacity(dark ? 0.40 : 0.10), radius: 12, x: 0, y: 6)
+                shape.fill(Prism.surfaceSolid)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.40 : 0.10), radius: 12, x: 0, y: 6)
             }
             .overlay(PrismRim(shape: shape).allowsHitTesting(false))
     }

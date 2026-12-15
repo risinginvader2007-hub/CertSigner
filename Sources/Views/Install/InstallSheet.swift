@@ -127,15 +127,15 @@ struct InstallSheet: View {
         }
         // Closing the sheet mid-install leaves the server up (iOS may still be fetching);
         // the prompt watchdog or the post-install grace period shuts it down.
-        .onChange(of: session.appID) { id in
+        .onChange(of: session.appID) { _, id in
             if let id, id != app.id { dismiss() }
         }
-        .onChange(of: failure) { newValue in
+        .onChange(of: failure) { _, newValue in
             if newValue != nil && !reduceMotion { withAnimation(.linear(duration: 0.45)) { shakes += 1 } }
         }
         // Success only (iOS took the whole app): show the checkmark ~1 s, then close.
         // Failures never auto-close. The server keeps its existing post-install grace period and stops itself.
-        .onChange(of: presentedPhase.isSuccess) { installed in
+        .onChange(of: presentedPhase.isSuccess) { _, installed in
             autoCloseTask?.cancel()
             guard installed, autoClose, session.appID == app.id else { return }
             let generation = session.generation

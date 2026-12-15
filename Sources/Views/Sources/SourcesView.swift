@@ -132,7 +132,7 @@ struct SourcesView: View {
                     Button {
                         showAdd = true
                     } label: {
-                        Image(systemName: "plus").glassIconButton()
+                        Image(systemName: "plus")
                     }
                     .accessibilityLabel("Add Source")
                 }

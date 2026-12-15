@@ -77,16 +77,16 @@ struct PrismSelection<Value: Hashable, Label: View, Lens: View>: View {
             }
         }
         .onAppear { interaction.synchronize(to: selection) }
-        .onChange(of: direction) { _ in cancel() }
-        .onChange(of: selection) { value in
+        .onChange(of: direction) { _, _ in cancel() }
+        .onChange(of: selection) { _, value in
             withAnimation(PrismMotion.animation(.selection, reduceMotion: reduced)) {
                 if interaction.committed != value { dragSlot = nil }
                 interaction.synchronize(to: value)
             }
         }
-        .onChange(of: active) { value in if !value { cancel() } }
-        .onChange(of: options) { _ in cancel() }
-        .onChange(of: reduced) { _ in cancel() }
+        .onChange(of: active) { _, value in if !value { cancel() } }
+        .onChange(of: options) { _, _ in cancel() }
+        .onChange(of: reduced) { _, _ in cancel() }
         .onDisappear { interaction.cancel(); dragSlot = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle)

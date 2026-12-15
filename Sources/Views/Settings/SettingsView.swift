@@ -666,7 +666,7 @@ struct AccentPicker: View {
             .accessibilityLabel("Selected accent: \(current.name)")
         }
         .animation(Motion.fade, value: group)
-        .onChange(of: selection) { newValue in
+        .onChange(of: selection) { _, newValue in
             guard shown != newValue else { return }
             withAnimation(animation) { shown = newValue }
         }

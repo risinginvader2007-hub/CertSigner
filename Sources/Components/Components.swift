@@ -186,7 +186,7 @@ struct StatTile: View {
             shown = "0"
             withAnimation(.easeOut(duration: 0.45).delay(0.1)) { shown = value }
         }
-        .onChange(of: value) { newValue in
+        .onChange(of: value) { _, newValue in
             withAnimation(Motion.smooth) { shown = newValue }
         }
         .accessibilityElement(children: .combine)

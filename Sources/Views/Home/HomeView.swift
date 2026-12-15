@@ -448,7 +448,7 @@ struct HomeView: View {
             path.append(.certificates)
         } label: {
             Image(systemName: "person.text.rectangle")
-                .glassIconButton()
+                
         }
         .accessibilityLabel("Certificates")
         Button {
@@ -456,7 +456,7 @@ struct HomeView: View {
             showPicker = true
         } label: {
             Image(systemName: "plus")
-                .glassIconButton()
+                
         }
         .accessibilityLabel("Import an IPA")
     }
@@ -571,14 +571,9 @@ private extension CertificateStatus {
 }
 
 extension View {
-    /// Rolling-number animation on iOS 17+, no-op before.
-    @ViewBuilder
+    /// Rolling-number animation.
     func numericTransition() -> some View {
-        if #available(iOS 17.0, *) {
-            self.contentTransition(.numericText())
-        } else {
-            self
-        }
+        contentTransition(.numericText())
     }
 }
 

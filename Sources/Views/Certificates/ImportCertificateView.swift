@@ -182,8 +182,8 @@ struct ImportCertificateView: View {
         }
         .interactiveDismissDisabled(isImporting)
         .onAppear { consumeIncoming() }
-        .onChange(of: importer.pendingCertificateFiles.count) { _ in consumeIncoming() }
-        .onChange(of: password) { _ in if passwordInvalid { errorMessage = nil } }
+        .onChange(of: importer.pendingCertificateFiles.count) { _, _ in consumeIncoming() }
+        .onChange(of: password) { _, _ in if passwordInvalid { errorMessage = nil } }
     }
 
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

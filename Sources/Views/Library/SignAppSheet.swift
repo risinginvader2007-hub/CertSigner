@@ -142,11 +142,11 @@ struct SignAppSheet: View {
                 library.delete(app)
             }
         }
-        .onChange(of: certificateID) { _ in
+        .onChange(of: certificateID) { _, _ in
             guard prefilled, !keepOriginalBundleID else { return }
             options.bundleID = SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
         }
-        .onChange(of: keepOriginalBundleID) { keep in
+        .onChange(of: keepOriginalBundleID) { _, keep in
             options.bundleID = keep ? "" : SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
         }
     }

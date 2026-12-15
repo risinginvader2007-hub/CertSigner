@@ -113,7 +113,7 @@ struct CertificatesView: View {
         .background(PrismGround())
         .refreshable { await reload() }
         .onAppear { appeared = true }
-        .onChange(of: certificates.activeID) { _ in candidate = nil }
+        .onChange(of: certificates.activeID) { _, _ in candidate = nil }
         .navigationTitle("Certificates")
         .navigationBarTitleDisplayMode(.inline)
         // Delete from the detail screen: it pops first, then the card leaves here.
@@ -132,7 +132,7 @@ struct CertificatesView: View {
                 Button {
                     importer.showCertificateImport = true
                 } label: {
-                    Image(systemName: "plus").glassIconButton()
+                    Image(systemName: "plus")
                 }
                 .accessibilityLabel("Import certificate")
             }

@@ -80,7 +80,7 @@ struct CertificateDetailView: View {
                 Label("Remove Certificate", systemImage: "trash")
             }
         } label: {
-            Image(systemName: "ellipsis").glassIconButton()
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("More")
     }

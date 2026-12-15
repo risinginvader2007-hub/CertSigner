@@ -120,16 +120,11 @@ struct PrismProgressFrames<Content: View>: View {
             content(fraction, turn)
                 .transaction { $0.animation = nil }
         }
-        Group {
-            if #available(iOS 18, *) {
-                mark.onScrollVisibilityChange(threshold: 0.05) { onscreen = $0 }
-            } else {
-                mark
-            }
-        }
+        mark
+        .onScrollVisibilityChange(threshold: 0.05) { onscreen = $0 }
         .onAppear { visible = true }
         .onDisappear { visible = false }
-        .onChange(of: animated) { _ in settledFloor = curve?.target ?? 0 }
+        .onChange(of: animated) { _, _ in settledFloor = curve?.target ?? 0 }
         .task(id: animated ? deadline : nil) {
             guard animated, let deadline else { return }
             let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)

@@ -47,7 +47,7 @@ struct SigningProgressView: View {
             stepList
             logView
         }
-        .onChange(of: result) { newValue in
+        .onChange(of: result) { _, newValue in
             if newValue == .failure, !reduceMotion {
                 withAnimation(.linear(duration: 0.45)) { shakes += 1 }
             }
@@ -114,7 +114,7 @@ struct SigningProgressView: View {
                     }
                     .frame(height: 180)
                     .onAppear { if let last = log.last { proxy.scrollTo(last.id, anchor: .bottom) } }
-                    .onChange(of: log.count) { _ in
+                    .onChange(of: log.count) { _, _ in
                         guard let last = log.last else { return }
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(last.id, anchor: .bottom) }
                     }

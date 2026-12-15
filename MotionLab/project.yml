@@ -1,7 +1,7 @@
 name: PrismMotionLab
 options:
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "26.0"
 targets:
   PrismMotionLab:
     type: application

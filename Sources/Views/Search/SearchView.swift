@@ -133,7 +133,7 @@ struct SearchView: View {
             .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: trimmed.isEmpty)
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Apps, certificates and sources")
-            .onChange(of: query) { sourceSearch.query = $0 }
+            .onChange(of: query) { sourceSearch.query = $1 }
             .onReceive(repositories.$repositories) { list in
                 sourceSearch.update(list.flatMap { repo in repo.apps.map { SourceEntry(repo: repo, app: $0) } })
             }

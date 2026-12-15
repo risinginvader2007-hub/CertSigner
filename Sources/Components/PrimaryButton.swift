@@ -78,12 +78,7 @@ private struct AppButtonBody: View {
     }
 
     private var usesNativePress: Bool {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            return kind == .secondary && feedback == nil && !reduceTransparency
-        }
-        #endif
-        return false
+        kind == .secondary && feedback == nil && !reduceTransparency
     }
 
     var body: some View {

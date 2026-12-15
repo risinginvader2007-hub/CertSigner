@@ -27,7 +27,7 @@ struct RootView: View {
     @ObservedObject private var updates = UpdateService.shared
 
     var body: some View {
-        shell
+        TabShell()
             .overlay {
                 if !introSeen {
                     IntroOverlay {
@@ -47,8 +47,8 @@ struct RootView: View {
             .environment(\.themeFade, theme.fade)
             .environment(\.themeOnAccent, theme.onAccent)
             .environmentObject(theme)
-            .onChange(of: accent) { newValue in theme.apply(Accent.resolve(id: newValue)) }
-            .onChange(of: scenePhase) { phase in
+            .onChange(of: accent) { _, newValue in theme.apply(Accent.resolve(id: newValue)) }
+            .onChange(of: scenePhase) { _, phase in
                 AuroraClock.shared.setRunning(phase == .active)
                 // Back in the foreground: quiet update check (throttled to once a minute).
                 if phase == .active { Task { await updates.checkIfDue() } }
@@ -83,19 +83,6 @@ struct RootView: View {
                 toasts.show(message, kind: .success)
                 AppLog.info("launch: \(message)")
             }
-    }
-
-    @ViewBuilder
-    private var shell: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            NativeTabShell()
-        } else {
-            LegacyTabShell()
-        }
-        #else
-        LegacyTabShell()
-        #endif
     }
 
     /// Certificate hand-off from the Get CertSigner page (certsigner://import#…).
@@ -153,11 +140,9 @@ private func tabScreen(_ tab: AppTab) -> some View {
     }
 }
 
-#if compiler(>=6.2)
-/// iOS 26+: native TabView → system Liquid Glass bar, correct safe areas and keyboard handling,
+/// Native TabView: the system Liquid Glass bar, correct safe areas and keyboard handling,
 /// and the Search tab rendered as its own glass button.
-@available(iOS 26.0, *)
-private struct NativeTabShell: View {
+private struct TabShell: View {
     @EnvironmentObject private var router: TabRouter
     @EnvironmentObject private var signedApps: SignedAppsStore
     @ObservedObject private var updates = UpdateService.shared
@@ -186,47 +171,5 @@ private struct NativeTabShell: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-    }
-}
-#endif
-
-/// iOS 16–25: tabs stay alive and cross-fade; the custom glass bar is a bottom safe-area inset,
-/// so scroll content and search fields always sit above it.
-private struct LegacyTabShell: View {
-    @EnvironmentObject private var router: TabRouter
-    @EnvironmentObject private var signedApps: SignedAppsStore
-    @ObservedObject private var updates = UpdateService.shared
-    @State private var keyboardVisible = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            ForEach(AppTab.barTabs) { tab in
-                let selected = router.tab == tab
-                tabScreen(tab)
-                    .environment(\.auroraActive, selected)
-                    .opacity(selected ? 1 : 0)
-                    .scaleEffect(selected || reduceMotion ? 1 : 0.985)
-                    .allowsHitTesting(selected)
-                    .accessibilityHidden(!selected)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardVisible {
-                FloatingTabBar(selection: $router.tab, badges: [.library: signedApps.attentionCount],
-                               dots: updates.showsDot ? [.settings] : [])
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: keyboardVisible)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
-        }
-        .onAppear {
-            if router.tab == .search { router.tab = .home }
-        }
     }
 }

@@ -9,22 +9,20 @@ extension View {
     /// Apply to the source label inside a native navigation link.
     @ViewBuilder
     func prismZoomSource(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
-        if #available(iOS 18.0, *), enabled {
+        if enabled {
             matchedTransitionSource(id: id, in: namespace)
         } else {
             self
         }
     }
 
-    /// Call on the destination root. Legacy routes keep system navigation and fade the destination content.
+    /// Call on the destination root.
     @ViewBuilder
     func prismZoomDestination(_ id: PrismTransitionID, namespace: Namespace.ID, enabled: Bool) -> some View {
-        if !enabled {
-            self
-        } else if #available(iOS 18.0, *) {
+        if enabled {
             navigationTransition(.zoom(sourceID: id, in: namespace))
         } else {
-            modifier(PrismDestinationFade())
+            self
         }
     }
 
@@ -36,19 +34,5 @@ extension View {
         } else {
             self
         }
-    }
-}
-
-/// Presentation-only fallback. No overlay copy, shared source or back-gesture override.
-private struct PrismDestinationFade: ViewModifier {
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content.opacity(visible ? 1 : 0)
-            .task {
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                withAnimation(PrismMotion.animation(.navigation, reduceMotion: true)) { visible = true }
-            }
     }
 }
