@@ -97,10 +97,19 @@ The theme notes above describe builds 67–118. From 2.0:
   The card's height now follows from its width alone and the deck is a stateless `Layout`. Guarded by
   `PrismLayoutTests`.
 - **The certificate is one object while its page opens.** The card as the zoom's source showed it twice,
-  and a cross-fade isn't available in a navigation stack. The source is an invisible rectangle the size
-  of the page, placed so that the card in it lies exactly where the page shows the certificate: the
-  page then appears at full size around a certificate that only glides into place. Same on iOS 26 and
-  27. Guarded by `PrismTransitionTests`, which follows its edges frame by frame.
+  and a cross-fade isn't available in a navigation stack. The zoom's source is as large as the page and
+  holds the certificate exactly where the page has it, so nothing is scaled and the two cover each
+  other. Same on iOS 26 and 27.
+  - A source that draws nothing at its edges is rejected, and the page zooms out of the middle of the
+    screen. Hence the 0.4 % trace of the ground's colour around it.
+  - Rejected: a copy of the card left behind until the page has drawn itself. On film it showed two.
+  - `PrismTransitionTests` holds the geometry and where the certificate stands before and after. The
+    frames in between were judged on a simulator recording: photographs taken by a test stop the
+    transition for up to a second and show things nobody sees. The same goes for the appearance change.
+- **A root title takes no room in its row.** Pulled into the bar with negative padding, iOS 27 measured
+  Library's first list row too tall and set the title 16 pt lower than on the other tabs.
+- **ProMotion only where it shows.** `CADisableMinimumFrameDurationOnPhone` lets the app's own
+  animations run above 60 Hz; the signing ring and traveller, which can run for minutes, stay at 60.
 - **The dial rounds to what 60 ticks can show.** Progress animates every frame, the picture changes
   twice per tick; the rest were identical redraws. A test compares the rounded and exact pictures.
 - **One motion sensor for the app**, slow while nothing moves; each light eases by elapsed time, so the
