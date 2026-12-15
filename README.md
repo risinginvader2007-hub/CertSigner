@@ -70,7 +70,7 @@ A companion web page installs CertSigner itself from Safari, signing it inside t
 
 | | |
 |---|---|
-| **System** | iOS 16.0 or later |
+| **System** | iOS 26 or later (older iPhones get build 118, the last one for them) |
 | **Device** | iPhone. The build also targets iPad, but its layout has not been verified there. |
 | **Certificate** | A `.p12` containing the private key, and its password |
 | **Profile** | A `.mobileprovision` that includes that certificate |

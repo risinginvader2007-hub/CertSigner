@@ -20,22 +20,22 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] `certsigner://import#…` (from the web installer): imports the certificate, skips duplicates, sets it active, toast "Imported … Ready to sign"
 - [x] First launch after a (re)sign: "Signed with <certificate>, expires <date>" toast, once per signature
 - [x] One-time animated intro (tap or Skip)
-- [x] Animated aurora background (paused while scrolling, with a sheet up, in Low Power Mode, with Reduce Motion, or when turned off in Settings)
+- [x] Motion-responsive lighting: reflections on the certificate follow the iPhone’s movement (Settings → Appearance; off with Reduce Motion, Low Power Mode, heat, in the background and under a sheet). It replaced the animated background in 2.0 and keeps the same saved setting
 - [x] Root sheets: certificate import, Review & Sign (from imports), Install (auto-install after signing)
 
 ## Home
-- [x] Stat cards: Certificates count, Signed apps count, Days left on active certificate (warning tint when attention needed)
+- [x] Home title says what state the app is in; days left are on the certificate itself, counts under "All certificates" (Settings) and "All N" (signed apps)
 - [x] "Needs attention" banner (expiring/expired apps and/or active certificate) → opens Library filtered to attention items
 - [x] Importing card with spinner while an IPA is being imported
-- [x] Import IPA drop zone: tap → Files picker (`.item`), drag & drop an IPA, highlight while drag-over
-- [x] Quick Sign row: requires a certificate (else toast + opens certificate import), picks IPA and auto-signs with defaults
+- [x] Import IPA: tap → Files picker (`.item`), or drop a file anywhere on the certificate or the keys (an IPA goes to review, a .p12 or profile to certificate import), highlight while dragging
+- [x] Quick Sign: always on Home; without a certificate it says so and opens certificate import; otherwise picks an IPA and signs it with the defaults
 - [x] Active certificate card: status badge, lifetime progress bar, expiry countdown, Switch (bottom sheet, when >1 cert), Manage → Certificates
 - [x] No-certificate card with Add button
 - [x] Pull to refresh (reload certificates + signed apps)
 
 ## Library
 - [x] Empty state "Your library is empty" with action → Home
-- [x] Signing section: live jobs (step, progress ring/percentage), "Tap for log", failed jobs with reason, Retry / Remove, swipe to remove
+- [x] Signing section: live jobs (step, percentage), tap for the run; failed jobs with reason and visible Retry, Show Log and Remove, swipe to remove
 - [x] Signing log sheet per job (live log, steps, result; Retry for failed; Done; Share signing log)
 - [x] Attention-only filter banner ("Showing items that need attention. Tap to show all.")
 - [x] Signed Apps section: icon, name, version, certificate used, status badge, expiry countdown
@@ -57,15 +57,15 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Signing log: "Signed identity per bundle" (application-identifier, team, app groups, keychain groups, get-task-allow, count; flags a shared identity)
 - [x] Options: display name, keep original bundle ID toggle (+ bundle ID field when off), version, remove extensions (when any), remove Watch app (when present)
 - [x] After Signing: "Install when done" toggle (also persists the setting)
-- [x] Error list; Sign button disabled + shake when issues; "Fix the issues above" label
+- [x] Error list; with a problem the key reads "Show What to Fix" and moves to the checks
 - [x] Quick Sign / Sources GET: auto-start when checks pass, warning toast otherwise
 - [x] Cancel; staged IPA discarded if the sheet closes without signing
 - [x] On sign: queue job, toast "Signing…", switch to Library, dismiss
 
 ## Install sheet
-- [x] Header with app icon, bundle ID, version, method description
+- [x] App icon, version and bundle ID while installing and when it failed; method description
 - [x] Status icon per phase, status text (incl. transfer %), stage list (server → prompt → transfer → install) with progress bar
-- [x] Troubleshooting tips on failure, live log, Try Again, Install Settings, Done / Cancel
+- [x] What went wrong and the next step on failure, Show Log in every phase (with Share), Try Again, Install Settings, Done / Cancel
 - [x] One app-wide install session (re-shown sheet keeps the running install); each attempt uses a fresh port and path
 - [x] Stalls: "iOS hasn't asked for the app yet" (15 s) / "Waiting for iOS to download the app" (30 s) with Reopen Prompt and Try Again; 180 s overall timeout; 30 s transfer stall fails
 - [x] Install confirmed through LaunchServices (when available); "already installed" hint (update in place / different team)
@@ -77,7 +77,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] List with glyph, nickname, team, status; context menu Set as Active / Delete (shared delete animation; no Undo for certificates)
 - [x] Empty state "No certificates" + import action; Import certificate toolbar button; pull to refresh
 - [x] Import sheet: nickname, .p12 picker, .mobileprovision picker, password, Import (validates password, keychain), Cancel; prefilled from shared files
-- [x] Detail: Set as Active, This Device check (UDID in profile / Open Settings), Provisioning Profile, Signing Certificate (matches profile), Password (Change), Devices, Entitlements, Raw Profile Data (application-identifier + source key, team ID, type, App ID), Rename (alert), Change Password (alert), Delete (pops back first, then animates), "Certificate removed" state
+- [x] Detail: Set as Active, This Device check (UDID in profile / Open Settings), Provisioning Profile, Signing Certificate (matches profile), Password (Change), Devices, Entitlements, Raw Profile Data (application-identifier + source key, team ID, type, App ID), Rename (alert), Change Password (alert), Delete (pops back first, then animates), "Certificate removed" state; Sign an App uses that certificate for the one app without making it active
 
 ## Sources
 - [x] Empty state + Add Source; toolbar + and Edit (reorder)
@@ -86,10 +86,10 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Add Source sheet: URL field, Paste from Clipboard, Add (validates, loading state, error + shake), Cancel
 - [x] Source page: header (icon, host, subtitle, error, app count, Website link), search, pull to refresh
 - [x] App rows with GET pill → download (progress ring, tap to cancel) → sign & install
-- [x] One row per app (sources that list each version as its own entry are merged per bundle ID); "N versions" chip; GET disabled with the reason when the latest has no usable download
+- [x] One row per app (sources that list each version as its own entry are merged per bundle ID); "N versions" after the details; Get disabled with the reason when the latest has no usable download
 - [x] App detail: header badges, Get / Download & Review, download progress card (bytes, speed, Cancel), What's New, About (More/Less), Screenshots, Versions (newest first; version, build, date, size, minimum iOS, "Latest" badge; per-version GET; menu: Sign & Install, Download & Review, Copy Download Link; show all), Information
 - [x] Auto refresh every 30 min on appear; refreshes owned by the store (never shown as "cancelled"), 20 s timeout, one retry, ETag / Last-Modified
-- [x] Loading skeleton, empty state, plain-language error with Retry and Details
+- [x] Loading skeleton, empty state, plain-language error with Retry and Details; offline: the saved copy, its age and Retry
 - [x] Downloads of files ≥ 8 MB use up to 8 parallel connections
 
 ## Search (iOS 26 tab)
@@ -100,8 +100,8 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Signing: Signing mode (sliding control), Install after signing, Delete original IPA, Remove extensions by default, Keep bundle ID by default
 - [x] Install: Close install sheet automatically toggle; Install Method & Server → method sliding control, Semi-Local fallback toggle, backloop.dev update, public cert status, My Certificate (hostname, PEM files, save/remove), tips
 - [x] This Device: UDID field, Clear UDID
-- [x] Appearance: Theme sliding control (System / Light / Dark, snapshot cross-fade), Accent picker with Solid / Blended switch (16 blends), custom blends (two colour pickers, long-press delete), background animation toggle, Glow intensity (Low / Normal / High sliding control, stored separately for light and dark), App icon picker (Ocean / Sunset / Mint / Midnight, no system alert where supported)
-- [x] Storage dashboard: ring chart, device free space, five categories with detail screens (sort, swipe delete, Delete All), Clear Cache, Remove Unused IPAs, Clear Log with "Freed …" toasts, tips
+- [x] Appearance: Theme sliding control (System / Light / Dark, one cross-dissolve), Accent picker with Solid / Blended switch (16 blends), custom blends (two colour pickers, long-press delete), motion-responsive lighting toggle, Light (Low / Normal / High sliding control, stored separately for light and dark), App icon picker (Ocean / Sunset / Mint / Midnight, no system alert where supported)
+- [x] Storage dashboard: one bar, device free space, five categories with detail screens (sort, swipe delete, Delete All), Clear Cache, Remove Unused IPAs, Clear Log with "Freed …" toasts, tips
 - [x] Diagnostics: Export Log File (ShareLink, preparing state), Clear Log
 - [x] About: version, Updates row (status → update sheet), Check for updates automatically, Source on GitHub link
 - [x] Update sheet: build, size, date, What's new, Signs with (certificate, team, expiry, bundle ID kept), checks, Update / Skip This Build; Download → Verify → Sign → Install progress, Reopen Prompt, Try Again, Cancel; never blank: "Checking for updates…" / "Loading build N…" with a spinner while the details load (it loads them itself when opened, or waits for a running background check), "Couldn't check" with Try Again + Share Log, or "up to date"

@@ -90,7 +90,27 @@ Originally from the Hermes handover (§5, §6), 2026-11-07 → 11-10. Add new en
   without a flash.
 - Card shadow on a single base shape; no shine sweep on repeated Library rows.
 
+### Prism 2.0 (2026-12)
+The theme notes above describe builds 67–118. From 2.0:
+- **A container must not grow with what it is offered.** The certificate card filled any height, and the
+  deck proposed the height it had just measured, so opening Certificates never finished laying out.
+  The card's height now follows from its width alone and the deck is a stateless `Layout`. Guarded by
+  `PrismLayoutTests`.
+- **A certificate's page is not zoomed out of its card.** The zoom showed the certificate twice.
+  iOS 27 cross-fades (both pages hold it in the same place), iOS 26 pushes. Guarded by
+  `PrismTransitionTests`.
+- **The dial rounds to what 60 ticks can show.** Progress animates every frame, the picture changes
+  twice per tick; the rest were identical redraws. A test compares the rounded and exact pictures.
+- **One motion sensor for the app**, slow while nothing moves; each light eases by elapsed time, so the
+  rate can change without a visible difference. Rejected: one manager per certificate.
+- **An update iOS never confirms ends after two minutes** and can be tried again. An install that iOS did
+  take replaces the app, so a late success is not lost.
+- **Sign an App from a certificate's page doesn't change the active certificate.** It did, silently.
+
 ### Web installer
+- **An iPhone whose browser hides its iOS version is asked** (Chrome, Firefox and Edge report 18 on every
+  newer iOS). Nothing is downloaded before the answer. Rejected: guessing; the wrong build fails only
+  at install, after signing.
 - **Signing happens in the browser.** Rejected: server-side signing (privacy requirement).
 - **The relay holds only the signed IPA**, in KV. KV rather than R2 because R2 was believed to need
   a card on the free plan (not re-checked). KV's 25 MB value limit set the max upload; the original

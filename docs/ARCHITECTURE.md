@@ -6,7 +6,7 @@ Last checked against the code: 2026-11-13 (commit `59dcece`). Originally from th
 ## 1. Build and project
 
 - **XcodeGen** (`project.yml`); no checked-in `.xcodeproj`. CI runs `xcodegen generate`.
-  - Deployment target iOS 16.0, `SWIFT_VERSION` 5.0, `MARKETING_VERSION` 1.0.
+  - Deployment target iOS 26.0, `SWIFT_VERSION` 5.0, `MARKETING_VERSION` 1.0.
   - Bundle IDs: app `com.certsigner.app`, tests `com.certsigner.app.tests`.
 - **Swift packages:** `ZIPFoundation` (from 0.9.19, IPA zip/unzip) and `krzyzanowskim/OpenSSL`
   (from 3.3.0, OpenSSL 3 xcframework).
@@ -26,30 +26,24 @@ Last checked against the code: 2026-11-13 (commit `59dcece`). Originally from th
 - `CertSignerApp.swift`: creates and injects the stores: `CertificateStore`, `LibraryStore`,
   `SignedAppsStore`, `SigningQueue`, `ServerCertificateStore`, `ToastCenter`, `TabRouter`,
   `ImportCoordinator`, `RepositoryStore`.
-- `RootView.swift`: owns `ThemeStore` (accent, gradient, fade, on-accent colour into the
-  environment); `.onOpenURL` for file URLs and `certsigner://import` (`importFromWeb`); the
-  first-launch signature toast; root sheets (certificate import, review, install); the tab shell —
-  `NativeTabShell` on iOS 26 (native `TabView`, Liquid Glass, Search tab), `LegacyTabShell` on
-  iOS 16–25 (ZStack of all tabs + `FloatingTabBar` in a `safeAreaInset`).
+- `RootView.swift`: owns `ThemeStore` and puts the accent into the environment (`\.prismAccent`);
+  applies the stored appearance (`AppearanceAnchor`, `AppearanceSwitch`); `.onOpenURL` for file URLs
+  and `certsigner://import` (`importFromWeb`); the first-launch signature toast; root sheets
+  (certificate import, review, install, update); the tab shell, one native `TabView`. `\.tabVisible`
+  tells a tab whether it is the one on screen.
 
 ### Components (design system)
-- Tokens and theme: `DesignTokens.swift` (`Space`, `Radius` incl. `tile(side)` / `inner`,
-  `TypeScale`, `SemanticColor`, `Border`, elevation, `Motion`); `Theme.swift` (legacy constants,
-  `AccentOption`, `SettingsKeys`, environment keys, `PressableButtonStyle`); `ThemeStore.swift`
-  (`ThemeStore`, `ThemeFade`, `RGBA` + WCAG helpers, `AppearanceCrossfade`, `PowerMonitor`,
-  `AuroraClock`); `Accent.swift` (`Accent` model, 16 blends, `AccentLibrary` custom blends,
-  `themeOnAccent`).
-- Effects: `DesignSystem.swift` (`AuroraBackground`, delete motion `DeletePhase` / `DeleteMotion` /
-  `.deleteExit` / `DeleteClipShape`, `glassSurface`, `sheetChrome()`, glows, scroll tilt,
-  empty-state entrance); `BackgroundActivity.swift` (pauses the aurora while scrolling or with a
-  sheet up); `GlassShine.swift` (`.glassShine()`, `ShinePressStyle` / `ShinePressEffect` with
-  `TouchTracker`, `accentPillBackground`).
-- Controls and views: `PrimaryButton.swift` (`AppButtonStyle`, `PrimaryButton`, `RowPressStyle`,
-  `.buttonRow()`); `Components.swift` (SectionHeader, ListRow, IconTile, StatTile, ErrorState,
-  LoadingSkeleton…); `SlidingSegmentedControl.swift`; `Card.swift`; `ToastView.swift`
-  (`ToastCenter`, Undo); `FloatingTabBar.swift`; `AppIconStore.swift`; `AppIconView`,
-  `DocumentPicker` (UIKit, not `fileImporter`), `Effects`, `EmptyStateView`, `IntroOverlay`,
-  `ProgressRing`, `StatusBadge`.
+What each file holds, and the rules, are in [`DESIGN.md`](../DESIGN.md). In short:
+- Tokens `DesignTokens.swift`; accents `Accent.swift`; settings keys `Theme.swift`; `ThemeStore.swift`
+  (`ThemeStore`, `RGBA` + WCAG helpers, `AppearanceSwitch`, `PowerMonitor`).
+- Screens `DesignSystem.swift`; rows `PrismRows.swift`; buttons `PrimaryButton.swift`; progress
+  `ProgressRing.swift`; checks and errors `Components.swift`; toasts `ToastView.swift`; `SheetDepth.swift`
+  (is a sheet covering the page).
+- `Prism/`: `PrismOptics.metal` (one colour effect for the slab, the lens and the dial),
+  `PrismCertificateCard`, `PrismCertificateParts`, `PrismSigningArc`, `PrismMaterials` (ground, toggle).
+- Covers: `CoverView` shows what `Services/CoverArt` (pure, deterministic) makes and
+  `Services/CoverStore` keeps in `Caches/Covers`.
+- Motion: `MotionLab/Core` and `MotionLab/UI` are compiled into the app; `MotionLab/Playground` is not.
 
 ### Models
 `Certificate`, `InstallMethod` (also `InstallManifest`, palera URL builder,
@@ -177,21 +171,22 @@ on mismatch (the original behaviour).
   the updater report build 1 and must be updated once by hand; no in-app rollback (the updater only offers a higher build); earlier releases
   are kept, so a previous build can be reinstalled from its release.
 
-## 5. Theme and background
+## 5. Theme, light and covers
 
-- `ThemeStore` has one `@Published state` (accent, gradient, onAccent, fade). `apply(Accent)`
-  publishes once inside `withAnimation(.easeInOut(duration: 0.35))`, then once ~0.4 s later to
-  clear `fade`. `ThemeFade` lets per-frame drawers interpolate gradient stops locally.
-- `AuroraBackground`: one `Canvas` (`drawingGroup`), 4 radial-gradient blobs on 21–39 s
-  figure-eight paths (`AuroraGeometry`), ±12 % breathing, opacity 0.65–1. Per-appearance values
-  (opacity, size, saturation, blend, tinted base, vignette, light readability cap) live in
-  `AuroraStyle` (see `DESIGN.md`), scaled by (0.55 + 0.45 × intensity) and the per-appearance
-  Glow intensity setting; `.plusLighter` in dark mode, normal blending in light;
-  `TimelineView(.animation(minimumInterval: 1/30))`. Drift is paused when the tab is hidden, the
-  scene is inactive, the setting is off, Reduce Motion or Low Power Mode is on, or
-  `BackgroundActivity.paused`; it still redraws colours during an accent fade. `AuroraClock` holds
-  keyed pauses so the drift resumes without jumping.
-- `AppearanceCrossfade`: System/Light/Dark switch = window snapshot fading out over 0.35 s.
+- `ThemeStore` publishes the accent once, inside one animation; nothing publishes per frame.
+- `AppearanceSwitch`: System / Light / Dark sets `overrideUserInterfaceStyle` on every window inside one
+  UIKit cross dissolve (0.30 s). The latest choice wins. `AppearanceAnchor` sets a new window's style
+  before its first frame.
+- `PrismLight` holds where the light stands for one certificate. `TiltSource` owns the app's only
+  `CMMotionManager` and feeds every live certificate: 60 Hz while the phone moves, 15 Hz once the
+  phone and all lights have been still for 1.5 s, off when none is live (`PrismLiveliness`).
+- `PrismOptics` is drawn only when its picture changes: the lit share is rounded to the states the
+  60 ticks can show, and the view is compared before drawing. Each redraw emits the "Optics redraw"
+  signpost.
+- Covers (`CoverArt`, `CoverStore`) are made once per icon off the main thread. An icon's fingerprint
+  is worked out once per image object.
+- Pictures from sources (`RemoteImageCache`): at most 12 MB, counted as the bytes arrive; rows
+  that want the same picture share one request, which stops when the last of them is gone.
 
 ## 6. Web installer ("Get CertSigner")
 
