@@ -83,8 +83,10 @@ final class AppearanceSwitchTests: XCTestCase {
 
     /// The whole window, small: 40 × 80 pixels. Where the window is see-through, what it shows is not its own.
     private func picture(_ window: UIWindow, save name: String? = nil) throws -> [UInt8] {
+        // At the screen's own scale. A dissolve keeps its picture of the old look at the scale of whatever
+        // draws it first: photographed at 1x, that picture stood in the corner at a third of its size.
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = window.traitCollection.displayScale
         format.preferredRange = .standard
         let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)

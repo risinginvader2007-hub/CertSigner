@@ -137,7 +137,8 @@ struct SignAppSheet: View {
         .prismBars()
         .prismSheetSurface()
         .onAppear {
-            prefill()
+            // The sheet rises with its certificate already in it, not with an empty slot that turns into one.
+            withTransaction(\.disablesAnimations, true) { prefill() }
             if autoStart && !started {
                 if hasErrors {
                     toasts.show("Quick Sign paused. Review the checks before signing.", kind: .warning)

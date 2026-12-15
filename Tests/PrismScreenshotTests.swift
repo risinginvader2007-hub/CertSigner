@@ -115,12 +115,17 @@ final class PrismScreenshotTests: XCTestCase {
         let world = try makeWorld()
         let certificate = try XCTUnwrap(world.certificates.active?.id), app = try XCTUnwrap(world.signedApps.apps.first?.id)
         let repo = try XCTUnwrap(world.sources.repositories.first), listed = try XCTUnwrap(repo.apps.first)
-        func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }) }
+        // A debug build takes seconds to make a cover; these are ready before the pictures are taken.
+        _ = await CoverStore.shared.cover(icon: world.signedApps.icons[app], name: "Tidepool", layout: .app)
+        let icon = await RemoteImageCache.shared.icon(try XCTUnwrap(listed.iconURL))
+        let ready = await CoverStore.shared.cover(icon: icon, name: listed.name, layout: .page)
+        XCTAssertNotNil(ready)
+        func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }.prismBars()) }
         try await both(page(CertificatesView()), "Certificates")
         try await both(page(CertificateDetailView(certificateID: certificate)), "CertificateDetail", end: true)
-        try await both(page(SignedAppDetailView(appID: app)), "AppDetail", end: true, settle: 4)
-        try await both(page(RepositoryView(repoID: repo.id)), "SourceDetail", settle: 4)
-        try await both(page(SourceAppDetailView(repoID: repo.id, appID: listed.id)), "SourceApp", end: true, settle: 4)
+        try await both(page(SignedAppDetailView(appID: app)), "AppDetail", end: true)
+        try await both(page(RepositoryView(repoID: repo.id)), "SourceDetail", settle: 3)
+        try await both(page(SourceAppDetailView(repoID: repo.id, appID: listed.id)), "SourceApp", end: true)
         try await both(page(AllSourceAppsView()), "AllApps")
         try await both(page(AppearanceView()), "Appearance", end: true)
         try await both(page(AppIconView.Picker()), "AppIcon")
@@ -136,12 +141,12 @@ final class PrismScreenshotTests: XCTestCase {
         let world = try makeWorld()
         await world.library.load()
         let app = try XCTUnwrap(world.library.apps.first)
-        try await both(world.sheet(SignAppSheet(app: app)), "ReviewAndSign", end: true)
-        try await both(world.sheet(ImportCertificateView()), "ImportCertificate")
-        try await both(world.sheet(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker")
-        try await both(world.sheet(AddSourceSheet()), "AddSource")
-        try await both(world.sheet(UpdateSheet()), "Update")
-        try await both(world.sheet(CustomBlendSheet { _, _ in }), "CustomBlend")
+        try await both(world.sheet(SignAppSheet(app: app)), "ReviewAndSign", end: true, settle: 3)
+        try await both(world.sheet(ImportCertificateView()), "ImportCertificate", settle: 3)
+        try await both(world.sheet(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker", settle: 3)
+        try await both(world.sheet(AddSourceSheet()), "AddSource", settle: 3)
+        try await both(world.sheet(UpdateSheet()), "Update", settle: 3)
+        try await both(world.sheet(CustomBlendSheet { _, _ in }), "CustomBlend", settle: 3)
     }
 
     /// The real signing screen, driven by the real queue: held while signing, then stopped, then finished.
@@ -154,18 +159,18 @@ final class PrismScreenshotTests: XCTestCase {
         func sheet() -> some View { world.sheet(SigningLogSheet(taskID: task.id)) }
 
         let failing = Task { await world.queue.process() }
-        try await both(sheet(), "SheetSigning")
+        try await both(sheet(), "SheetSigning", settle: 3)
         signer.finish(failing: true)
         await failing.value
         XCTAssertEqual(world.queue.tasks.first?.status, .failed)
-        try await both(sheet(), "SheetStopped")
+        try await both(sheet(), "SheetStopped", settle: 3)
 
         world.queue.retry(task.id, playsHaptic: false)
         let finishing = Task { await world.queue.process() }
         signer.finish(failing: false)
         await finishing.value
         XCTAssertNotNil(world.queue.results[task.id]?.signedAppID)
-        try await both(sheet(), "SheetSigned")
+        try await both(sheet(), "SheetSigned", settle: 3)
     }
 
     /// The real install screen, waiting for iOS and after a failure. Nothing leaves the simulator.
@@ -184,10 +189,10 @@ final class PrismScreenshotTests: XCTestCase {
         }
         session.openSystemURL = { _ in true }
         session.checkManifestService = { nil }
-        try await both(world.sheet(InstallSheet(app: app)), "SheetInstalling")
+        try await both(world.sheet(InstallSheet(app: app)), "SheetInstalling", settle: 3)
         session.cancel()
         session.checkManifestService = { "The service is offline" }
-        try await both(world.sheet(InstallSheet(app: app)), "SheetInstallFailed")
+        try await both(world.sheet(InstallSheet(app: app)), "SheetInstallFailed", settle: 3)
     }
 
     func testSigningStates() async throws {
@@ -268,6 +273,46 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     // MARK: Layout
+
+    /// Regression: Library's title stood lower than the other tabs', because a list starts lower.
+    func testEveryTabsTitleStandsLevel() async throws {
+        let world = try makeWorld()
+        var tops: [String: Int] = [:]
+        for tab in [AppTab.home, .library, .settings] {
+            world.router.tab = tab
+            let window = try present(world.around(RootView()), .light)
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            try await Task.sleep(nanoseconds: 1_600_000_000)
+            if let scroll = Self.pageScroll(in: window) {
+                print("title \(tab): offset \(scroll.contentOffset) inset \(scroll.contentInset) adjusted \(scroll.adjustedContentInset)",
+                      scroll.subviews.prefix(3).map { "\(type(of: $0)) \($0.frame)" })
+            }
+            tops[tab.title] = try XCTUnwrap(Self.firstInk(in: window, x: 18..<110, y: 64..<130), "\(tab) has a title")
+        }
+        print("title tops \(tops)")
+        // Capitals all start at the same height.
+        for (name, top) in tops { XCTAssertEqual(top, tops[AppTab.home.title]!, accuracy: 2, name) }
+    }
+
+    /// The first row with something dark in it, in points.
+    private static func firstInk(in window: UIWindow, x: Range<Int>, y: Range<Int>) -> Int? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: x.count, height: y.count)
+        guard let image = UIGraphicsImageRenderer(size: size, format: format).image(actions: { _ in
+            _ = window.drawHierarchy(in: window.bounds.offsetBy(dx: -CGFloat(x.lowerBound), dy: -CGFloat(y.lowerBound)), afterScreenUpdates: true)
+        }).cgImage else { return nil }
+        var grey = [UInt8](repeating: 255, count: x.count * y.count)
+        grey.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: x.count, height: y.count, bitsPerComponent: 8, bytesPerRow: x.count,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.draw(image, in: CGRect(origin: .zero, size: size))
+        }
+        return (0..<y.count).first { row in grey[(row * x.count)..<((row + 1) * x.count)].contains { $0 < 90 } }.map { $0 + y.lowerBound }
+    }
 
     /// Regression: the last control of a certificate's page stood under the tab bar.
     func testContentEndsAboveTheTabBar() async throws {

@@ -33,8 +33,8 @@ extension View {
     /// around it while the certificate glides the last points to its new place, and back again.
     ///
     /// The system's zoom grows a page out of its source. Grown out of the card, the page arrived
-    /// squeezed, with a second, smaller certificate in it. So the source is an invisible page-sized
-    /// area, standing where the page has to be for its certificate to cover this one exactly: nothing
+    /// squeezed, with a second, smaller certificate in it. So the source is a page-sized area nobody
+    /// can see, standing where the page has to be for its certificate to cover this one exactly: nothing
     /// is scaled, whatever the scroll position. Put it outside the link and its press effect.
     func prismCertificateSource(_ id: UUID, namespace: Namespace.ID) -> some View {
         modifier(PrismCertificateSource(id: id, namespace: namespace))
@@ -75,11 +75,11 @@ private struct PrismCertificateSource: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background(alignment: .top) {
-            Color.clear
-                .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace) { source in
-                    source.background(.clear).clipShape(RoundedRectangle(cornerRadius: 0))
-                }
+            // A trace of the page's own colour: the system passes over a source with nothing drawn in it
+            // and zooms out of the middle of the screen instead.
+            Prism.groundSolid.opacity(0.02)
                 .frame(width: page.size.width, height: page.size.height)
+                .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace)
                 .offset(y: -(page.top + PrismPageArea.certificateTop))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

@@ -98,6 +98,7 @@ struct PrismChrome: ViewModifier {
                 if systemTitle {
                     ToolbarItem(placement: .largeTitle) {
                         Text(title).prismText(.title).foregroundStyle(Prism.ink).accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     ToolbarItem(placement: .principal) {

@@ -263,6 +263,8 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
+            // A list starts 16 lower than a scroll view; the title has to stand level with the other tabs'.
+            .contentMargins(.top, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .modifier(PrismChrome(title: "Library", shown: 34))
             // Deletions and Undo supply their own transaction. One queue change owns the row move and

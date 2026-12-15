@@ -70,7 +70,7 @@ struct SigningLogSheet: View {
         .onReceive(queue.$jobs) { jobs in
             if let job = jobs[taskID] { heldJob = job }
         }
-        .onAppear(perform: capture)
+        .onAppear { withTransaction(\.disablesAnimations, true) { capture() } }
         .task(id: result?.logURL ?? job?.logFileURL) {
             guard let url = result?.logURL ?? job?.logFileURL else { return }
             shareableLog = SigningLogStore.shareableCopy(of: url, appName: appName)
