@@ -100,7 +100,7 @@ struct CertificatesView: View {
                 .background { if face.material == .crystal { DeckBacking() } }
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .prismCertificateSource(certificate.id, namespace: zoom, isOpen: opened == certificate.id)
+        .prismCertificateSource(certificate.id, namespace: zoom)
         .deleteExit(deletePhases[certificate.id], clip: false)
         .contextMenu { menu(for: certificate) }
         .transition(.opacity)
