@@ -24,8 +24,31 @@ actor CoverStore {
     /// The cover if it is already in memory, so a screen that was open before shows it at once.
     nonisolated static func ready(_ key: String) -> UIImage? { memory.object(forKey: key as NSString) }
 
-    /// Names a cover by what is in the picture, so a changed icon gets a new cover.
+    /// Names a cover by what is in the picture, so a changed icon gets a new cover. Views ask each time
+    /// they are rebuilt, so each icon is looked at once.
     nonisolated static func key(icon: UIImage?, name: String, layout: CoverArt.Layout) -> String {
+        "\(fingerprints.value(icon, name: name))-\(layout.height)-\(CoverArt.recipe)"
+    }
+
+    private static let fingerprints = Fingerprints()
+
+    private final class Fingerprints: @unchecked Sendable {
+        /// By identity: `UIImage` compares pictures otherwise, which is the work being saved.
+        private let known = NSMapTable<UIImage, NSString>(keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+        private let lock = NSLock()
+
+        func value(_ icon: UIImage?, name: String) -> String {
+            guard let icon else { return CoverStore.hash(nil, name: name) }
+            return lock.withLock {
+                if let value = known.object(forKey: icon) { return value as String }
+                let value = CoverStore.hash(icon, name: name)
+                known.setObject(value as NSString, forKey: icon)
+                return value
+            }
+        }
+    }
+
+    nonisolated private static func hash(_ icon: UIImage?, name: String) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func add(_ byte: UInt8) { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
         if let image = icon?.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) {
@@ -39,7 +62,7 @@ actor CoverStore {
         } else {
             name.utf8.forEach(add)
         }
-        return "\(String(hash, radix: 16))-\(layout.height)-\(CoverArt.recipe)"
+        return String(hash, radix: 16)
     }
 
     func cover(icon: UIImage?, name: String, layout: CoverArt.Layout) async -> UIImage? {

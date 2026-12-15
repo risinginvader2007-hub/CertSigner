@@ -204,6 +204,8 @@ struct AppRow<Trailing: View>: View {
     var faded: Bool
     /// Searched text: underlined in the name where it matches.
     var highlight: String
+    /// A few words after the detail that stay whole when the detail is cut.
+    var note: String?
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.prismAccent) private var accent
@@ -217,13 +219,14 @@ struct AppRow<Trailing: View>: View {
         }
     }
 
-    init<Icon: View>(_ name: String, detail: Text, size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, note: String? = nil, size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon, @ViewBuilder trailing: () -> Trailing) {
         self.name = name
         self.detail = detail
         self.size = size
         self.faded = faded
         self.highlight = highlight
+        self.note = note
         self.icon = AnyView(icon(Self.side(size)))
         self.trailing = trailing()
     }
@@ -281,8 +284,22 @@ struct AppRow<Trailing: View>: View {
         return text
     }
 
+    @ViewBuilder
     private var subtitle: some View {
-        detail
+        if let note, !typeSize.isAccessibilitySize {
+            HStack(spacing: 0) {
+                line(detail)
+                line(Text(", \(note)")).fixedSize()
+            }
+        } else if let note {
+            line(Text("\(detail), \(note)"))
+        } else {
+            line(detail)
+        }
+    }
+
+    private func line(_ text: Text) -> some View {
+        text
             .prismText(.rowDetail)
             .monospacedDigit()
             .foregroundStyle(Prism.ink2)
@@ -291,9 +308,9 @@ struct AppRow<Trailing: View>: View {
 }
 
 extension AppRow where Trailing == EmptyView {
-    init<Icon: View>(_ name: String, detail: Text, size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, note: String? = nil, size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon) {
-        self.init(name, detail: detail, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
+        self.init(name, detail: detail, note: note, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
     }
 }
 

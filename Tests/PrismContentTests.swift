@@ -139,14 +139,88 @@ final class PrismContentTests: XCTestCase {
     }
 
     func testPicturesFromTheInternetAreDecodedSmallAndJunkIsRefused() throws {
-        let folder = FileManager.default.temporaryDirectory
-        let large = folder.appendingPathComponent("large-\(UUID().uuidString).png"), junk = folder.appendingPathComponent("junk-\(UUID().uuidString).png")
-        defer { [large, junk].forEach { try? FileManager.default.removeItem(at: $0) } }
-        try XCTUnwrap(UIImage(cgImage: try flat(.blue, side: 3000)).pngData()).write(to: large)
+        let large = try XCTUnwrap(UIImage(cgImage: try flat(.blue, side: 3000)).pngData())
         let image = try XCTUnwrap(RemoteImageCache.decode(large, maxPixels: 256)?.cgImage)
         XCTAssertLessThanOrEqual(max(image.width, image.height), 256)
-        try Data("<html>not a picture</html>".utf8).write(to: junk)
-        XCTAssertNil(RemoteImageCache.decode(junk, maxPixels: 256))
+        XCTAssertNil(RemoteImageCache.decode(Data("<html>not a picture</html>".utf8), maxPixels: 256))
+    }
+
+    /// A server that doesn't announce the size is stopped by what actually arrives.
+    func testADownloadOfUnknownSizeStopsAtTheLimit() async throws {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [UnannouncedPicture.self]
+        let session = URLSession(configuration: settings), url = try XCTUnwrap(URL(string: "https://example.org/icon.png"))
+        let within = await RemoteImageCache.download(url, limit: 5000, session: session)
+        let over = await RemoteImageCache.download(url, limit: 4999, session: session)
+        XCTAssertEqual(within?.count, 5000)
+        XCTAssertNil(over)
+    }
+
+    private final class UnannouncedPicture: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            guard let url = request.url, let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
+            client?.urlProtocol(self, didReceive: answer, cacheStoragePolicy: .notAllowed)
+            for _ in 0..<5 { client?.urlProtocol(self, didLoad: Data(repeating: 7, count: 1000)) }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    func testADownloadLargerThanTheLimitIsDropped() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("picture-\(UUID().uuidString)")
+        try Data(repeating: 7, count: 5000).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let within = await RemoteImageCache.download(file, limit: 5000), over = await RemoteImageCache.download(file, limit: 4999)
+        XCTAssertEqual(within?.count, 5000)
+        XCTAssertNil(over)
+    }
+
+    private actor Counter {
+        private(set) var count = 0
+        func add() { count += 1 }
+    }
+
+    func testRowsWaitingForOnePictureShareItsLoad() async throws {
+        let loads = SharedLoads(), url = try XCTUnwrap(URL(string: "https://example.org/icon.png"))
+        let picture = UIImage(cgImage: try flat(.blue, side: 8))
+        let started = Counter(), (gate, open) = AsyncStream<Void>.makeStream()
+        func row() -> Task<UIImage?, Never> {
+            Task {
+                await loads.value(url) {
+                    await started.add()
+                    for await _ in gate {}
+                    return Task.isCancelled ? nil : picture
+                }
+            }
+        }
+        let first = row(), second = row(), third = row()
+        while await started.count == 0 { await Task.yield() }
+        while await loads.waiting(url) < 3 { await Task.yield() }
+        first.cancel() // one row scrolls away; the others still get the picture
+        while await loads.waiting(url) > 2 { await Task.yield() }
+        open.finish()
+        let b = await second.value, c = await third.value, count = await started.count
+        XCTAssertNotNil(b)
+        XCTAssertNotNil(c)
+        XCTAssertEqual(count, 1)
+    }
+
+    func testALoadNobodyWaitsForIsStopped() async throws {
+        let loads = SharedLoads(), url = try XCTUnwrap(URL(string: "https://example.org/icon.png"))
+        let started = Counter(), stopped = expectation(description: "the load was cancelled")
+        let row = Task {
+            await loads.value(url) {
+                await started.add()
+                try? await Task.sleep(for: .seconds(60))
+                if Task.isCancelled { stopped.fulfill() }
+                return nil
+            }
+        }
+        while await started.count == 0 { await Task.yield() }
+        row.cancel()
+        await fulfillment(of: [stopped], timeout: 20)
     }
 
     // MARK: Sizes

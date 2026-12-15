@@ -20,7 +20,7 @@ struct SourceAppRow: View {
             NavigationLink {
                 SourceAppDetailView(repoID: repo.id, appID: app.id)
             } label: {
-                AppRow(app.name, detail: Text(detail), highlight: highlight) { side in
+                AppRow(app.name, detail: Text(detail), note: app.versions.count > 1 ? "\(app.versions.count) versions" : nil, highlight: highlight) { side in
                     RemoteIcon(url: app.iconURL, name: app.name, size: side)
                 }
             }
@@ -179,6 +179,7 @@ final class RemoteImageCache: @unchecked Sendable {
     static let maxBytes = 12_000_000
 
     private let cache = NSCache<NSURL, UIImage>()
+    private let loads = SharedLoads()
     private let folder: URL = {
         let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SourceIcons", isDirectory: true)
@@ -188,10 +189,11 @@ final class RemoteImageCache: @unchecked Sendable {
 
     func image(for url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
-    /// An icon, from memory, disk or the network. `nil` when there is none to be had.
+    /// An icon, from memory, disk or the network. `nil` when there is none to be had. Rows asking for
+    /// the same one share a request, and it stops when the last of them has scrolled away.
     func icon(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
-        return await Task.detached(priority: .userInitiated) { [self] in
+        return await loads.value(url) { [self] in
             if let data = try? Data(contentsOf: fileURL(for: url)), let image = UIImage(data: data) {
                 cache.setObject(image, forKey: url as NSURL)
                 return image
@@ -200,21 +202,33 @@ final class RemoteImageCache: @unchecked Sendable {
             cache.setObject(image, forKey: url as NSURL)
             if let data = image.pngData() { try? data.write(to: fileURL(for: url), options: .atomic) }
             return image
-        }.value
+        }
     }
 
     /// Downloads a picture and decodes it at most `maxPixels` large.
     static func fetch(_ url: URL, maxPixels: Int) async -> UIImage? {
-        guard let (file, response) = try? await URLSession.shared.download(from: url) else { return nil }
-        defer { try? FileManager.default.removeItem(at: file) }
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size > 0, size <= maxBytes else { return nil }
-        return decode(file, maxPixels: maxPixels)
+        guard let data = await download(url, limit: maxBytes) else { return nil }
+        return decode(data, maxPixels: maxPixels)
     }
 
-    static func decode(_ file: URL, maxPixels: Int) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+    /// Stops as soon as more than `limit` bytes are announced or have arrived, whatever the server said.
+    static func download(_ url: URL, limit: Int, session: URLSession = .shared) async -> Data? {
+        guard let (bytes, response) = try? await session.bytes(from: url) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { bytes.task.cancel(); return nil }
+        guard response.expectedContentLength <= Int64(limit) else { bytes.task.cancel(); return nil }
+        var data = Data()
+        data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        do {
+            for try await byte in bytes {
+                guard data.count < limit else { bytes.task.cancel(); return nil }
+                data.append(byte)
+            }
+        } catch { return nil }
+        return data.isEmpty ? nil : data
+    }
+
+    static func decode(_ data: Data, maxPixels: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
@@ -229,6 +243,40 @@ final class RemoteImageCache: @unchecked Sendable {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in url.absoluteString.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
         return folder.appendingPathComponent(String(hash, radix: 16) + ".png")
+    }
+}
+
+/// One load per picture, however many rows wait for it. The last one to leave stops it.
+actor SharedLoads {
+    private struct Load {
+        let id: UUID
+        let task: Task<UIImage?, Never>
+        var waiting: Int
+    }
+
+    private var loads: [URL: Load] = [:]
+
+    func value(_ url: URL, load: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        var current = loads[url] ?? Load(id: UUID(), task: Task.detached(priority: .userInitiated) { await load() }, waiting: 0)
+        current.waiting += 1
+        loads[url] = current
+        let id = current.id, task = current.task
+        let image = await withTaskCancellationHandler { await task.value } onCancel: {
+            Task { await self.leave(url, id: id) }
+        }
+        if loads[url]?.id == id { loads[url] = nil }
+        return image
+    }
+
+    /// Rows waiting for a picture right now.
+    func waiting(_ url: URL) -> Int { loads[url]?.waiting ?? 0 }
+
+    private func leave(_ url: URL, id: UUID) {
+        guard var current = loads[url], current.id == id else { return }
+        current.waiting -= 1
+        loads[url] = current.waiting > 0 ? current : nil
+        if current.waiting <= 0 { current.task.cancel() }
     }
 }
 
