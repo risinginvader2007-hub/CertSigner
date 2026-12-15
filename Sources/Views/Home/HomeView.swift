@@ -116,7 +116,7 @@ struct HomeView: View {
             }
             .buttonStyle(PressableButtonStyle(scale: 0.985))
             .accessibilityHint("Opens the certificate")
-            .prismCertificateSource(active.id, namespace: zoom)
+            .prismCertificateSource(active.id, namespace: zoom, isOpen: path.contains(.certificate(active.id)))
             .id(active.id)
             .transition(.opacity)
         } else {

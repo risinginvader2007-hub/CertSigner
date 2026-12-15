@@ -23,7 +23,7 @@ final class PrismTransitionTests: XCTestCase {
             NavigationStack(path: $navigation.path) {
                 PrismScreen("Home", style: .inline) {
                     PrismLiveCertificate(face: face, active: false)
-                        .prismCertificateSource(id, namespace: zoom)
+                        .prismCertificateSource(id, namespace: zoom, isOpen: !navigation.path.isEmpty)
                         .prismEdge()
                         .padding(.top, PrismPageArea.certificateTop + drop)
                 }

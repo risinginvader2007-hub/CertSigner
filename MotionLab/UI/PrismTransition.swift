@@ -36,8 +36,9 @@ extension View {
     /// squeezed, with a second, smaller certificate in it. So the source is as large as the page, with
     /// this certificate in it exactly where the page has its own: nothing is scaled, and wherever the
     /// two fade into each other they cover each other. Put it outside the link and its press effect.
-    func prismCertificateSource(_ id: UUID, namespace: Namespace.ID) -> some View {
-        modifier(PrismCertificateSource(id: id, namespace: namespace))
+    /// `isOpen`: its page is on screen or on its way there.
+    func prismCertificateSource(_ id: UUID, namespace: Namespace.ID, isOpen: Bool) -> some View {
+        modifier(PrismCertificateSource(id: id, namespace: namespace, isOpen: isOpen))
     }
 
     /// The page it opens. Call on the destination's root.
@@ -71,8 +72,10 @@ extension EnvironmentValues {
 private struct PrismCertificateSource: ViewModifier {
     let id: UUID
     let namespace: Namespace.ID
+    let isOpen: Bool
     @Environment(\.prismPageArea) private var page
     @State private var size = CGSize.zero
+    @State private var settled = false
 
     func body(content: Content) -> some View {
         // Room around the certificate up to the page's edges, taken back outside the source: what is
@@ -88,5 +91,16 @@ private struct PrismCertificateSource: ViewModifier {
             .background { Prism.groundSolid.opacity(0.004).allowsHitTesting(false).accessibilityHidden(true) }
             .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace)
             .padding(EdgeInsets(top: -above, leading: -side, bottom: -below, trailing: -side))
+            // The system fades the source out at once, before the page has drawn its first frame. Until
+            // it has, this one stays in the place it left. Not on the way back: there it would be a second.
+            .background {
+                if isOpen && !settled {
+                    content.allowsHitTesting(false).accessibilityHidden(true).transition(.identity)
+                }
+            }
+            .task(id: isOpen) {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled { settled = isOpen }
+            }
     }
 }
