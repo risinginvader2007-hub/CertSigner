@@ -130,16 +130,28 @@ struct PrismScreenTitle: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            heading.lineLimit(3)
+        } else {
+            // It stands in the bar and takes no room of its own. Pulled up with negative padding instead,
+            // a list on iOS 27 measured its row too tall and set the title lower than on the other tabs.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 0)
+                .overlay(alignment: .topLeading) {
+                    heading.lineLimit(1).padding(.trailing, trailing).offset(y: -50)
+                }
+        }
+    }
+
+    private var heading: some View {
         Text(title)
             .prismText(.title)
             .foregroundStyle(ink)
-            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             .minimumScaleFactor(0.7)
             .contentTransition(.opacity)
-            .padding(.trailing, typeSize.isAccessibilitySize ? 0 : trailing)
             .frame(minHeight: Prism.Metrics.minTarget, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, typeSize.isAccessibilitySize ? 0 : -50)
             .accessibilityAddTraits(.isHeader)
     }
 }
