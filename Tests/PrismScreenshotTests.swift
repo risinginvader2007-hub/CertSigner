@@ -275,21 +275,33 @@ final class PrismScreenshotTests: XCTestCase {
     // MARK: Layout
 
     /// Regression: "Review and sign" filled itself in after appearing, and its rows flew into place from
-    /// a collapsed page while the sheet rose. Its first picture has to be its last.
-    func testReviewAndSignIsCompleteFromItsFirstFrame() async throws {
+    /// a collapsed page while the sheet rose; so did Import Certificate when opened with a file. The
+    /// first picture has to be the last.
+    func testSheetsThatOpenFilledAreCompleteFromTheirFirstFrame() async throws {
         let world = try makeWorld()
         await world.library.load()
         let app = try XCTUnwrap(world.library.apps.first)
-        let window = try present(world.around(SignAppSheet(app: app)), .dark)
+        try await assertStill(world.around(SignAppSheet(app: app)), "Review and sign")
+
+        let file = documents.appendingPathComponent("Personal Development.p12")
+        try Data([0x30]).write(to: file)
+        guard case .certificateFile = world.importer.handleIncoming(file) else { return XCTFail("the file is taken") }
+        try await assertStill(world.around(ImportCertificateView()), "Import Certificate")
+    }
+
+    private func assertStill<V: View>(_ view: V, _ name: String) async throws {
+        let window = try present(view, .dark)
         defer {
             window.isHidden = true
             window.rootViewController = nil
         }
-        let first = try Self.small(window)
+        // The rows: a banner may still be moving at the top.
+        let rows = (88 * 84)...
+        let first = try Self.small(window)[rows]
         try await Task.sleep(nanoseconds: 2_000_000_000)
-        let last = try Self.small(window)
+        let last = try Self.small(window)[rows]
         let difference = Double(zip(first, last).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(last.count) / 255
-        XCTAssertLessThan(difference, 0.01, "rows were still on their way")
+        XCTAssertLessThan(difference, 0.01, "\(name): rows were still on their way")
     }
 
     /// The window in 88 × 191 grey pixels.

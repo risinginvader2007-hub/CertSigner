@@ -45,6 +45,9 @@ struct ImportCertificateView: View {
     @State private var isImporting = false
     @State private var errorMessage: String?
     @State private var shakes = 0
+    /// Files it was opened with are in place before anything moves; animated, the rows would fly in
+    /// from a collapsed page while the sheet rises.
+    @State private var opened = false
     @FocusState private var focused: Field?
 
     private var canImport: Bool {
@@ -94,8 +97,8 @@ struct ImportCertificateView: View {
                 .padding(.horizontal, Prism.Metrics.margin)
                 .padding(.top, Space.x2)
                 .padding(.bottom, Space.x6)
-                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: errorMessage)
-                .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: slot.title)
+                .animation(opened ? PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion) : nil, value: errorMessage)
+                .animation(opened ? PrismMotion.animation(.selection, reduceMotion: reduceMotion) : nil, value: slot.title)
             }
             .background(PrismGround())
             .prismBottomBar(on: Prism.groundFoot) {
@@ -139,6 +142,10 @@ struct ImportCertificateView: View {
         .prismBars()
         .interactiveDismissDisabled(isImporting)
         .onAppear { consumeIncoming() }
+        .task {
+            try? await Task.sleep(for: .milliseconds(100))
+            opened = true
+        }
         .onChange(of: importer.pendingCertificateFiles.count) { _, _ in consumeIncoming() }
         .onChange(of: password) { _, _ in if passwordInvalid { errorMessage = nil } }
     }
