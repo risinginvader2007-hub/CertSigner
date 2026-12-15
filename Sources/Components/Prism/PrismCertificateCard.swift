@@ -168,7 +168,7 @@ struct PrismCertificateCard: View {
 
     private var name: some View {
         Text(face.name)
-            .font(size(20, .semibold).width(.expanded))
+            .font(size(20, .semibold).width(Prism.Typeface.wide))
             .tracking(-0.35)
             .foregroundStyle(ink)
             .lineLimit(stacked ? nil : 3)

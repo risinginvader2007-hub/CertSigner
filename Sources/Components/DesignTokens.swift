@@ -224,6 +224,8 @@ enum Prism {
 
     /// SF Pro through Dynamic Type text styles. Readouts scale with `@ScaledMetric` in their views.
     enum Typeface {
+        /// Names and titles: a little wider than SF Pro, well short of Expanded, so long names still fit.
+        static let wide = Font.Width(0.1)
         static let largeTitle = Font.largeTitle.weight(.bold)
         static let title2 = Font.title2.weight(.semibold)
         static let title3 = Font.title3.weight(.semibold)

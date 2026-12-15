@@ -99,7 +99,7 @@ final class PrismOpticsTests: XCTestCase {
     func testShaderCompiles() async throws {
         let function = ShaderLibrary.prismOptics
         let shader = function(.float2(CGSize(width: 358, height: 226)), .float(3), .float(1), .float2(PrismLight.rest), .float(0), .float(0),
-                              .float(0.5), .float3(0.16, 0.8, 0.46), .float(74), .float2(CGPoint(x: 86, y: 0)), .float(0), .float(0),
+                              .float(0.5), .float3(0.16, 0.8, 0.46), .float(74), .float2(CGPoint(x: 86, y: 0)), .float(0),
                               .float(28), .float(1), .float(0))
         try await shader.compile(as: .colorEffect)
     }

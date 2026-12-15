@@ -26,8 +26,6 @@ struct PrismOptics: View, Animatable {
     /// From the centre, y up.
     var lensCenter = CGPoint(x: 86, y: 0)
     var cornerRadius: CGFloat = 28
-    /// Only the crystal's reflections, for laying over live content such as an app icon.
-    var reflectionOnly = false
     /// Screen points per point of the drawing, so the object looks the same at every size.
     var unit: CGFloat = 1
 
@@ -58,7 +56,7 @@ struct PrismOptics: View, Animatable {
             .float2(CGSize(width: size.width / unit, height: size.height / unit)), .float(displayScale * unit), .float(unit),
             .float2(light), .float(Float(material.rawValue)), .float(darkness),
             .float(fraction), .float3(accent.x, accent.y, accent.z), .float(lensRadius), .float2(lensCenter),
-            .float(Float(shape.rawValue)), .float(reflectionOnly ? 1 : 0), .float(cornerRadius),
+            .float(Float(shape.rawValue)), .float(cornerRadius),
             .float(contrast == .increased ? 0 : 1), .float(reduceTransparency ? 1 : 0))
     }
 

@@ -104,7 +104,7 @@ static float landing(float rl, float R, float depth) {
     return abs(rl + f.x / max(-f.z, 0.2) * depth);
 }
 
-static float4 render(float2 p, float2 size, float radius, float R, float2 lensCenter, int shape, int pass, bool plain, float dither,
+static float4 render(float2 p, float2 size, float radius, float R, float2 lensCenter, int shape, bool plain, float dither,
                      thread const Scene& s) {
     float scale = 1.0 / s.pixel;
     float3 V = normalize(float3(-p * 0.0019, 1.0));
@@ -198,10 +198,6 @@ static float4 render(float2 p, float2 size, float radius, float R, float2 lensCe
         }
         if (s.material == 2) col = mix(col, mix(float3(0.66, 0.70, 0.73), float3(0.10, 0.115, 0.135), s.dark), 0.45);
         float inGlass = saturate(0.5 - (rl - R) * scale);
-        if (pass == 1) {
-            float al = saturate(max3(refl.r, refl.g, refl.b) * 1.1 + 0.45 * ramp(0.86, 1.0, x));
-            return float4(pow(1.0 - exp(-refl * 1.55), float3(1.0 / 2.2)) * inGlass, al * inGlass * 0.9);
-        }
         float3 cl = mix(cb, col + refl, inGlass);
         c = shape == 1 ? cl : mix(c, cl, saturate(0.5 - dz * scale));
     }
@@ -212,11 +208,11 @@ static float4 render(float2 p, float2 size, float radius, float R, float2 lensCe
 } // namespace prism
 
 [[ stitchable ]] half4 prismOptics(float2 position, half4 color, float2 size, float scale, float unit, float2 light, float material, float dark,
-                                   float fraction, float3 accent, float lens, float2 lensCenter, float shape, float pass,
+                                   float fraction, float3 accent, float lens, float2 lensCenter, float shape,
                                    float radius, float engraving, float plain) {
     prism::Scene s { light, int(material + 0.5), dark, fraction, accent, engraving, 1.0f / scale };
     position /= unit;
     float2 p = float2(position.x - size.x * 0.5, size.y * 0.5 - position.y);
-    return half4(prism::render(p, size, radius, lens, lensCenter, int(shape + 0.5), int(pass + 0.5), plain > 0.5,
+    return half4(prism::render(p, size, radius, lens, lensCenter, int(shape + 0.5), plain > 0.5,
                                prism::hash(floor(position * scale)), s));
 }

@@ -141,8 +141,8 @@ private struct PrismArcChannel: View, Equatable {
     }
 }
 
-/// The instrument inside the arc: the certificate's own dial and crystal, with the app's icon under
-/// the glass.
+/// The instrument inside the arc: the certificate's own dial and crystal, with the app's icon at its
+/// centre.
 struct SigningDial<Icon: View>: View {
     /// Finished share of the run; lights the ticks.
     let share: Double
@@ -157,22 +157,16 @@ struct SigningDial<Icon: View>: View {
         GeometryReader { proxy in
             let unit = min(proxy.size.width, proxy.size.height) / Self.side
             ZStack {
-                glass(false, unit)
+                PrismOptics(darkness: scheme == .dark ? 1 : 0, fraction: share, accent: accent, shape: .lens, lensRadius: 116, lensCenter: .zero, unit: unit)
                     .background {
                         Circle().fill(.black).padding(4 * unit)
                             .shadow(color: scheme == .dark ? .black.opacity(0.7) : Prism.rgb(0x181410).opacity(0.28), radius: 8 * unit, x: -5 * unit, y: 14 * unit)
                     }
                 icon()
-                glass(true, unit)
             }
         }
         .aspectRatio(1, contentMode: .fit)
         .animation(PrismMotion.animation(.progress), value: share)
         .accessibilityHidden(true)
-    }
-
-    private func glass(_ reflectionOnly: Bool, _ unit: CGFloat) -> some View {
-        PrismOptics(darkness: scheme == .dark ? 1 : 0, fraction: share, accent: accent, shape: .lens, lensRadius: 116, lensCenter: .zero,
-                    reflectionOnly: reflectionOnly, unit: unit)
     }
 }
