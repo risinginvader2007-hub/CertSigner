@@ -82,8 +82,7 @@ One table, `PrismMotion.animation(_:)`, by what is happening: press, release, se
 navigation, sheet content, progress, list edit, appearance. Springs continue from where a thing is.
 
 - The certificate's light follows tilt (30 Hz, with a dead zone, about 4 pt of travel) or a finger.
-- App icons zoom into their page. The certificate stands still and its page changes around it
-  (iOS 27); on iOS 26 it is an ordinary push.
+- App icons zoom into their page. The certificate keeps its size and its page appears around it.
 - Light and dark dissolve per window (`AppearanceSwitch`). No picture of the old screen.
 - Haptics come from committed events, once: a selection that changed, a saved signature, a failure.
 

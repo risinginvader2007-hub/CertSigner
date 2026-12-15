@@ -96,9 +96,11 @@ The theme notes above describe builds 67–118. From 2.0:
   deck proposed the height it had just measured, so opening Certificates never finished laying out.
   The card's height now follows from its width alone and the deck is a stateless `Layout`. Guarded by
   `PrismLayoutTests`.
-- **A certificate's page is not zoomed out of its card.** The zoom showed the certificate twice.
-  iOS 27 cross-fades (both pages hold it in the same place), iOS 26 pushes. Guarded by
-  `PrismTransitionTests`.
+- **The certificate is one object while its page opens.** The card as the zoom's source showed it twice,
+  and a cross-fade isn't available in a navigation stack. The source is an invisible rectangle the size
+  of the page, placed so that the card in it lies exactly where the page shows the certificate: the
+  page then appears at full size around a certificate that only glides into place. Same on iOS 26 and
+  27. Guarded by `PrismTransitionTests`, which follows its edges frame by frame.
 - **The dial rounds to what 60 ticks can show.** Progress animates every frame, the picture changes
   twice per tick; the rest were identical redraws. A test compares the rounded and exact pictures.
 - **One motion sensor for the app**, slow while nothing moves; each light eases by elapsed time, so the
