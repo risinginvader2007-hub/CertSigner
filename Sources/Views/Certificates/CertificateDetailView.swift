@@ -80,7 +80,7 @@ struct CertificateDetailView: View {
         return VStack(alignment: .leading, spacing: 0) {
             PrismLiveCertificate(face: CertificateFace(certificate))
                 .prismEdge()
-                .padding(.top, Space.x2)
+                .padding(.top, PrismPageArea.certificateTop)
             KeyPair(weights: (1, 1)) {
                 // For this one app. What every other app is signed with changes only with "Make Active".
                 PrimaryButton(title: "Sign an App") { showPicker = true }

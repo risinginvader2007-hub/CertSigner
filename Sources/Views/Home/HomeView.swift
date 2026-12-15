@@ -73,7 +73,7 @@ struct HomeView: View {
                 case .certificates:
                     CertificatesView()
                 case .certificate(let id):
-                    CertificateDetailView(certificateID: id).prismCertificatePage()
+                    CertificateDetailView(certificateID: id).prismCertificatePage(id, namespace: zoom)
                 case .signedApp(let id):
                     SignedAppDetailView(appID: id)
                         .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
@@ -115,6 +115,7 @@ struct HomeView: View {
             }
             .buttonStyle(PressableButtonStyle(scale: 0.985))
             .accessibilityHint("Opens the certificate")
+            .prismCertificateSource(active.id, namespace: zoom)
             .id(active.id)
             .transition(.opacity)
         } else {

@@ -4,28 +4,36 @@ import XCTest
 @testable import CertSigner
 
 /// Regression: opening a certificate showed it twice, one small and one large, because the page was
-/// zoomed out of the card. The certificate now keeps its size in every frame, opening and closing;
-/// where the page cross-fades (iOS 27) it doesn't move at all.
+/// zoomed out of the card; pushed, the two pages slid past each other with one each. It is one object:
+/// the same size in every frame, only ever between its two places.
 @MainActor
 final class PrismTransitionTests: XCTestCase {
     private final class Navigation: ObservableObject { @Published var path: [Int] = [] }
 
-    /// The certificate alone on a light page, so every dark row in a frame belongs to it.
+    /// Two real screens with nothing but the certificate, so every dark row in a frame belongs to it.
     private struct Pages: View {
         @ObservedObject var navigation: Navigation
         let face: CertificateFace
+        /// How much lower than on its own page the certificate starts.
+        let drop: CGFloat
+        @Namespace private var zoom
+        private let id = UUID()
 
         var body: some View {
             NavigationStack(path: $navigation.path) {
-                page.navigationDestination(for: Int.self) { _ in page.prismCertificatePage() }
+                PrismScreen("Home", style: .inline) {
+                    PrismLiveCertificate(face: face, active: false)
+                        .prismCertificateSource(id, namespace: zoom)
+                        .prismEdge()
+                        .padding(.top, PrismPageArea.certificateTop + drop)
+                }
+                .navigationDestination(for: Int.self) { _ in
+                    PrismScreen("Certificate", style: .inline) {
+                        PrismLiveCertificate(face: face, active: false).prismEdge().padding(.top, PrismPageArea.certificateTop)
+                    }
+                    .prismCertificatePage(id, namespace: zoom)
+                }
             }
-        }
-
-        private var page: some View {
-            PrismLiveCertificate(face: face, active: false)
-                .padding(.horizontal, 22)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white.ignoresSafeArea())
         }
     }
 
@@ -59,39 +67,43 @@ final class PrismTransitionTests: XCTestCase {
         return Extent(top: top, bottom: bottom, left: columns.first ?? 0, right: columns.last ?? 0)
     }
 
-    func testTheCertificateKeepsItsSizeWhileItsPageOpensAndCloses() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let navigation = Navigation()
-        let face = CertificateFace(name: "Personal Development", kind: "Development", material: .obsidian, state: .valid, days: 212, remaining: 0.58, expires: Date())
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(rootView: Pages(navigation: navigation, face: face))
-        window.isHidden = false
-        defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(900))
-        let rest = try XCTUnwrap(try extent(window, save: "rest"), "the certificate is on screen")
-        XCTAssertGreaterThan(rest.bottom - rest.top, 120)
+    func testTheCertificateIsOneObjectWhileItsPageOpensAndCloses() async throws {
+        // As on Home, and scrolled or further down the deck.
+        for drop in [12, 180] as [CGFloat] {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let navigation = Navigation()
+            let face = CertificateFace(name: "Personal Development", kind: "Development", material: .obsidian, state: .valid, days: 212, remaining: 0.58, expires: Date())
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            window.overrideUserInterfaceStyle = .light
+            window.rootViewController = UIHostingController(rootView: Pages(navigation: navigation, face: face, drop: drop))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(900))
+            let name = "\(Int(drop))"
+            let rest = try XCTUnwrap(try extent(window, save: "\(name)-rest"), "the certificate is on screen")
+            let height = rest.bottom - rest.top
+            XCTAssertGreaterThan(height, 120)
+            let places = (rest.top - Int(drop) - 6)...(rest.top + 6)
 
-        for (step, path) in [("open", [1]), ("close", [])] {
-            navigation.path = path
-            let end = ContinuousClock.now + .milliseconds(900)
-            var frame = 0
-            while ContinuousClock.now < end {
-                try await Task.sleep(for: .milliseconds(16))
-                let now = try extent(window, save: "\(step)-\(String(format: "%02d", frame))")
-                frame += 1
-                guard let now else { XCTFail("\(step), frame \(frame): the certificate disappeared"); continue }
-                XCTAssertEqual(now.top, rest.top, accuracy: 6, "\(step), frame \(frame): the certificate changed size or place")
-                XCTAssertEqual(now.bottom, rest.bottom, accuracy: 6, "\(step), frame \(frame): the certificate changed size or place")
-                #if compiler(>=6.4)
-                if #available(iOS 27, *) {
-                    XCTAssertEqual(now.left, rest.left, accuracy: 6, "\(step), frame \(frame): a second certificate beside the first")
-                    XCTAssertEqual(now.right, rest.right, accuracy: 6, "\(step), frame \(frame): a second certificate beside the first")
+            for (step, path) in [("open", [1]), ("close", [])] {
+                navigation.path = path
+                let end = ContinuousClock.now + .milliseconds(1100)
+                var frame = 0
+                while ContinuousClock.now < end {
+                    try await Task.sleep(for: .milliseconds(16))
+                    let now = try extent(window, save: "\(name)-\(step)-\(String(format: "%02d", frame))")
+                    let at = "\(name) pt, \(step), frame \(frame): \(String(describing: now))"
+                    frame += 1
+                    guard let now else { XCTFail("the certificate disappeared, \(at)"); continue }
+                    XCTAssertEqual(now.bottom - now.top, height, accuracy: 8, "a second certificate or another size, \(at)")
+                    XCTAssertEqual(now.left, rest.left, accuracy: 6, "it moved sideways, \(at)")
+                    XCTAssertEqual(now.right, rest.right, accuracy: 6, "it moved sideways, \(at)")
+                    XCTAssertTrue(places.contains(now.top), "it left its way, \(at)")
                 }
-                #endif
+                let settled = try XCTUnwrap(try extent(window, save: "\(name)-\(step)-end"))
+                XCTAssertEqual(settled.top, step == "open" ? rest.top - Int(drop) : rest.top, accuracy: 1, "\(step): ends in its place")
             }
-            XCTAssertEqual(try extent(window, save: "\(step)-end"), rest, "\(step): ends as it stood")
         }
     }
 }

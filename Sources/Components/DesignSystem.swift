@@ -64,11 +64,14 @@ struct PrismChrome: ViewModifier {
     var hasCover = false
     var tone: PrismGround.Tone = .plain
     @State private var passed = false
+    @State private var page = PrismPageArea()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let visible = shown == nil || passed
         return content
+            .environment(\.prismPageArea, page)
+            .onGeometryChange(for: PrismPageArea.self) { PrismPageArea($0) } action: { page = $0 }
             // Room under the last row, beyond the tab bar the system already accounts for.
             .contentMargins(.bottom, Space.x6, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .top)

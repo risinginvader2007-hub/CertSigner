@@ -29,19 +29,60 @@ extension View {
         }
     }
 
-    /// A certificate's page, opened from Home. The certificate stands in the same place on both
-    /// pages, so on iOS 27 only what surrounds it changes. A zoom scaled the whole page into the card
-    /// and showed the certificate twice.
-    @ViewBuilder
-    func prismCertificatePage() -> some View {
-        #if compiler(>=6.4)
-        if #available(iOS 27, *) {
-            navigationTransition(.crossFade)
-        } else {
-            self
+    /// A certificate that opens its own page. The certificate is one object on both: the page fades in
+    /// around it while the certificate glides the last points to its new place, and back again.
+    ///
+    /// The system's zoom grows a page out of its source. Grown out of the card, the page arrived
+    /// squeezed, with a second, smaller certificate in it. So the source is an invisible page-sized
+    /// area, standing where the page has to be for its certificate to cover this one exactly: nothing
+    /// is scaled, whatever the scroll position. Put it outside the link and its press effect.
+    func prismCertificateSource(_ id: UUID, namespace: Namespace.ID) -> some View {
+        modifier(PrismCertificateSource(id: id, namespace: namespace))
+    }
+
+    /// The page it opens. Call on the destination's root.
+    func prismCertificatePage(_ id: UUID, namespace: Namespace.ID) -> some View {
+        navigationTransition(.zoom(sourceID: PrismTransitionID.certificate(id), in: namespace))
+    }
+}
+
+/// A screen's full size, bars included, and how much of it the bars at the top take.
+struct PrismPageArea: Equatable {
+    var top: CGFloat = 0
+    var size = CGSize.zero
+
+    /// A certificate's distance from the bars on its own page.
+    static let certificateTop: CGFloat = 8
+
+    init() {}
+
+    init(_ proxy: GeometryProxy) {
+        let insets = proxy.safeAreaInsets
+        top = insets.top
+        size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
+    }
+}
+
+extension EnvironmentValues {
+    /// The screen this view scrolls in.
+    @Entry var prismPageArea = PrismPageArea()
+}
+
+private struct PrismCertificateSource: ViewModifier {
+    let id: UUID
+    let namespace: Namespace.ID
+    @Environment(\.prismPageArea) private var page
+
+    func body(content: Content) -> some View {
+        content.background(alignment: .top) {
+            Color.clear
+                .matchedTransitionSource(id: PrismTransitionID.certificate(id), in: namespace) { source in
+                    source.background(.clear).clipShape(RoundedRectangle(cornerRadius: 0))
+                }
+                .frame(width: page.size.width, height: page.size.height)
+                .offset(y: -(page.top + PrismPageArea.certificateTop))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        #else
-        self
-        #endif
     }
 }

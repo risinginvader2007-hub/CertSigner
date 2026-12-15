@@ -23,6 +23,8 @@ struct CertificatesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    @Namespace private var zoom
+
     /// Back to front.
     private var deck: [Certificate] {
         certificates.certificates.filter { $0.id != certificates.activeID } + [certificates.active].compactMap { $0 }
@@ -50,7 +52,7 @@ struct CertificatesView: View {
         }
         .refreshable { certificates.reload() }
         .animation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion), value: deck.map(\.id))
-        .navigationDestination(item: $opened) { CertificateDetailView(certificateID: $0) }
+        .navigationDestination(item: $opened) { CertificateDetailView(certificateID: $0).prismCertificatePage($0, namespace: zoom) }
         // Remove from the certificate's page: it closes first, then the card leaves here.
         .onReceive(RowDeleteRequests.shared.$requested) { ids in
             for id in ids where certificates.certificates.contains(where: { $0.id == id }) {
@@ -96,6 +98,7 @@ struct CertificatesView: View {
             PrismLiveCertificate(face: CertificateFace(certificate), active: front && opened == nil)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .prismCertificateSource(certificate.id, namespace: zoom)
         .deleteExit(deletePhases[certificate.id], clip: false)
         .contextMenu { menu(for: certificate) }
         .transition(.opacity)
