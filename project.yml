@@ -54,6 +54,8 @@ targets:
             CFBundleURLSchemes: [certsigner]
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # Without it iPhone holds the app's own animations to 60 Hz on a ProMotion display.
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: iOS App
             CFBundleTypeRole: Viewer

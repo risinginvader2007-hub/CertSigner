@@ -123,7 +123,8 @@ private struct PrismTraveller: View {
 
     var body: some View {
         let part = SigningArcState.parts[index], gap = SigningArcState.gap, tail = SigningArcState.tail(index)
-        TimelineView(.animation(paused: !moves)) { context in
+        // 60 a second is smooth at this speed, and a signing can take minutes.
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !moves)) { context in
             let phase = moves
                 ? (context.date.timeIntervalSinceReferenceDate / SigningArcState.travelPeriod).truncatingRemainder(dividingBy: 1)
                 : 0.60

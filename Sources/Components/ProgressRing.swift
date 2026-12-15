@@ -81,7 +81,7 @@ struct PrismProgressFrames<Content: View>: View {
         let deadline = curve?.deadline
         let settling = deadline.map { $0 != finished && $0 > ProcessInfo.processInfo.systemUptime } ?? false
         let live = animated && (turning || settling)
-        let mark = TimelineView(.animation(paused: !live)) { _ in
+        let mark = TimelineView(.animation(minimumInterval: 1 / 60, paused: !live)) { _ in
             let now = ProcessInfo.processInfo.systemUptime
             let target = curve?.target ?? 0
             let pose = curve?.pose(at: now).fraction ?? target

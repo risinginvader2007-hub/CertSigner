@@ -3,19 +3,18 @@
 Baseline: tag `pre-ui-overhaul` (commit `41316d2`, release build 24).
 Every item below must still exist and behave the same after each UI sub-stage.
 `[x]` = verified present in code after the stage named in the table at the bottom; device checks are listed separately.
-Last brought up to date: 2026-11-13 against build 87 (`59dcece`), from the code; which of these were
+Last brought up to date: 2026-12-15 against Prism 2.0 (branch `prism-2`), from the code; which of these were
 tested on a device is tracked in [`STATUS.md`](STATUS.md).
 
 ## App shell
 - [x] App launches into Home tab; stores wired at launch (certificates, library, signed apps, queue, server certs, sources, toasts, router, importer)
-- [x] Tabs: Home, Library, Sources, Settings (+ Search tab on iOS 26)
-- [x] iOS 26: native Liquid Glass TabView, Search tab as separate glass button, tab bar minimises on scroll down
-- [x] iOS 16–25: custom floating glass tab bar (safe-area inset), hides while keyboard is up, tabs stay alive and cross-fade
+- [x] Tabs: Home, Library, Sources, Settings, Search
+- [x] The system's own Liquid Glass tab bar, which shrinks while scrolling down (2.0 needs iOS 26; the custom bar for iOS 16–25 is gone)
 - [x] Library tab badge = signed apps expiring/expired
 - [x] Haptic on tab switch
 - [x] Appearance (System/Light/Dark) and accent colour applied app-wide
-- [x] SF Rounded font everywhere
-- [x] Toast overlay (success / error / warning / info), plain toasts 2.5 s, toasts with Undo 5 s, swipe or tap to dismiss
+- [x] One type family throughout (`DESIGN.md`), scaled with Dynamic Type
+- [x] Toast overlay (success / error / warning / info), plain toasts 2.5 s, toasts with Undo 5 s, swipe or tap to dismiss; read out by VoiceOver; none over a signing sheet that already shows the result
 - [x] "Open in" / Share → CertSigner: `.ipa` → import + review sheet; `.p12`/`.pfx`/`.mobileprovision` → certificate import sheet; unsupported / unreadable → error toast
 - [x] `certsigner://import#…` (from the web installer): imports the certificate, skips duplicates, sets it active, toast "Imported … Ready to sign"
 - [x] First launch after a (re)sign: "Signed with <certificate>, expires <date>" toast, once per signature
@@ -41,7 +40,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Signed Apps section: icon, name, version, certificate used, status badge, expiry countdown
 - [x] Row actions: Install, Re-sign, Share (ShareLink); swipe left Delete (shared delete animation, "Deleted <app>" toast with Undo for 5 s), swipe right Re-sign
 - [x] Sort & Filter sheet: Sort (date / name / expiry) and Status as sliding controls, Certificate filter with spring checkmark, Clear Filters, "No signed apps match your filters"
-- [x] Search signed apps (inline `.searchable` on iOS 16–25)
+- [x] Search signed apps: the Search tab
 - [x] Pull to refresh
 - [x] Install sheet from a row
 - [x] Signed app detail: details card, Install, Re-sign, Share, Share signing log, Delete (pops back first, then the row animates out), "App removed" state
@@ -106,7 +105,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] About: version, Updates row (status → update sheet), Check for updates automatically, Source on GitHub link
 - [x] Update sheet: build, size, date, What's new, Signs with (certificate, team, expiry, bundle ID kept), checks, Update / Skip This Build; Download → Verify → Sign → Install progress, Reopen Prompt, Try Again, Cancel; never blank: "Checking for updates…" / "Loading build N…" with a spinner while the details load (it loads them itself when opened, or waits for a running background check), "Couldn't check" with Try Again + Share Log, or "up to date"
 - [x] Home card "CertSigner build N is available" (from the saved check at launch; notes line once details load); "Updated to build N" toast after the update
-- [x] Update indicator: iOS 16–25 a small red dot (no number) on the custom tab bar's Settings tab; iOS 26+ the system tab bar's red count badge "1" on Settings (an empty badge isn't reliably drawn there); a red dot next to the Updates row (whose status reads "Build N available"); the Home card. All four follow one state, shown at launch from the saved last check (no network wait); quiet re-check on launch and each return to the foreground (at most once a minute, off when "Check for updates automatically" is off); hidden for a skipped build, while installing, and once the installed build catches up; a failed check keeps the saved state; pop-in (fade only with Reduce Motion). Log: "update dot: show=… installed=… savedLatest=… skipped=… installing=… source=…"
+- [x] Update indicator: the system tab bar's red count badge "1" on Settings (an empty badge isn't reliably drawn there); a red dot next to the Updates row (whose status reads "Build N available"); the Home card. All four follow one state, shown at launch from the saved last check (no network wait); quiet re-check on launch and each return to the foreground (at most once a minute, off when "Check for updates automatically" is off); hidden for a skipped build, while installing, and once the installed build catches up; a failed check keeps the saved state; pop-in (fade only with Reduce Motion). Log: "update dot: show=… installed=… savedLatest=… skipped=… installing=… source=…"
 - [x] Pull to refresh
 
 ## Web installer (`web/`, `worker/`)
