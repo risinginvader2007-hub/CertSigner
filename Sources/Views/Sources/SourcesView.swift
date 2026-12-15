@@ -36,6 +36,7 @@ struct SourcesView: View {
                 if list.count < 2 { editMode = .inactive }
             }
         }
+        .prismBars()
     }
 
     private var empty: some View {
@@ -60,6 +61,7 @@ struct SourcesView: View {
         return List {
             Group {
                 cover
+                    .overlay(alignment: .topLeading) { PrismCoverTitle(title: "Sources") }
                     .listRowInsets(EdgeInsets())
                     .padding(.bottom, Space.x2)
                 ForEach(store.repositories) { repo in
@@ -274,6 +276,7 @@ struct AddSourceSheet: View {
                 }
             }
         }
+        .prismBars()
         .prismSheetSurface()
     }
 }

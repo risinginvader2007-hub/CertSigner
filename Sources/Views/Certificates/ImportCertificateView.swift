@@ -136,6 +136,7 @@ struct ImportCertificateView: View {
             // The sheet covers the root toast overlay, so host toasts here too.
             .modifier(ToastHost(center: toasts))
         }
+        .prismBars()
         .interactiveDismissDisabled(isImporting)
         .onAppear { consumeIncoming() }
         .onChange(of: importer.pendingCertificateFiles.count) { _, _ in consumeIncoming() }

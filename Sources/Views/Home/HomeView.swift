@@ -97,6 +97,7 @@ struct HomeView: View {
                 .sheetChrome()
             }
         }
+        .prismBars()
     }
 
     private func refreshHome() async {

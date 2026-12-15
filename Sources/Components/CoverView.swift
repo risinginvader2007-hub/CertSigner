@@ -53,6 +53,8 @@ struct CoverView<Content: View>: View {
                     .id(ObjectIdentifier(picture))
                     .transition(.opacity)
             }
+            // The status bar and the bar's buttons are white too.
+            LinearGradient(colors: [.black.opacity(0.30), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
             // At accessibility sizes the words can reach above the part the cover was darkened for.
             if typeSize.isAccessibilitySize { Color.black.opacity(0.35) }
         }

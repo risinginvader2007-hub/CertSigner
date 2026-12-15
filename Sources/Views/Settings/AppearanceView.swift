@@ -25,7 +25,7 @@ struct AppearanceView: View {
                     .frame(minHeight: 58)
                     // Stored per appearance: this edits the one on screen.
                     AdaptiveRow(spacing: Space.x3, alignment: .center) {
-                        SettingLabel(scheme == .dark ? "Light in dark mode" : "Light in light mode")
+                        SettingLabel("Light", scheme == .dark ? "While the app is dark" : "While the app is light")
                         Spacer(minLength: 0)
                         SlidingSegmentedControl(selection: scheme == .dark ? $darkLevel : $lightLevel,
                                                 options: GlowLevel.allCases.map { .init(value: $0, title: $0.title) },
@@ -319,6 +319,7 @@ struct CustomBlendSheet: View {
                 }
             }
         }
+        .prismBars()
         .prismSheetSurface()
         .presentationDetents([.medium, .large])
     }

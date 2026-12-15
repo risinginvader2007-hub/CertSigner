@@ -95,7 +95,9 @@ struct CertificatesView: View {
         Button {
             if front && certificate.id == certificates.activeID { opened = certificate.id } else { activate(certificate) }
         } label: {
-            PrismLiveCertificate(face: CertificateFace(certificate), active: front && opened == nil)
+            let face = CertificateFace(certificate)
+            PrismLiveCertificate(face: face, active: front && opened == nil)
+                .background { if face.material == .crystal { DeckBacking() } }
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
         .prismCertificateSource(certificate.id, namespace: zoom)
@@ -172,6 +174,18 @@ struct CertificateDeck: Layout {
         for (index, card) in subviews.enumerated() {
             card.place(at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * peek), anchor: .topLeading,
                        proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+}
+
+/// Clouded crystal is see-through. On top of another card it stands on solid ground instead, so the
+/// figures of the card behind don't show between its own.
+private struct DeckBacking: View {
+    var body: some View {
+        GeometryReader { proxy in
+            RoundedRectangle(cornerRadius: 28 * proxy.size.width / PrismCertificateCard.design.width, style: .continuous)
+                .inset(by: 1)
+                .fill(Prism.groundSolid)
         }
     }
 }

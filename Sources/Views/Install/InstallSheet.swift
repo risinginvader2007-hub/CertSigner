@@ -82,6 +82,7 @@ struct InstallSheet: View {
                     }
                     .prismBottomBar { Button("Done") { showsLog = false }.buttonStyle(.app(.secondary)) }
             }
+            .prismBars()
             .prismSheetSurface()
             .sheetChrome()
         }

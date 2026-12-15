@@ -231,12 +231,20 @@ struct LibraryView: View {
         NavigationStack(path: $path) {
             List {
                 Group {
-                    // From the top of its row, as on every other screen, whatever height the list gives it.
-                    PrismScreenTitle(title: "Library").frame(maxHeight: .infinity, alignment: .top).prismPlainRow()
+                    // The title shares the first row: it has no height of its own (it stands beside the
+                    // bar's buttons), and a list gives an empty row some.
                     if queue.tasks.isEmpty && signedApps.apps.isEmpty {
-                        empty
+                        VStack(alignment: .leading, spacing: 0) {
+                            PrismScreenTitle(title: "Library").padding(.horizontal, Prism.Metrics.margin)
+                            empty
+                        }
+                        .listRowInsets(EdgeInsets())
                     } else {
-                        filterRow.prismPlainRow(top: Space.x5, bottom: Space.x4, edge: Prism.Metrics.edge)
+                        VStack(alignment: .leading, spacing: Space.x5) {
+                            PrismScreenTitle(title: "Library")
+                            filterRow.prismEdge()
+                        }
+                        .prismPlainRow(bottom: Space.x4)
                         if queue.tasks.isEmpty && !apps.isEmpty { today(apps) }
                         ForEach(rows) { row in
                             libraryRow(row, mark: marks[row.id], isLead: isLead(row, in: rows), dense: dense)
@@ -308,6 +316,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .prismBars()
     }
 
     /// The line the timeline starts from.
@@ -369,7 +378,6 @@ struct LibraryView: View {
         }
         .padding(.top, 80)
         .emptyStateEntrance()
-        .listRowInsets(EdgeInsets())
     }
 
     /// Removes the app from the list (inside the collapse animation) and shows "Deleted <app>" with Undo.

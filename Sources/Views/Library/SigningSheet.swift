@@ -382,6 +382,7 @@ struct SigningLogView: View {
             }
             .prismBottomBar { Button("Done") { dismiss() }.buttonStyle(.app(.secondary)) }
         }
+        .prismBars()
         .prismSheetSurface()
         .task {
             guard job == nil, let file, let text = try? String(contentsOf: file, encoding: .utf8) else { return }

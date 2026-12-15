@@ -168,12 +168,12 @@ struct UpdateSheet: View {
             if let plan {
                 if certificates.certificates.count > 1 {
                     Button { showCertificatePicker = true } label: {
-                        PrismRow("Signs with", detail: plan.certificate.flatMap(identity), value: plan.certificate?.displayName ?? "Choose", opens: true)
+                        PrismRow(signer(plan.certificate), detail: plan.certificate.flatMap(identity), value: plan.certificate == nil ? "Choose" : "", opens: true)
                     }
                     .buttonStyle(RowPressStyle())
                     .accessibilityHint("An update needs the same team as the installed copy")
                 } else if let certificate = plan.certificate {
-                    PrismRow("Signs with", detail: identity(certificate), value: certificate.displayName)
+                    PrismRow(signer(certificate), detail: identity(certificate))
                 }
                 PrismRow("Bundle ID") {
                     Label("Kept", systemImage: "checkmark").prismText(.row).foregroundStyle(Prism.ok)
@@ -187,6 +187,10 @@ struct UpdateSheet: View {
             }
         }
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: showsChecks)
+    }
+
+    private func signer(_ certificate: Certificate?) -> String {
+        certificate.map { "Signs with \($0.displayName)" } ?? "Signs with"
     }
 
     /// What has to fit the installed copy: the team, and how long the result lasts.

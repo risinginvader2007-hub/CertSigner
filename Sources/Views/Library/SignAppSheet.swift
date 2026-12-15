@@ -134,6 +134,7 @@ struct SignAppSheet: View {
                 .sheetChrome()
             }
         }
+        .prismBars()
         .prismSheetSurface()
         .onAppear {
             prefill()

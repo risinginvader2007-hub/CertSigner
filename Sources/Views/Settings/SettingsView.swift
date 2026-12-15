@@ -52,6 +52,7 @@ struct SettingsView: View {
             .refreshable { refreshStorage() }
             .task { logURL = AppLog.exportCopy() }
         }
+        .prismBars()
         .sheet(isPresented: $showCertificatePicker) {
             CertificatePickerSheet(title: "Active certificate", selectedID: certificates.activeID, playsSelectionHaptic: false) { id in
                 if certificates.activateFromUI(id) { Haptics.success() }

@@ -31,7 +31,7 @@ struct SearchView: View {
     var body: some View {
         let apps = apps, found = matchingCertificates, entries = sourceApps
         NavigationStack {
-            PrismScreen("Search") {
+            PrismScreen("Search", style: .system) {
                 VStack(alignment: .leading, spacing: 30) {
                     if trimmed.isEmpty {
                         PrismStatement("Find anything here", message: "Signed apps by name or bundle ID, certificates by name or team, and every app in your sources.")
@@ -78,6 +78,7 @@ struct SearchView: View {
                 sourceSearch.update(list.flatMap { repo in repo.apps.map { SourceEntry(repo: repo, app: $0) } })
             }
         }
+        .prismBars()
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

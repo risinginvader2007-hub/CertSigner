@@ -17,6 +17,8 @@ struct PrismScreen<Cover: View, Content: View>: View {
         case inline
         /// The cover names the page; the bar shows the title once the cover is gone.
         case cover
+        /// The system places the title, because it also places a search field around it.
+        case system
     }
 
     let title: String
@@ -52,7 +54,8 @@ struct PrismScreen<Cover: View, Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .ignoresSafeArea(edges: hasCover ? .top : [])
-        .modifier(PrismChrome(title: title, shown: style == .inline ? nil : (style == .large ? 34 : 150), hasCover: hasCover, tone: tone))
+        .modifier(PrismChrome(title: title, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
+                              hasCover: hasCover, systemTitle: style == .system, tone: tone))
     }
 }
 
@@ -62,7 +65,9 @@ struct PrismChrome: ViewModifier {
     /// The bar shows the title after scrolling this far. `nil`: always.
     var shown: CGFloat?
     var hasCover = false
+    var systemTitle = false
     var tone: PrismGround.Tone = .plain
+    @Environment(\.prismAccent) private var accent
     @State private var passed = false
     @State private var page = PrismPageArea()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,10 +76,14 @@ struct PrismChrome: ViewModifier {
         let visible = shown == nil || passed
         return content
             .environment(\.prismPageArea, page)
+            // The bars are ink (`prismBars`); what the system tints inside the page has the accent.
+            .tint(accent.text)
             .onGeometryChange(for: PrismPageArea.self) { PrismPageArea($0) } action: { page = $0 }
             // Room under the last row, beyond the tab bar the system already accounts for.
             .contentMargins(.bottom, Space.x6, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .top)
+            // Over a cover the effect is only a grey veil; the cover is dark enough for the bar by itself.
+            .scrollEdgeEffectHidden(hasCover && !passed, for: .top)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > (shown ?? 0)
             } action: { _, new in
@@ -84,16 +93,22 @@ struct PrismChrome: ViewModifier {
             // Light status bar and bar controls while the dark cover is behind them.
             .toolbarColorScheme(hasCover && !passed ? .dark : nil, for: .navigationBar)
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(systemTitle ? .inlineLarge : .inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(Prism.ink)
-                        .lineLimit(1)
-                        .opacity(visible ? 1 : 0)
-                        .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
-                        .accessibilityHidden(!visible)
+                if systemTitle {
+                    ToolbarItem(placement: .largeTitle) {
+                        Text(title).prismText(.title).foregroundStyle(Prism.ink).accessibilityAddTraits(.isHeader)
+                    }
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(Prism.ink)
+                            .lineLimit(1)
+                            .opacity(visible ? 1 : 0)
+                            .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
+                            .accessibilityHidden(!visible)
+                    }
                 }
             }
     }
@@ -110,7 +125,7 @@ struct PrismScreenTitle: View {
     let title: String
     var ink: Color = Prism.ink
     /// Room kept free for the toolbar's buttons.
-    var trailing: CGFloat = 96
+    var trailing: CGFloat = 120
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -127,7 +142,23 @@ struct PrismScreenTitle: View {
     }
 }
 
+/// The same heading on a cover, which starts behind the bar.
+struct PrismCoverTitle: View {
+    let title: String
+    @Environment(\.prismPageArea) private var page
+
+    var body: some View {
+        PrismScreenTitle(title: title, ink: Prism.coverInk)
+            .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1)
+            .padding(.horizontal, Prism.Metrics.margin)
+            .padding(.top, page.top)
+    }
+}
+
 extension View {
+    /// On every NavigationStack: the buttons in its bars are ink. Pages and sheets have the accent again.
+    func prismBars() -> some View { tint(Prism.ink) }
+
     /// Keys, fields and the certificate sit 4 pt further out than text.
     func prismEdge() -> some View { padding(.horizontal, Prism.Metrics.edge - Prism.Metrics.margin) }
 }

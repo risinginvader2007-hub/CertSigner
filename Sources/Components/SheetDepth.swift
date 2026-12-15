@@ -25,10 +25,12 @@ extension EnvironmentValues {
 
 private struct SheetChrome: ViewModifier {
     @Environment(\.sheetDepth) private var depth
+    @Environment(\.prismAccent) private var accent
 
     func body(content: Content) -> some View {
         content
             .environment(\.sheetDepth, depth + 1)
+            .tint(accent.text)
             .presentationDragIndicator(.visible)
             .onAppear { SheetDepth.shared.appeared() }
             .onDisappear { SheetDepth.shared.disappeared() }

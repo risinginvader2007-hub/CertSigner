@@ -20,13 +20,13 @@ final class PrismScreenshotTests: XCTestCase {
         let router = TabRouter()
         let importer = ImportCoordinator()
 
-        init(documents: URL, defaults: UserDefaults) {
+        init(documents: URL, defaults: UserDefaults, worker: @escaping SigningWorkerRun) {
             certificates = CertificateStore(documents: documents, defaults: defaults)
             library = LibraryStore(documents: documents)
             signedApps = SignedAppsStore(documents: documents, defaults: defaults)
             sources = RepositoryStore(documents: documents, refreshesOnLaunch: false)
             queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps, toasts: toasts,
-                                 documents: documents, automaticallyProcesses: false)
+                                 documents: documents, automaticallyProcesses: false, runWorker: worker)
         }
 
         func around<V: View>(_ view: V) -> some View {
@@ -35,6 +35,38 @@ final class PrismScreenshotTests: XCTestCase {
                 .environmentObject(certificates).environmentObject(library).environmentObject(signedApps)
                 .environmentObject(queue).environmentObject(sources).environmentObject(ServerCertificateStore())
                 .environmentObject(toasts).environmentObject(router).environmentObject(importer)
+        }
+
+        /// Presented as the app presents it, over the app, so its surface is the real one.
+        func sheet<V: View>(_ view: V) -> some View {
+            around(RootView().sheet(isPresented: .constant(true)) { view.sheetChrome() })
+        }
+    }
+
+    /// A signer that stops at a chosen point until the test lets it go on.
+    private final class HeldSigner: @unchecked Sendable {
+        struct Stop: LocalizedError { let errorDescription: String? = "The code can\u{2019}t be signed" }
+        private let gate = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var stops = true
+
+        func run(_ input: SigningInput, emit: (SigningEvent) -> Void) throws -> SigningOutput {
+            for (step, progress) in [(SigningStep.unpacking, 0.35), (.patching, 0.45), (.signing, 0.45)] {
+                emit(.step(step))
+                emit(.progress(progress))
+                emit(.log(step.sentence, isError: false))
+            }
+            gate.wait()
+            if lock.withLock({ stops }) { throw Stop() }
+            emit(.step(.packaging))
+            emit(.progress(1))
+            try Data("SIGNED".utf8).write(to: input.outputURL)
+            return SigningOutput(bundleID: "org.example.tidepool", displayName: "Tidepool", version: "4.2.0", size: 1_400_000)
+        }
+
+        func finish(failing: Bool) {
+            lock.withLock { stops = failing }
+            gate.signal()
         }
     }
 
@@ -61,9 +93,9 @@ final class PrismScreenshotTests: XCTestCase {
         if let documents { try? FileManager.default.removeItem(at: documents) }
     }
 
-    private func makeWorld(empty: Bool = false) throws -> World {
+    private func makeWorld(empty: Bool = false, worker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) }) throws -> World {
         if empty { try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true) } else { try makeFixtures() }
-        return World(documents: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        return World(documents: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), worker: worker)
     }
 
     // MARK: Shots
@@ -86,9 +118,9 @@ final class PrismScreenshotTests: XCTestCase {
         func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }) }
         try await both(page(CertificatesView()), "Certificates")
         try await both(page(CertificateDetailView(certificateID: certificate)), "CertificateDetail", end: true)
-        try await both(page(SignedAppDetailView(appID: app)), "AppDetail", end: true)
-        try await both(page(RepositoryView(repoID: repo.id)), "SourceDetail")
-        try await both(page(SourceAppDetailView(repoID: repo.id, appID: listed.id)), "SourceApp", end: true)
+        try await both(page(SignedAppDetailView(appID: app)), "AppDetail", end: true, settle: 4)
+        try await both(page(RepositoryView(repoID: repo.id)), "SourceDetail", settle: 4)
+        try await both(page(SourceAppDetailView(repoID: repo.id, appID: listed.id)), "SourceApp", end: true, settle: 4)
         try await both(page(AllSourceAppsView()), "AllApps")
         try await both(page(AppearanceView()), "Appearance", end: true)
         try await both(page(AppIconView.Picker()), "AppIcon")
@@ -104,12 +136,58 @@ final class PrismScreenshotTests: XCTestCase {
         let world = try makeWorld()
         await world.library.load()
         let app = try XCTUnwrap(world.library.apps.first)
-        try await both(world.around(SignAppSheet(app: app)), "ReviewAndSign", end: true)
-        try await both(world.around(ImportCertificateView()), "ImportCertificate")
-        try await both(world.around(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker")
-        try await both(world.around(AddSourceSheet()), "AddSource")
-        try await both(world.around(UpdateSheet()), "Update")
-        try await both(world.around(CustomBlendSheet { _, _ in }), "CustomBlend")
+        try await both(world.sheet(SignAppSheet(app: app)), "ReviewAndSign", end: true)
+        try await both(world.sheet(ImportCertificateView()), "ImportCertificate")
+        try await both(world.sheet(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker")
+        try await both(world.sheet(AddSourceSheet()), "AddSource")
+        try await both(world.sheet(UpdateSheet()), "Update")
+        try await both(world.sheet(CustomBlendSheet { _, _ in }), "CustomBlend")
+    }
+
+    /// The real signing screen, driven by the real queue: held while signing, then stopped, then finished.
+    func testSigningSheet() async throws {
+        let signer = HeldSigner()
+        let world = try makeWorld { try signer.run($0, emit: $1) }
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first), certificate = try XCTUnwrap(world.certificates.active)
+        let task = world.queue.enqueue(app: app, certificateID: certificate.id, options: SigningOptions(mode: .strict), installWhenDone: false)
+        func sheet() -> some View { world.sheet(SigningLogSheet(taskID: task.id)) }
+
+        let failing = Task { await world.queue.process() }
+        try await both(sheet(), "SheetSigning")
+        signer.finish(failing: true)
+        await failing.value
+        XCTAssertEqual(world.queue.tasks.first?.status, .failed)
+        try await both(sheet(), "SheetStopped")
+
+        world.queue.retry(task.id, playsHaptic: false)
+        let finishing = Task { await world.queue.process() }
+        signer.finish(failing: false)
+        await finishing.value
+        XCTAssertNotNil(world.queue.results[task.id]?.signedAppID)
+        try await both(sheet(), "SheetSigned")
+    }
+
+    /// The real install screen, waiting for iOS and after a failure. Nothing leaves the simulator.
+    func testInstallSheet() async throws {
+        let world = try makeWorld(), session = InstallSession.shared
+        let app = try XCTUnwrap(world.signedApps.apps.first)
+        let open = session.openSystemURL, check = session.checkManifestService, defaults = UserDefaults.standard
+        defaults.set(InstallMethod.semiLocal.rawValue, forKey: SettingsKeys.installMethod)
+        defaults.set(false, forKey: SettingsKeys.installPaleraFallback)
+        defer {
+            session.cancel()
+            session.openSystemURL = open
+            session.checkManifestService = check
+            defaults.removeObject(forKey: SettingsKeys.installMethod)
+            defaults.removeObject(forKey: SettingsKeys.installPaleraFallback)
+        }
+        session.openSystemURL = { _ in true }
+        session.checkManifestService = { nil }
+        try await both(world.sheet(InstallSheet(app: app)), "SheetInstalling")
+        session.cancel()
+        session.checkManifestService = { "The service is offline" }
+        try await both(world.sheet(InstallSheet(app: app)), "SheetInstallFailed")
     }
 
     func testSigningStates() async throws {
@@ -212,8 +290,9 @@ final class PrismScreenshotTests: XCTestCase {
 
     // MARK: Rendering
 
-    private func both<V: View>(_ view: V, _ name: String, end: Bool = false) async throws {
-        try await shoot(view, "\(name)-Light", .light, end: end)
+    /// `settle`: seconds before the picture. A cover is made from an icon the first time it is shown.
+    private func both<V: View>(_ view: V, _ name: String, end: Bool = false, settle: Double = 1.6) async throws {
+        try await shoot(view, "\(name)-Light", .light, end: end, settle: settle)
         try await shoot(view, "\(name)-Dark", .dark, end: end)
     }
 
@@ -230,7 +309,7 @@ final class PrismScreenshotTests: XCTestCase {
         return window
     }
 
-    private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false) async throws {
+    private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false, settle: Double = 1.6) async throws {
         // Said before drawing, so a screen that never finishes is named in the log.
         FileHandle.standardError.write(Data("SHOT \(name)\n".utf8))
         let window = try present(view, style)
@@ -239,7 +318,7 @@ final class PrismScreenshotTests: XCTestCase {
             window.rootViewController = nil
             UserDefaults.standard.removeObject(forKey: SettingsKeys.appearance)
         }
-        try await Task.sleep(nanoseconds: 1_600_000_000) // stores load, covers are made, entrances settle
+        try await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000)) // stores load, covers are made, entrances settle
         try save(window, name)
         guard end, let scroll = Self.pageScroll(in: window), scroll.contentSize.height > scroll.bounds.height else { return }
         Self.scrollToEnd(scroll)
@@ -261,10 +340,12 @@ final class PrismScreenshotTests: XCTestCase {
         ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
-    /// The vertical scroll view that fills the screen.
+    /// The vertical scroll view that fills the screen, or the sheet on it.
     private static func pageScroll(in window: UIWindow) -> UIScrollView? {
         func scrolls(_ view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
-        return scrolls(window).filter { !$0.isHidden && $0.window != nil && $0.bounds.height > window.bounds.height * 0.5 }
+        var top = window.rootViewController
+        while let sheet = top?.presentedViewController { top = sheet }
+        return scrolls(top?.view ?? window).filter { !$0.isHidden && $0.window != nil && $0.bounds.height > window.bounds.height * 0.5 }
             .max { $0.contentSize.height < $1.contentSize.height }
     }
 
