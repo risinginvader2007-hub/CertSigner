@@ -13,6 +13,22 @@ struct SignAppSheet: View {
     var preferredCertificateID: UUID? = nil
 
     @EnvironmentObject private var certificates: CertificateStore
+
+    var body: some View {
+        let list = certificates.certificates
+        SignAppForm(app: app, autoStart: autoStart, discardIfUnsigned: discardIfUnsigned, installWhenDone: installWhenDone,
+                    certificate: list.first { $0.id == preferredCertificateID } ?? list.first { $0.id == certificates.activeID } ?? list.first)
+    }
+}
+
+/// The form itself. Everything it starts with is there from its first frame: filled in on appearing,
+/// its own animations played that change, and the rows flew into place while the sheet rose.
+private struct SignAppForm: View {
+    let app: LibraryApp
+    let autoStart: Bool
+    let discardIfUnsigned: Bool
+
+    @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
@@ -24,10 +40,9 @@ struct SignAppSheet: View {
     @AppStorage(SettingsKeys.autoInstall) private var autoInstall = false
 
     @State private var certificateID: UUID?
-    @State private var options = SigningOptions()
-    @State private var keepOriginalBundleID = false
-    @State private var prefilled = false
-    @State private var installAfter = false
+    @State private var options: SigningOptions
+    @State private var keepOriginalBundleID: Bool
+    @State private var installAfter: Bool
     @State private var showCertificatePicker = false
     /// Per-app override of the Settings signing mode.
     @State private var mode: SigningMode = SigningMode.defaultMode
@@ -37,6 +52,20 @@ struct SignAppSheet: View {
     private var started: Bool { submission?.hasSubmitted == true }
     @State private var shakes = 0
     @State private var scroll = ScrollPosition()
+
+    init(app: LibraryApp, autoStart: Bool, discardIfUnsigned: Bool, installWhenDone: Bool, certificate: Certificate?) {
+        self.app = app
+        self.autoStart = autoStart
+        self.discardIfUnsigned = discardIfUnsigned
+        let keep = SettingsKeys.bool(SettingsKeys.defaultKeepBundleID, default: false)
+        var options = SigningOptions()
+        options.removeExtensions = SettingsKeys.bool(SettingsKeys.defaultRemoveExtensions, default: false) && !app.extensions.isEmpty
+        options.bundleID = keep ? "" : SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
+        _certificateID = State(initialValue: certificate?.id)
+        _options = State(initialValue: options)
+        _keepOriginalBundleID = State(initialValue: keep)
+        _installAfter = State(initialValue: SettingsKeys.bool(SettingsKeys.autoInstall, default: false) || installWhenDone)
+    }
 
     private var certificate: Certificate? {
         certificates.certificates.first { $0.id == certificateID }
@@ -137,8 +166,6 @@ struct SignAppSheet: View {
         .prismBars()
         .prismSheetSurface()
         .onAppear {
-            // The sheet rises with its certificate already in it, not with an empty slot that turns into one.
-            withTransaction(\.disablesAnimations, true) { prefill() }
             if autoStart && !started {
                 if hasErrors {
                     toasts.show("Quick Sign paused. Review the checks before signing.", kind: .warning)
@@ -153,7 +180,7 @@ struct SignAppSheet: View {
             }
         }
         .onChange(of: certificateID) { _, _ in
-            guard prefilled, !keepOriginalBundleID else { return }
+            guard !keepOriginalBundleID else { return }
             options.bundleID = SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
         }
         .onChange(of: keepOriginalBundleID) { _, keep in
@@ -320,18 +347,6 @@ struct SignAppSheet: View {
     }
 
     // MARK: Actions
-
-    private func prefill() {
-        guard !prefilled else { return }
-        mode = SigningMode.defaultMode
-        certificateID = certificates.certificates.first { $0.id == preferredCertificateID }?.id ?? certificates.activeID ?? certificates.certificates.first?.id
-        options.removeExtensions = SettingsKeys.bool(SettingsKeys.defaultRemoveExtensions, default: false) && !app.extensions.isEmpty
-        let keep = SettingsKeys.bool(SettingsKeys.defaultKeepBundleID, default: false)
-        keepOriginalBundleID = keep
-        options.bundleID = keep ? "" : SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
-        installAfter = autoInstall || installWhenDone
-        prefilled = true
-    }
 
     /// The checks open and the page moves to them; they are the last thing on it.
     private func showProblems() {

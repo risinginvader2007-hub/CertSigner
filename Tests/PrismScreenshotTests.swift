@@ -274,6 +274,39 @@ final class PrismScreenshotTests: XCTestCase {
 
     // MARK: Layout
 
+    /// Regression: "Review and sign" filled itself in after appearing, and its rows flew into place from
+    /// a collapsed page while the sheet rose. Its first picture has to be its last.
+    func testReviewAndSignIsCompleteFromItsFirstFrame() async throws {
+        let world = try makeWorld()
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first)
+        let window = try present(world.around(SignAppSheet(app: app)), .dark)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let first = try Self.small(window)
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        let last = try Self.small(window)
+        let difference = Double(zip(first, last).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(last.count) / 255
+        XCTAssertLessThan(difference, 0.01, "rows were still on their way")
+    }
+
+    /// The window in 88 × 191 grey pixels.
+    private static func small(_ window: UIWindow) throws -> [UInt8] {
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        var grey = [UInt8](repeating: 0, count: 88 * 191)
+        let drawing = try XCTUnwrap(image.cgImage)
+        grey.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: 88, height: 191, bitsPerComponent: 8, bytesPerRow: 88,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.draw(drawing, in: CGRect(x: 0, y: 0, width: 88, height: 191))
+        }
+        return grey
+    }
+
     /// Regression: Library's title stood lower than the other tabs', because a list starts lower.
     func testEveryTabsTitleStandsLevel() async throws {
         let world = try makeWorld()
