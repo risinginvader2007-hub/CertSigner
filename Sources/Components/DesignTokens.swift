@@ -235,6 +235,14 @@ enum Prism {
         static let identifier = Font.system(.footnote, design: .monospaced)
     }
 
+    /// Colour with a job (PRISM2-SPEC §14): what can be tapped, is on, is selected or is working.
+    enum Accent {
+        static let text = dynamic(light: 0x1F57B8, dark: 0x9CC0FF)
+        static let fill = dynamic(light: 0x2F6FDB, dark: 0x8FB8FF)
+        static let done = dynamic(light: 0x2E8B5B, dark: 0x7FD6A4)
+        static let stopped = dynamic(light: 0xC23A32, dark: 0xFF8077)
+    }
+
     static func rgb(_ hex: Int) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }

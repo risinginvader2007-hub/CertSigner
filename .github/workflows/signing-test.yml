@@ -10,6 +10,15 @@ on:
         description: "Base64 tar.gz of .icon bundles: only renders previews with Apple's icon tool, runs no tests"
         type: string
         default: ""
+      only:
+        description: "Run only these tests, comma separated (e.g. PrismOpticsTests); empty = everything"
+        type: string
+        default: ""
+      ios:
+        description: "Simulator runtime to test on"
+        type: choice
+        options: ["26", "27"]
+        default: "26"
 
 jobs:
   # Previews of Icon Composer files in every appearance, drawn by the tool that ships with Xcode.
@@ -39,20 +48,20 @@ jobs:
 
   sign-multi-extension-app:
     if: ${{ !inputs.icon_bundles }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.ios == '27' && 'xcode-27' || 'macos-latest' }}
+    env:
+      ONLY: ${{ inputs.only }}
+      XCODE: ${{ inputs.ios || '26' }}
     steps:
       - uses: actions/checkout@v4
-      - name: "Toolchain: iOS 26 SDK, Swift 6.2+ (compiles the native Liquid Glass path)"
+      - name: "Toolchain: newest stable Xcode for the requested iOS, with the Metal compiler"
         run: |
-          # Newest stable Xcode 26 on the runner, if the default is older.
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          latest=$(ls -d /Applications/Xcode_${XCODE}*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
           xcodebuild -version
-          v=$(xcrun swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
-          set -- $v
-          if [ -z "$v" ] || [ "$1" -lt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -lt 2 ]; }; then
-            echo "::error::Swift $v is older than 6.2: the iOS 26 code behind '#if compiler(>=6.2)' would not be compiled."; exit 1
-          fi
+          # Xcode 26 and later ship the Metal compiler as a separate component.
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Make fixtures (2 extensions + framework + dylib, explicit mismatching profile)
@@ -79,7 +88,7 @@ jobs:
           P=CertSigner.xcodeproj/project.pbxproj
           for f in SigningMotionSession.swift PrismMotion.swift PrismPressStyle.swift PrismTransition.swift \
                    SigningPresentation.swift ProgressCurve.swift Interaction.swift PrismSelection.swift \
-                   PrismMaterials.swift PrismCertificateSlab.swift PrismSigningRing.swift \
+                   PrismMaterials.swift PrismCertificateSlab.swift PrismSigningRing.swift PrismOptics.metal PrismOpticsTests.swift \
                    InteractionTests.swift SigningMotionTests.swift InstallCancellationTests.swift \
                    SigningQueueTests.swift PrismScreenshotTests.swift PrismFlowMotionTests.swift; do
             grep -q "$f" "$P" || { echo "::error::$f is not in the generated project"; exit 1; }
@@ -87,8 +96,8 @@ jobs:
           for f in PrismSigningInstrument.swift PrismMotionLabApp.swift; do
             if grep -q "$f in Sources" "$P"; then echo "::error::fixture file $f is compiled into the app"; exit 1; fi
           done
-          grep -q "IPHONEOS_DEPLOYMENT_TARGET = 16.0" "$P" || { echo "::error::deployment target is not iOS 16.0"; exit 1; }
-          echo "Membership OK; deployment target iOS 16.0"
+          grep -q "IPHONEOS_DEPLOYMENT_TARGET = 26.0" "$P" || { echo "::error::deployment target is not iOS 26.0"; exit 1; }
+          echo "Membership OK; deployment target iOS 26.0"
       - name: Run signing pipeline tests in the simulator
         run: |
           # Newest iOS runtime (so iOS 26 Liquid Glass is exercised), preferring a Pro Max like the owner's iPhone.
@@ -104,9 +113,10 @@ jobs:
           ")
           echo "Simulator: $UDID"
           mkdir -p "$RUNNER_TEMP/screenshots"
+          only=(); IFS=, read -ra names <<< "${ONLY:-}"; for n in "${names[@]}"; do only+=("-only-testing:CertSignerTests/$n"); done
           TEST_RUNNER_CS_SCREENSHOTS="$RUNNER_TEMP/screenshots" \
           TEST_RUNNER_CS_FIXTURES="$RUNNER_TEMP/fixtures" xcodebuild test \
-            -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" \
+            -project CertSigner.xcodeproj -scheme SigningTests -destination "id=$UDID" ${only[@]+"${only[@]}"} \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
           status=${PIPESTATUS[0]}
           echo "=== every test result and measurement ==="
@@ -124,6 +134,7 @@ jobs:
             ${{ runner.temp }}/test.log
           if-no-files-found: ignore
       - name: Inspect the signed IPA (Compatibility)
+        if: ${{ !inputs.only }}
         run: |
           set -e
           F="$RUNNER_TEMP/fixtures"
@@ -144,6 +155,7 @@ jobs:
           done
           echo "=== embedded profiles ==="; find Payload -name embedded.mobileprovision
       - name: Inspect the signed release IPA (updater path, Strict and Compatibility)
+        if: ${{ !inputs.only }}
         run: |
           set -e
           F="$RUNNER_TEMP/fixtures"
@@ -162,7 +174,7 @@ jobs:
             done
           done
       - name: Signing logs (always)
-        if: always()
+        if: ${{ always() && !inputs.only }}
         run: |
           echo "=== Compatibility log ==="; cat "$RUNNER_TEMP/fixtures/compat.ipa.log" || true
           echo; echo "=== Strict log (expected to stop at the mismatch) ==="; cat "$RUNNER_TEMP/fixtures/strict.ipa.log" || true

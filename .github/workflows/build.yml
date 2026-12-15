@@ -26,17 +26,14 @@ jobs:
           fetch-depth: 0   # the release notes list the commits since the previous release
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: "Toolchain: iOS 26 SDK, Swift 6.2+ (compiles the native Liquid Glass path)"
+      - name: "Toolchain: newest stable Xcode 26, with the Metal compiler"
         run: |
-          # Newest stable Xcode 26 on the runner, if the default is older.
           latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
           xcodebuild -version
-          v=$(xcrun swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
-          set -- $v
-          if [ -z "$v" ] || [ "$1" -lt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -lt 2 ]; }; then
-            echo "::error::Swift $v is older than 6.2: the iOS 26 code behind '#if compiler(>=6.2)' would not be compiled."; exit 1
-          fi
+          # Xcode 26 and later ship the Metal compiler as a separate component.
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build (unsigned)
