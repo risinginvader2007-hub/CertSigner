@@ -5,9 +5,37 @@ on:
   push:
     branches: [ui-overhaul]
   workflow_dispatch:
+    inputs:
+      icon_bundles:
+        description: "Base64 tar.gz of .icon bundles: only renders previews with Apple's icon tool, runs no tests"
+        type: string
+        default: ""
 
 jobs:
+  # Previews of Icon Composer files in every appearance, drawn by the tool that ships with Xcode.
+  icon-preview:
+    if: ${{ inputs.icon_bundles }}
+    runs-on: xcode-27
+    steps:
+      - name: Render
+        env:
+          ICONS: ${{ inputs.icon_bundles }}
+        run: |
+          mkdir icons out && printf '%s' "$ICONS" | base64 -d | tar -xz -C icons
+          tool=$(find "$(xcode-select -p)/.." /Applications -name ictool -type f 2>/dev/null | head -1); echo "$tool"; "$tool" --version || true
+          for i in icons/*.icon; do n=$(basename "$i" .icon)
+            for r in Default Dark TintedLight TintedDark ClearLight ClearDark; do
+              "$tool" "$i" --export-image --output-file "out/$n-$r.png" --platform iOS --rendition "$r" --width 1024 --height 1024 --scale 1 || echo "::warning::$n $r failed"
+            done
+            for z in 60 40 29; do "$tool" "$i" --export-image --output-file "out/$n-Default-$z.png" --platform iOS --rendition Default --width $z --height $z --scale 3 || true; done
+          done; ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icon-previews
+          path: out
+
   sign-multi-extension-app:
+    if: ${{ !inputs.icon_bundles }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
