@@ -112,8 +112,13 @@ static float4 render(float2 p, float2 size, float radius, float R, float2 lensCe
     float2 q = p - lensCenter; float rl = length(q); float2 dir = q / max(rl, 0.001);
     float bz = R * 0.115, alpha = 1.0; bool lens = shape != 2; float3 c = float3(0);
 
-    // Slab face.
-    if (shape != 1) {
+    // Every part is worked out only where it shows: most of a card has no lens over it, and the dial
+    // is by far the dearest part. The edges overlap by their own antialiasing, so no pixel differs.
+    float covered = lens ? saturate(0.5 - (rl - (R + bz)) * scale) : 0.0;
+    if (shape == 1 ? covered <= 0.0 : dS * scale >= 0.5) return float4(0);
+
+    // Slab face. Under the lens only the crystal still needs it, for how clear it is there.
+    if (shape != 1 && (covered < 1.0 || s.material == 2)) {
         alpha = saturate(0.5 - dS * scale);
         float2 gE = slabNormal(p, b, radius);
         float cham = 1.0 - ramp(2.6, 3.9, t), lip = ramp(3.6, 4.4, t) * (1.0 - ramp(4.6, 6.6, t));
@@ -164,42 +169,46 @@ static float4 render(float2 p, float2 size, float radius, float R, float2 lensCe
         if (lens) c *= 1.0 - 0.55 * exp(-max(length(q + s.light * 5.0) - (R + bz), 0.0) * 0.20) * (s.material == 0 ? 0.8 : 0.55);
     }
 
-    if (lens) {
-        float dz = rl - (R + bz);
-        if (shape == 1) alpha = saturate(0.5 - dz * scale);
-        // Bezel: turned metal with two chamfers.
-        float u = saturate((rl - R) / bz), tilt = ramp(0.62, 1.0, u) * 0.95 - ramp(0.40, 0.0, u) * 0.95;
-        float turn = (noise(float2(rl * 9.0, 1.0)) - 0.5) * 0.10;
-        float3 rb = reflect(-V, normalize(float3(dir * (tilt + turn) + p * 0.0004, 1.0)));
-        float2 L = normalize(s.light + float2(0.001, 0.002));
-        float con = pow(abs(dot(dir, L)), 6.0) * 0.55 + pow(abs(dot(dir, float2(-L.y, L.x))), 14.0) * 0.20;
-        float3 mb = s.material == 0 ? float3(0.30, 0.31, 0.335) : s.material == 1 ? mix(float3(0.80, 0.79, 0.775), float3(0.36, 0.36, 0.38), s.dark)
-                                                                                  : mix(float3(0.62, 0.66, 0.70), float3(0.22, 0.24, 0.27), s.dark);
-        float3 cb = mb * (studio(rb, 0.05, s) * 0.62 + con * 1.1 + 0.03) * mix(0.55, 1.0, ramp(0.0, 0.10, u)) * mix(0.45, 1.0, ramp(1.0, 0.93, u));
-        // Crystal: a domed lens over the dial, refracting with slight dispersion.
-        float x = saturate(rl / R), depth = R * 0.20;
-        float3 Ng = domeNormal(dir, x), col;
-        if (plain) { col = dial(q, R, 1.0, s); }
-        else {
-            float slope = abs(landing(rl + 0.5, R, depth) - landing(rl - 0.5, R, depth));
-            for (int i = 0; i < 3; i++) {
-                float3 rf = refract(-V, Ng, 1.0 / (1.47 + float(i) * 0.028));
-                col[i] = dial(q + rf.xy / max(-rf.z, 0.2) * depth, R, slope, s)[i];
-            }
-        }
-        col *= 1.0 - 0.75 * ramp(0.80, 1.0, x); // wall of the well
-        float ca = ramp(R * 0.62, 0.0, length(q + L * R * 0.60)) * ramp(0.40, 0.95, x);
-        col += mix(float3(1.0, 0.86, 0.68), float3(0.62, 0.82, 1.0), ramp(0.7, 0.97, x)) * ca * (s.material == 0 ? 0.16 : 0.20);
-        float3 refl = plain ? float3(0) : studio(reflect(-V, Ng), 0.008, s) * (0.045 + 0.75 * pow(1.0 - Ng.z, 2.4));
-        // The figures sit in a quiet pool: dial and reflection both dim behind them.
-        if (shape == 0 && s.material != 2 && (s.material == 0 || s.dark > 0.5)) {
-            float m = ramp(1.35, 0.80, length(q / float2(R * 0.64, R * 0.50)));
-            col *= 1.0 - m * (s.material == 0 ? 0.60 : 0.62); refl *= 1.0 - m * 0.72;
-        }
-        if (s.material == 2) col = mix(col, mix(float3(0.66, 0.70, 0.73), float3(0.10, 0.115, 0.135), s.dark), 0.45);
+    if (covered > 0.0) {
+        if (shape == 1) alpha = covered;
         float inGlass = saturate(0.5 - (rl - R) * scale);
-        float3 cl = mix(cb, col + refl, inGlass);
-        c = shape == 1 ? cl : mix(c, cl, saturate(0.5 - dz * scale));
+        float2 L = normalize(s.light + float2(0.001, 0.002));
+        float3 cl = float3(0);
+        // Bezel: turned metal with two chamfers.
+        if (inGlass < 1.0) {
+            float u = saturate((rl - R) / bz), tilt = ramp(0.62, 1.0, u) * 0.95 - ramp(0.40, 0.0, u) * 0.95;
+            float turn = (noise(float2(rl * 9.0, 1.0)) - 0.5) * 0.10;
+            float3 rb = reflect(-V, normalize(float3(dir * (tilt + turn) + p * 0.0004, 1.0)));
+            float con = pow(abs(dot(dir, L)), 6.0) * 0.55 + pow(abs(dot(dir, float2(-L.y, L.x))), 14.0) * 0.20;
+            float3 mb = s.material == 0 ? float3(0.30, 0.31, 0.335) : s.material == 1 ? mix(float3(0.80, 0.79, 0.775), float3(0.36, 0.36, 0.38), s.dark)
+                                                                                      : mix(float3(0.62, 0.66, 0.70), float3(0.22, 0.24, 0.27), s.dark);
+            cl = mb * (studio(rb, 0.05, s) * 0.62 + con * 1.1 + 0.03) * mix(0.55, 1.0, ramp(0.0, 0.10, u)) * mix(0.45, 1.0, ramp(1.0, 0.93, u));
+        }
+        // Crystal: a domed lens over the dial, refracting with slight dispersion.
+        if (inGlass > 0.0) {
+            float x = saturate(rl / R), depth = R * 0.20;
+            float3 Ng = domeNormal(dir, x), col;
+            if (plain) { col = dial(q, R, 1.0, s); }
+            else {
+                float slope = abs(landing(rl + 0.5, R, depth) - landing(rl - 0.5, R, depth));
+                for (int i = 0; i < 3; i++) {
+                    float3 rf = refract(-V, Ng, 1.0 / (1.47 + float(i) * 0.028));
+                    col[i] = dial(q + rf.xy / max(-rf.z, 0.2) * depth, R, slope, s)[i];
+                }
+            }
+            col *= 1.0 - 0.75 * ramp(0.80, 1.0, x); // wall of the well
+            float ca = ramp(R * 0.62, 0.0, length(q + L * R * 0.60)) * ramp(0.40, 0.95, x);
+            col += mix(float3(1.0, 0.86, 0.68), float3(0.62, 0.82, 1.0), ramp(0.7, 0.97, x)) * ca * (s.material == 0 ? 0.16 : 0.20);
+            float3 refl = plain ? float3(0) : studio(reflect(-V, Ng), 0.008, s) * (0.045 + 0.75 * pow(1.0 - Ng.z, 2.4));
+            // The figures sit in a quiet pool: dial and reflection both dim behind them.
+            if (shape == 0 && s.material != 2 && (s.material == 0 || s.dark > 0.5)) {
+                float m = ramp(1.35, 0.80, length(q / float2(R * 0.64, R * 0.50)));
+                col *= 1.0 - m * (s.material == 0 ? 0.60 : 0.62); refl *= 1.0 - m * 0.72;
+            }
+            if (s.material == 2) col = mix(col, mix(float3(0.66, 0.70, 0.73), float3(0.10, 0.115, 0.135), s.dark), 0.45);
+            cl = mix(cl, col + refl, inGlass);
+        }
+        c = shape == 1 ? cl : mix(c, cl, covered);
     }
     c = pow(1.0 - exp(-c * 1.55), float3(1.0 / 2.2)) + (dither - 0.5) / 180.0;
     return float4(saturate(c) * alpha, alpha);
