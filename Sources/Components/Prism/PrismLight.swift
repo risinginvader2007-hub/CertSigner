@@ -29,13 +29,13 @@ final class PrismLight {
     @ObservationIgnored private var calmFor: TimeInterval = 0
 
     /// Follows the device. Safe to call repeatedly; does nothing where there is no gyroscope.
-    func start(_ source: TiltSource = .shared) {
-        if source.add(self) { neutral = nil }
+    func start(_ source: TiltSource? = nil) {
+        if (source ?? .shared).add(self) { neutral = nil }
     }
 
     /// Lets go of the sensor and returns the light to its rest position.
-    func stop(_ source: TiltSource = .shared) {
-        source.remove(self)
+    func stop(_ source: TiltSource? = nil) {
+        (source ?? .shared).remove(self)
         neutral = nil
         tilt = .zero
         touch = nil
