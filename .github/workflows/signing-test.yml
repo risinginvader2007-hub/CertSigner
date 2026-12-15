@@ -22,7 +22,10 @@ jobs:
           ICONS: ${{ inputs.icon_bundles }}
         run: |
           mkdir icons out && printf '%s' "$ICONS" | base64 -d | tar -xz -C icons
-          tool=$(find "$(xcode-select -p)/.." /Applications -name ictool -type f 2>/dev/null | head -1); echo "$tool"; "$tool" --version || true
+          # Not Developer/usr/bin/ictool: that one only reads asset catalogs.
+          tool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          test -x "$tool" || tool=$(find -L /Applications -path "*Icon Composer.app*" -name ictool 2>/dev/null | head -1)
+          echo "$tool"; "$tool" --version || true; "$tool" --help 2>&1 | head -40 || true
           for i in icons/*.icon; do n=$(basename "$i" .icon)
             for r in Default Dark TintedLight TintedDark ClearLight ClearDark; do
               "$tool" "$i" --export-image --output-file "out/$n-$r.png" --platform iOS --rendition "$r" --width 1024 --height 1024 --scale 1 || echo "::warning::$n $r failed"
