@@ -22,12 +22,7 @@ final class ToastCenter: ObservableObject {
     /// Plain toasts show for 2.5 s. A toast with an action (e.g. Undo) stays for `duration`.
     func show(_ message: String, kind: Toast.Kind = .info, actionTitle: String? = nil,
               duration: TimeInterval? = nil, action: (() -> Void)? = nil, onExpire: (() -> Void)? = nil) {
-        switch kind {
-        case .success: Haptics.success()
-        case .error: Haptics.error()
-        case .warning: Haptics.warning()
-        case .info: Haptics.impact(.light)
-        }
+        signal(message, kind: kind)
         expirePrevious()
         self.action = action
         self.onExpire = onExpire
@@ -41,6 +36,17 @@ final class ToastCenter: ObservableObject {
             if Task.isCancelled { return }
             self?.dismiss()
         }
+    }
+
+    /// What is felt and spoken without a banner, for a result the screen in front already shows.
+    func signal(_ message: String, kind: Toast.Kind) {
+        switch kind {
+        case .success: Haptics.success()
+        case .error: Haptics.error()
+        case .warning: Haptics.warning()
+        case .info: Haptics.impact(.light)
+        }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     func dismiss() {

@@ -76,6 +76,8 @@ final class SigningQueue: ObservableObject {
     private let runWorker: SigningWorkerRun
     private let automaticallyProcesses: Bool
     private var isProcessing = false
+    /// Tasks whose own sheet is open. It shows how they end, so no banner covers it.
+    private var watched: Set<UUID> = []
 
     init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, toasts: ToastCenter,
          documents: URL? = nil, automaticallyProcesses: Bool = true,
@@ -105,6 +107,13 @@ final class SigningQueue: ObservableObject {
     }
 
     var hasWork: Bool { !tasks.isEmpty }
+
+    func watch(_ id: UUID) { watched.insert(id) }
+    func unwatch(_ id: UUID) { watched.remove(id) }
+
+    private func report(_ id: UUID, _ message: String, kind: Toast.Kind) {
+        if watched.contains(id) { toasts.signal(message, kind: kind) } else { toasts.show(message, kind: kind) }
+    }
 
     // MARK: Enqueue
 
@@ -318,7 +327,7 @@ final class SigningQueue: ObservableObject {
         tasks.removeAll { $0.id == id }
         jobs[id] = nil
         save()
-        toasts.show("Signed \(signed.name)", kind: .success)
+        report(id, "Signed \(signed.name)", kind: .success)
 
         if task.installWhenDone ?? SettingsKeys.bool(SettingsKeys.autoInstall, default: false) {
             installRequest = signed
@@ -336,7 +345,7 @@ final class SigningQueue: ObservableObject {
 
     private func fail(_ id: UUID, _ message: String) {
         setStatus(id, .failed, error: message)
-        toasts.show(message, kind: .error)
+        report(id, message, kind: .error)
     }
 
     // MARK: Persistence

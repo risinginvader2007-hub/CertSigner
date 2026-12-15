@@ -59,7 +59,7 @@ final class PrismTransitionTests: XCTestCase {
             context.draw(drawing, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         // Below the bars, where only the certificate is.
-        let rows = 130..<(height - 60)
+        let rows = 112..<(height - 60)
         func dark(_ x: Int, _ y: Int) -> Bool { grey[y * width + x] < 110 }
         let lines = rows.filter { y in (0..<width).reduce(0) { $0 + (dark($1, y) ? 1 : 0) } > width / 5 }
         guard let top = lines.first, let bottom = lines.last else { return nil }

@@ -15,6 +15,7 @@ final class SigningQueueTests: XCTestCase {
         let certificates: CertificateStore
         let signedApps: SignedAppsStore
         let queue: SigningQueue
+        let toasts: ToastCenter
 
         func cleanup() {
             UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
@@ -74,8 +75,9 @@ final class SigningQueueTests: XCTestCase {
         let certificates = CertificateStore(documents: directory, defaults: defaults)
         let library = LibraryStore(documents: directory)
         let signedApps = SignedAppsStore(documents: directory, defaults: defaults)
+        let toasts = ToastCenter()
         let queue = SigningQueue(certificates: certificates, library: library, signedApps: signedApps,
-                                 toasts: ToastCenter(), documents: directory, automaticallyProcesses: false) { input, emit in
+                                 toasts: toasts, documents: directory, automaticallyProcesses: false) { input, emit in
             guard input.profileURL.deletingLastPathComponent().lastPathComponent == expectedID.uuidString else {
                 throw FixtureError.unexpectedIdentity
             }
@@ -87,7 +89,7 @@ final class SigningQueueTests: XCTestCase {
         await library.load()
         return Fixture(directory: directory, suite: suite, app: app, selected: records[0].id,
                        replacement: records[1].id, incompatible: records[2].id, certificates: certificates,
-                       signedApps: signedApps, queue: queue)
+                       signedApps: signedApps, queue: queue, toasts: toasts)
     }
 
     func testRapidSubmitAndLibraryMoveKeepOneRowIdentity() async throws {
@@ -166,6 +168,24 @@ final class SigningQueueTests: XCTestCase {
         await fixture.queue.process()
         XCTAssertEqual(fixture.queue.results[task.id]?.attemptID, result.attemptID)
         XCTAssertEqual(fixture.signedApps.apps.count, 1)
+    }
+
+    /// Regression: "Signed X" covered the title of the sheet that was already saying so.
+    func testTheBannerStaysAwayWhileTheTasksOwnSheetIsOpen() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let watched = fixture.enqueue()
+        fixture.queue.watch(watched.id)
+        await fixture.queue.process()
+        XCTAssertNotNil(fixture.queue.results[watched.id])
+        XCTAssertNil(fixture.toasts.current)
+        fixture.queue.unwatch(watched.id)
+
+        let other = try await makeFixture(workerUsesReplacement: true) // the wrong identity: it fails
+        defer { other.cleanup() }
+        _ = other.enqueue()
+        await other.queue.process()
+        XCTAssertEqual(other.toasts.current?.kind, .error)
     }
 
     func testSignedAppIndexWriteFailureKeepsOriginalAndReportsFailure() async throws {
