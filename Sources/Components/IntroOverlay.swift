@@ -19,18 +19,17 @@ struct IntroOverlay: View {
                     .scaleEffect(reduceMotion || lit ? 1 : 0.92)
                     .opacity(lit ? 1 : 0)
                 VStack(spacing: Space.x2) {
-                    Text("CertSigner").prismText(.title).foregroundStyle(Prism.coverInk)
-                    Text("Signs apps on your iPhone.").prismText(.body).foregroundStyle(Prism.coverInk2.opacity(0.75))
+                    Text("CertSigner").prismText(.title).foregroundStyle(Prism.ink)
+                    Text("Signs apps on your iPhone.").prismText(.body).foregroundStyle(Prism.ink2)
                 }
                 .opacity(named ? 1 : 0)
             }
             .padding(.horizontal, Space.x6)
         }
-        .environment(\.colorScheme, .dark)
         .overlay(alignment: .topTrailing) {
             Button("Skip") { finish() }
                 .prismText(.button)
-                .foregroundStyle(Prism.coverInk2)
+                .foregroundStyle(Prism.ink2)
                 .frame(minWidth: 60, minHeight: 44)
                 .padding(.horizontal, Space.x2)
         }
