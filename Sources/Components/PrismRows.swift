@@ -207,8 +207,9 @@ struct AppRow<Trailing: View>: View {
     var faded: Bool
     /// Searched text: underlined in the name where it matches.
     var highlight: String
-    /// A few words after the detail that stay whole when the detail is cut.
-    var note: String?
+    /// The detail said ever shorter, longest first: the longest that fits is shown whole, instead of
+    /// one line cut somewhere in its figures. Only the last may be cut.
+    var details: [String]
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.prismAccent) private var accent
@@ -222,14 +223,14 @@ struct AppRow<Trailing: View>: View {
         }
     }
 
-    init<Icon: View>(_ name: String, detail: Text, note: String? = nil, size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon, @ViewBuilder trailing: () -> Trailing) {
         self.name = name
         self.detail = detail
         self.size = size
         self.faded = faded
         self.highlight = highlight
-        self.note = note
+        self.details = details
         self.icon = AnyView(icon(Self.side(size)))
         self.trailing = trailing()
     }
@@ -293,15 +294,15 @@ struct AppRow<Trailing: View>: View {
 
     @ViewBuilder
     private var subtitle: some View {
-        if let note, !typeSize.isAccessibilitySize {
-            HStack(spacing: 0) {
-                line(detail)
-                line(Text(", \(note)")).fixedSize()
-            }
-        } else if let note {
-            line(Text("\(detail), \(note)"))
-        } else {
+        if details.isEmpty || typeSize.isAccessibilitySize {
             line(detail)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                line(detail)
+                ForEach(details, id: \.self) { line(Text($0)) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(detail)
         }
     }
 
@@ -315,9 +316,9 @@ struct AppRow<Trailing: View>: View {
 }
 
 extension AppRow where Trailing == EmptyView {
-    init<Icon: View>(_ name: String, detail: Text, note: String? = nil, size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon) {
-        self.init(name, detail: detail, note: note, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
+        self.init(name, detail: detail, shorter: details, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
     }
 }
 

@@ -20,7 +20,7 @@ struct SourceAppRow: View {
             NavigationLink {
                 SourceAppDetailView(repoID: repo.id, appID: app.id)
             } label: {
-                AppRow(app.name, detail: Text(detail), note: app.versions.count > 1 ? "\(app.versions.count) versions" : nil, highlight: highlight) { side in
+                AppRow(app.name, detail: Text(details[0]), shorter: Array(details.dropFirst()), highlight: highlight) { side in
                     RemoteIcon(url: app.iconURL, name: app.name, size: side)
                 }
             }
@@ -29,11 +29,23 @@ struct SourceAppRow: View {
         }
     }
 
-    private var detail: String {
-        if let reason = store.unavailableReason(app.latest) { return reason }
-        let size = app.latest.size?.byteString
-        let lead = showsSource ? repo.name : (app.subtitle ?? app.developer ?? "Version \(app.latest.version)")
-        return [lead, size].compactMap { $0 }.joined(separator: ", ")
+    private var details: [String] {
+        if let reason = store.unavailableReason(app.latest) { return [reason] }
+        return Self.details(lead: showsSource ? repo.name : (app.subtitle ?? app.developer), version: app.latest.version,
+                            size: app.latest.size?.byteString, versions: app.versions.count)
+    }
+
+    /// What a row says about an app, longest first. What is said last is what goes first when there is
+    /// no room: the number of versions, then the size.
+    static func details(lead: String?, version: String, size: String?, versions: Int) -> [String] {
+        let count = versions > 1 ? "\(versions) versions" : nil
+        func said(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: ", ") }
+        let all = if let lead, !lead.isEmpty {
+            [said(lead, size, count), said(lead, size), lead]
+        } else {
+            [said("Version \(version)", size, count), said(version, size, count), said(version, size), version]
+        }
+        return all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
 

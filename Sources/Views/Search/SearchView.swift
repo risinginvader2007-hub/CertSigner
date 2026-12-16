@@ -26,6 +26,9 @@ struct SearchView: View {
         }
     }
 
+    /// What was signed last, to open without typing.
+    private var recent: [SignedApp] { Array(signedApps.apps.sorted { $0.signedAt > $1.signedAt }.prefix(5)) }
+
     private var sourceApps: [SourceEntry] { trimmed.isEmpty ? [] : sourceSearch.results }
 
     var body: some View {
@@ -33,7 +36,13 @@ struct SearchView: View {
         NavigationStack {
             PrismScreen("Search", style: .system) {
                 VStack(alignment: .leading, spacing: 30) {
-                    if trimmed.isEmpty {
+                    if trimmed.isEmpty && !recent.isEmpty {
+                        section("Signed last") {
+                            ForEach(recent) { app in
+                                appRow(app) { Text(app.signedAt.recentText()).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2) }
+                            }
+                        }
+                    } else if trimmed.isEmpty {
                         PrismStatement("Find anything here", message: "Signed apps by name or bundle ID, certificates by name or team, and every app in your sources.")
                             .padding(.top, Space.x6)
                             .emptyStateEntrance()
@@ -43,16 +52,7 @@ struct SearchView: View {
                     }
                     if !apps.isEmpty {
                         section("In your library") {
-                            ForEach(apps) { app in
-                                NavigationLink { SignedAppDetailView(appID: app.id) } label: {
-                                    AppRow(app.name, detail: detail(app), faded: app.isExpired(), highlight: trimmed) { side in
-                                        AppIconView(image: signedApps.icons[app.id], name: app.name, size: side)
-                                    } trailing: {
-                                        PrismChevron()
-                                    }
-                                }
-                                .buttonStyle(RowPressStyle())
-                            }
+                            ForEach(apps) { app in appRow(app) { PrismChevron() } }
                         }
                     }
                     if !found.isEmpty {
@@ -88,9 +88,20 @@ struct SearchView: View {
         }
     }
 
+    private func appRow<Trailing: View>(_ app: SignedApp, @ViewBuilder trailing: () -> Trailing) -> some View {
+        NavigationLink { SignedAppDetailView(appID: app.id) } label: {
+            AppRow(app.name, detail: detail(app), faded: app.isExpired(), highlight: trimmed) { side in
+                AppIconView(image: signedApps.icons[app.id], name: app.name, size: side)
+            } trailing: {
+                trailing()
+            }
+        }
+        .buttonStyle(RowPressStyle())
+    }
+
     private func detail(_ app: SignedApp) -> Text {
         // A match on the bundle ID alone has to show what matched.
-        if !app.name.localizedCaseInsensitiveContains(trimmed) { return Text(app.bundleID) }
+        if !trimmed.isEmpty, !app.name.localizedCaseInsensitiveContains(trimmed) { return Text(app.bundleID) }
         guard !app.isExpired(), !app.needsAttention(), app.expiresAt != nil else {
             return Text(app.lifeLine()).foregroundStyle(app.isExpired() ? Prism.ink2 : Prism.warn)
         }
