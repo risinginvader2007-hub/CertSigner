@@ -177,11 +177,13 @@ struct CertificateStack<Actions: View>: View {
 
     private func card(_ certificate: Certificate, behind: Int) -> some View {
         let isFront = certificate.id == order.front
+        // Its name takes one line while another card covers the second.
+        let isTucked = !isFront && order.lifted != certificate.id && !typeSize.isAccessibilitySize
         let face = CertificateFace(certificate)
         return Button {
             tap(certificate)
         } label: {
-            PrismLiveCertificate(face: face, active: isLive && isFront && order.isSettled)
+            PrismLiveCertificate(face: face, active: isLive && isFront && order.isSettled, isTucked: isTucked)
                 .background { if face.material == .crystal, certificates.count > 1 { CardBacking() } }
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
@@ -189,7 +191,7 @@ struct CertificateStack<Actions: View>: View {
         .deleteExit(deleting[certificate.id], clip: false)
         .contextMenu { actions(certificate) }
         // Squared up behind the front card it can't be seen; its shadow shouldn't be either.
-        .modifier(StageFade(progress: isFront ? 0 : open, part: .behind))
+        .modifier(StageFade(progress: isFront ? 0 : open, part: .behind, isReachable: isFront || !isHeld))
         .transition(.opacity)
         .accessibilityHint(isFront ? (open == 0 ? "Opens the certificate" : "") : "Makes it the one that signs your apps")
         .accessibilityAddTraits(isFront ? .isSelected : [])

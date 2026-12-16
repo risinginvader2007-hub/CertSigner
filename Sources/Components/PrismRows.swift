@@ -212,6 +212,7 @@ struct AppRow<Trailing: View>: View {
     /// The detail said ever shorter, longest first: the longest that fits is shown whole, instead of
     /// one line cut somewhere in its figures. Only the last may be cut.
     var details: [String]
+    var detailInk: Color
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.prismAccent) private var accent
@@ -225,7 +226,7 @@ struct AppRow<Trailing: View>: View {
         }
     }
 
-    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], detailInk: Color = Prism.ink2, size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon, @ViewBuilder trailing: () -> Trailing) {
         self.name = name
         self.detail = detail
@@ -233,6 +234,7 @@ struct AppRow<Trailing: View>: View {
         self.faded = faded
         self.highlight = highlight
         self.details = details
+        self.detailInk = detailInk
         self.icon = AnyView(icon(Self.side(size)))
         self.trailing = trailing()
     }
@@ -312,15 +314,15 @@ struct AppRow<Trailing: View>: View {
         text
             .prismText(.rowDetail)
             .monospacedDigit()
-            .foregroundStyle(Prism.ink2)
+            .foregroundStyle(detailInk)
             .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
     }
 }
 
 extension AppRow where Trailing == EmptyView {
-    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], size: Size = .regular, faded: Bool = false, highlight: String = "",
+    init<Icon: View>(_ name: String, detail: Text, shorter details: [String] = [], detailInk: Color = Prism.ink2, size: Size = .regular, faded: Bool = false, highlight: String = "",
                      @ViewBuilder icon: (CGFloat) -> Icon) {
-        self.init(name, detail: detail, shorter: details, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
+        self.init(name, detail: detail, shorter: details, detailInk: detailInk, size: size, faded: faded, highlight: highlight, icon: icon) { EmptyView() }
     }
 }
 

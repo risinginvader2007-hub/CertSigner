@@ -80,6 +80,9 @@ struct StageFade: ViewModifier, Animatable {
 
     var progress: CGFloat
     let part: Part
+    /// Can be tapped and is read out. Said apart from the movement: what VoiceOver sees isn't animated, and
+    /// taken from the movement it stayed as it was at the start.
+    var isReachable = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var animatableData: CGFloat {
@@ -91,7 +94,7 @@ struct StageFade: ViewModifier, Animatable {
         let p = Double(min(1, max(0, progress)))
         switch part {
         case .screen: return 1 - min(1, p / 0.5)
-        case .page: return max(0, (p - 0.42) / 0.58)
+        case .page: return min(1, max(0, (p - 0.42) / 0.58))
         case .behind: return 1 - max(0, (p - 0.8) / 0.2)
         }
     }
@@ -101,8 +104,8 @@ struct StageFade: ViewModifier, Animatable {
         content
             .opacity(Self.opacity(part, at: p))
             .offset(y: reduceMotion ? 0 : part == .screen ? 22 * p : (part == .page ? 30 * (1 - p) : 0))
-            .allowsHitTesting(part == .page ? p > 0.6 : p < 0.4)
-            .accessibilityHidden(part == .page ? p <= 0.6 : p >= 0.4)
+            .allowsHitTesting(isReachable)
+            .accessibilityHidden(!isReachable)
     }
 }
 
@@ -136,11 +139,11 @@ struct CertificateStageContent<Screen: View>: View {
         StageLayout(progress: stage.progress) {
             VStack(alignment: .leading, spacing: 0) { screen }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(StageFade(progress: stage.progress, part: .screen))
+                .modifier(StageFade(progress: stage.progress, part: .screen, isReachable: !stage.isOpen))
             if let id = stage.shown {
                 CertificateDetails(certificateID: id, isShowing: stage.isOpen) { stage.close() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(StageFade(progress: stage.progress, part: .page))
+                    .modifier(StageFade(progress: stage.progress, part: .page, isReachable: stage.isOpen))
                     .transition(.identity)
                     .onAppear { stage.arrived() }
             }

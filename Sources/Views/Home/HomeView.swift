@@ -319,10 +319,15 @@ struct HomeView: View {
 
     // MARK: Attention
 
+    /// Apps that stop opening soon or did. One that is being signed again has its own row above.
+    private var needsAttention: [SignedApp] {
+        let inHand = Set(queue.tasks.compactMap(\.replacingSignedID))
+        return signedApps.apps.filter { $0.needsAttention() && !inHand.contains($0.id) }
+    }
+
     /// The app that stops opening first.
     private var attentionApp: SignedApp? {
-        signedApps.apps.filter { $0.needsAttention() }
-            .min { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+        needsAttention.min { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
     }
 
     @ViewBuilder
@@ -354,11 +359,12 @@ struct HomeView: View {
             }
             .padding(.top, Space.x7)
             .transition(.opacity)
-            if signedApps.attentionCount > 1 {
+            let more = needsAttention.count - 1
+            if more > 0 {
                 Button {
                     openAttention()
                 } label: {
-                    PrismMoreLabel(title: "\(signedApps.attentionCount - 1) more \(signedApps.attentionCount == 2 ? "needs" : "need") attention")
+                    PrismMoreLabel(title: "\(more) more \(more == 1 ? "needs" : "need") attention")
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 66)

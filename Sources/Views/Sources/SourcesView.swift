@@ -224,7 +224,8 @@ struct RepositoryRow: View {
     private var showsError: Bool { repo.lastError != nil && !refreshing && !offline }
 
     var body: some View {
-        AppRow(repo.name, detail: Text(detail).foregroundStyle(showsError ? Prism.bad : Prism.ink2), faded: offline && neverLoaded) { side in
+        AppRow(repo.name, detail: Text(detail), shorter: showsError ? ["Couldn\u{2019}t refresh"] : [],
+               detailInk: showsError ? Prism.bad : Prism.ink2, faded: offline && neverLoaded) { side in
             RemoteIcon(url: repo.iconURL, name: repo.name, size: side)
         } trailing: {
             if refreshing {

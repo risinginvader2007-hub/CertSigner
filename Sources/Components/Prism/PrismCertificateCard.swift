@@ -80,11 +80,14 @@ struct PrismCertificateCard: View {
     let face: CertificateFace
     var signing: Signing?
     var light: CGPoint = PrismLight.rest
+    /// Under other cards in a stack: the name stands on the one line that shows.
+    var isTucked = false
 
-    init(face: CertificateFace, signing: Signing? = nil, light: CGPoint = PrismLight.rest) {
+    init(face: CertificateFace, signing: Signing? = nil, light: CGPoint = PrismLight.rest, isTucked: Bool = false) {
         self.face = face
         self.signing = signing
         self.light = light
+        self.isTucked = isTucked
     }
 
     static let design = CGSize(width: 358, height: 226)
@@ -157,7 +160,12 @@ struct PrismCertificateCard: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     kind
-                    name.padding(.top, 4 * unit)
+                    name.opacity(isTucked ? 0 : 1)
+                        .overlay(alignment: .topLeading) {
+                            // Beside the lens there is more room at the top of the card than lower down.
+                            name.lineLimit(1).frame(width: 182 * unit, alignment: .leading).opacity(isTucked ? 1 : 0)
+                        }
+                        .padding(.top, 4 * unit)
                     Spacer(minLength: 2 * unit)
                     validity
                 }
@@ -253,6 +261,7 @@ struct PrismLiveCertificate: View {
     var signing: PrismCertificateCard.Signing?
     /// False while something covers it (a sheet, a menu, another tab).
     var active = true
+    var isTucked = false
 
     @State private var light = PrismLight()
     /// In the visible part of the page, and on the page that is showing.
@@ -274,7 +283,7 @@ struct PrismLiveCertificate: View {
     }
 
     var body: some View {
-        PrismCertificateCard(face: face, signing: signing, light: light.position)
+        PrismCertificateCard(face: face, signing: signing, light: light.position, isTucked: isTucked)
             .animation(liveliness.allowsMotion ? nil : PrismMotion.animation(.elevation, reduceMotion: reduceMotion), value: liveliness.allowsMotion)
             .gesture(TouchLight { unit in
                 guard liveliness.allowsMotion else { return }

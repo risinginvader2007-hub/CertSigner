@@ -27,7 +27,7 @@ struct CertificatesView: View {
 
     /// Pushed from Settings and Home, so no NavigationStack of its own.
     var body: some View {
-        PrismScreen("Certificates", standIn: stage.isOpen ? "Certificate" : nil, position: $position) {
+        PrismScreen("Certificates", style: .inline, standIn: stage.isOpen ? "Certificate" : nil, position: $position) {
             if certificates.certificates.isEmpty {
                 PrismStatement("No certificates", message: "A .p12 file and its .mobileprovision are all it takes to sign apps.", large: true) {
                     Button {
@@ -49,6 +49,7 @@ struct CertificatesView: View {
                     menu(for: $0)
                 }
                 .prismEdge()
+                .padding(.top, PrismPageArea.certificateTop)
                 CertificateStageContent(stage: stage) {
                     if let active = certificates.active { summary(active).padding(.top, Space.x8) }
                 }

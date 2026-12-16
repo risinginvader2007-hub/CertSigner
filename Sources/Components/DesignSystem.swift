@@ -52,7 +52,7 @@ struct PrismScreen<Cover: View, Content: View>: View {
                     if style == .large && !hasCover {
                         PrismScreenTitle(title: title)
                             .opacity(standIn == nil ? 1 : 0)
-                            .animation(PrismMotion.animation(.close, reduceMotion: reduceMotion), value: standIn)
+                            .animation(TitleSwap.animation(arriving: standIn == nil), value: standIn)
                             .accessibilityHidden(standIn != nil)
                             .padding(.bottom, Space.x5)
                     }
@@ -65,7 +65,7 @@ struct PrismScreen<Cover: View, Content: View>: View {
         }
         .modifier(Positioned(position: position))
         .ignoresSafeArea(edges: hasCover ? .top : [])
-        .modifier(PrismChrome(title: standIn ?? title, shown: standIn != nil || style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
+        .modifier(PrismChrome(title: title, standIn: standIn, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
                               hasCover: hasCover, systemTitle: style == .system, tone: tone))
     }
 }
@@ -78,9 +78,15 @@ private struct Positioned: ViewModifier {
     }
 }
 
+/// Two titles that share the bar: one has gone before the other comes, so they never lie on each other.
+private enum TitleSwap {
+    static func animation(arriving: Bool) -> Animation { .easeOut(duration: 0.13).delay(arriving ? 0.15 : 0) }
+}
+
 /// Bar, ground and edges shared by scrolling screens and lists.
 struct PrismChrome: ViewModifier {
     let title: String
+    var standIn: String?
     /// The bar shows the title after scrolling this far. `nil`: always.
     var shown: CGFloat?
     var hasCover = false
@@ -88,6 +94,8 @@ struct PrismChrome: ViewModifier {
     var tone: PrismGround.Tone = .plain
     @Environment(\.prismAccent) private var accent
     @State private var passed = false
+    /// The last stand-in, so it can leave as what it was.
+    @State private var lastStandIn = ""
     @State private var page = PrismPageArea()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -111,7 +119,8 @@ struct PrismChrome: ViewModifier {
             .background(PrismGround(tone: tone))
             // Light status bar and bar controls while the dark cover is behind them.
             .toolbarColorScheme(hasCover && !passed ? .dark : nil, for: .navigationBar)
-            .navigationTitle(title)
+            .navigationTitle(standIn ?? title)
+            .onChange(of: standIn, initial: true) { _, new in if let new { lastStandIn = new } }
             .toolbarTitleDisplayMode(systemTitle ? .inlineLarge : .inline)
             .toolbar {
                 if systemTitle {
@@ -121,13 +130,21 @@ struct PrismChrome: ViewModifier {
                     }
                 } else {
                     ToolbarItem(placement: .principal) {
-                        Text(title)
-                            .font(.headline)
-                            .foregroundStyle(Prism.ink)
-                            .lineLimit(1)
-                            .opacity(visible ? 1 : 0)
-                            .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
-                            .accessibilityHidden(!visible)
+                        ZStack {
+                            Text(title)
+                                .opacity(visible ? 1 : 0)
+                                .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
+                                .opacity(standIn == nil ? 1 : 0)
+                                .animation(TitleSwap.animation(arriving: standIn == nil), value: standIn)
+                                .accessibilityHidden(!visible || standIn != nil)
+                            Text(standIn ?? lastStandIn)
+                                .opacity(standIn == nil ? 0 : 1)
+                                .animation(TitleSwap.animation(arriving: standIn != nil), value: standIn)
+                                .accessibilityHidden(standIn == nil)
+                        }
+                        .font(.headline)
+                        .foregroundStyle(Prism.ink)
+                        .lineLimit(1)
                     }
                 }
             }
