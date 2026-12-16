@@ -28,7 +28,9 @@ struct PrismScreen<Cover: View, Content: View>: View {
     var standIn: String?
     private let cover: Cover
     private let position: Binding<ScrollPosition>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The heading has given way to the stand-in, and the bar says it once that is done.
+    @State private var headingIsAway = false
+    @State private var inBar: String?
     private let content: Content
 
     init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, standIn: String? = nil,
@@ -51,8 +53,7 @@ struct PrismScreen<Cover: View, Content: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if style == .large && !hasCover {
                         PrismScreenTitle(title: title)
-                            .opacity(standIn == nil ? 1 : 0)
-                            .animation(TitleSwap.animation(arriving: standIn == nil), value: standIn)
+                            .opacity(headingIsAway ? 0 : 1)
                             .accessibilityHidden(standIn != nil)
                             .padding(.bottom, Space.x5)
                     }
@@ -65,8 +66,26 @@ struct PrismScreen<Cover: View, Content: View>: View {
         }
         .modifier(Positioned(position: position))
         .ignoresSafeArea(edges: hasCover ? .top : [])
-        .modifier(PrismChrome(title: title, standIn: standIn, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
+        .onChange(of: standIn, initial: true) { _, new in swapTitles(new) }
+        .modifier(PrismChrome(title: title, standIn: inBar, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
                               hasCover: hasCover, systemTitle: style == .system, tone: tone))
+    }
+}
+
+private extension PrismScreen {
+    /// One has gone before the other comes, so they never lie on each other. In steps rather than with
+    /// delays: the bar is the system's and doesn't keep to this page's timing.
+    func swapTitles(_ new: String?) {
+        guard let new else {
+            inBar = nil
+            withAnimation(.easeOut(duration: 0.16).delay(0.1)) { headingIsAway = false }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.12)) {
+            headingIsAway = true
+        } completion: {
+            if headingIsAway { inBar = new }
+        }
     }
 }
 
@@ -76,11 +95,6 @@ private struct Positioned: ViewModifier {
     func body(content: Content) -> some View {
         if let position { content.scrollPosition(position) } else { content }
     }
-}
-
-/// Two titles that share the bar: one has gone before the other comes, so they never lie on each other.
-private enum TitleSwap {
-    static func animation(arriving: Bool) -> Animation { .easeOut(duration: 0.13).delay(arriving ? 0.15 : 0) }
 }
 
 /// Bar, ground and edges shared by scrolling screens and lists.
@@ -135,11 +149,10 @@ struct PrismChrome: ViewModifier {
                                 .opacity(visible ? 1 : 0)
                                 .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: visible)
                                 .opacity(standIn == nil ? 1 : 0)
-                                .animation(TitleSwap.animation(arriving: standIn == nil), value: standIn)
                                 .accessibilityHidden(!visible || standIn != nil)
                             Text(standIn ?? lastStandIn)
                                 .opacity(standIn == nil ? 0 : 1)
-                                .animation(TitleSwap.animation(arriving: standIn != nil), value: standIn)
+                                .animation(standIn == nil ? nil : .easeOut(duration: 0.14), value: standIn)
                                 .accessibilityHidden(standIn == nil)
                         }
                         .font(.headline)

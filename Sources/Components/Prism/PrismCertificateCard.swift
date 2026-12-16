@@ -160,10 +160,10 @@ struct PrismCertificateCard: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     kind
-                    name.opacity(isTucked ? 0 : 1)
+                    name(lines: 3).opacity(isTucked ? 0 : 1)
                         .overlay(alignment: .topLeading) {
                             // Beside the lens there is more room at the top of the card than lower down.
-                            name.lineLimit(1).frame(width: 182 * unit, alignment: .leading).opacity(isTucked ? 1 : 0)
+                            name(lines: 1).frame(width: 182 * unit, alignment: .leading).opacity(isTucked ? 1 : 0)
                         }
                         .padding(.top, 4 * unit)
                     Spacer(minLength: 2 * unit)
@@ -185,7 +185,7 @@ struct PrismCertificateCard: View {
         VStack(alignment: .leading, spacing: Space.x2) {
             Color.clear.frame(height: 206 * unit)
             kind
-            name
+            name(lines: nil)
             if let days = face.days, face.state != .expired {
                 Text("\(days) \(days == 1 ? "day" : "days") left").font(.title3.weight(.semibold)).foregroundStyle(ink)
             }
@@ -203,12 +203,12 @@ struct PrismCertificateCard: View {
             .minimumScaleFactor(0.8)
     }
 
-    private var name: some View {
+    private func name(lines: Int?) -> some View {
         Text(face.name)
             .font(size(20, .semibold).width(Prism.Typeface.wide))
             .tracking(-0.35)
             .foregroundStyle(ink)
-            .lineLimit(stacked ? nil : 3)
+            .lineLimit(lines)
             .minimumScaleFactor(stacked ? 1 : 0.6)
             .fixedSize(horizontal: false, vertical: stacked)
             .shadow(color: lit ? .clear : .white.opacity(0.65), radius: 0, y: 1)
