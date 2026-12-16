@@ -188,6 +188,52 @@ final class SigningQueueTests: XCTestCase {
         XCTAssertEqual(other.toasts.current?.kind, .error)
     }
 
+    /// Switching the certificate on Home is for the next app. What is already signing keeps its own.
+    func testSwitchingTheActiveCertificateLeavesRunningAndWaitingJobsAlone() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        fixture.certificates.setActive(fixture.selected)
+        let task = fixture.enqueue()
+        XCTAssertTrue(fixture.certificates.activateFromUI(fixture.replacement))
+        XCTAssertEqual(fixture.queue.tasks.first?.certificateID, fixture.selected)
+        await fixture.queue.process() // the worker refuses any identity but the chosen one
+        XCTAssertNotNil(fixture.queue.results[task.id]?.signedAppID)
+        XCTAssertEqual(fixture.signedApps.apps.map(\.certificateID), [fixture.selected], "nothing is signed again")
+        XCTAssertEqual(fixture.certificates.activeID, fixture.replacement)
+        // Remembered for the next launch.
+        let again = CertificateStore(documents: fixture.directory, defaults: try XCTUnwrap(UserDefaults(suiteName: fixture.suite)))
+        XCTAssertEqual(again.activeID, fixture.replacement)
+    }
+
+    /// The signing screen offers the install itself, once. Closed before that, the app does.
+    func testInstallingAfterSigningIsOfferedExactlyOnce() async throws {
+        func sign(_ body: (Fixture, UUID) async -> Void) async throws {
+            let fixture = try await makeFixture()
+            defer { fixture.cleanup() }
+            let task = fixture.queue.enqueue(app: fixture.app, certificateID: fixture.selected, options: SigningOptions(mode: .strict), installWhenDone: true)
+            await body(fixture, task.id)
+        }
+        try await sign { fixture, id in
+            await fixture.queue.process()
+            XCTAssertNotNil(fixture.queue.installRequest, "nobody is looking: the app asks")
+        }
+        try await sign { fixture, id in
+            fixture.queue.watch(id)
+            await fixture.queue.process()
+            XCTAssertNil(fixture.queue.installRequest, "nothing covers the screen that shows the result")
+            XCTAssertNotNil(fixture.queue.claimInstall(id))
+            XCTAssertNil(fixture.queue.claimInstall(id))
+            fixture.queue.unwatch(id)
+            XCTAssertNil(fixture.queue.installRequest)
+        }
+        try await sign { fixture, id in
+            fixture.queue.watch(id)
+            await fixture.queue.process()
+            fixture.queue.unwatch(id)
+            XCTAssertNotNil(fixture.queue.installRequest, "closed early: the app asks")
+        }
+    }
+
     func testSignedAppIndexWriteFailureKeepsOriginalAndReportsFailure() async throws {
         let fixture = try await makeFixture()
         defer { fixture.cleanup() }

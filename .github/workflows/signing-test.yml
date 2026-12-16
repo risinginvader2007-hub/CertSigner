@@ -145,11 +145,11 @@ jobs:
           TEST_RUNNER_CS_SCREENSHOTS: ${{ runner.temp }}/screenshots
           TEST_RUNNER_CS_FIXTURES: ${{ runner.temp }}/fixtures
         run: |
-          pick=(-skip-testing:CertSignerTests/PrismScreenshotTests)
+          pick=(-only-testing:CertSignerTests -skip-testing:CertSignerTests/PrismScreenshotTests)
           if [ -n "${ONLY:-}" ]; then
             pick=(); IFS=, read -ra names <<< "$ONLY"
-            for n in "${names[@]}"; do if [[ "$n" != PrismScreenshotTests* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
-            [ ${#pick[@]} -gt 0 ] || { echo "Only screens were asked for."; exit 0; }
+            for n in "${names[@]}"; do if [[ "$n" != PrismScreenshotTests* && "$n" != CertSignerUITests* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
+            [ ${#pick[@]} -gt 0 ] || { echo "Nothing here was asked for."; exit 0; }
           fi
           bash .github/scripts/run-tests.sh tests "$UDID" 420 "${pick[@]}"
       - name: Screens
@@ -169,6 +169,24 @@ jobs:
             [ ${#pick[@]} -gt 0 ] || { echo "No screens were asked for."; exit 0; }
           fi
           bash .github/scripts/run-tests.sh screens "$UDID" 420 "${pick[@]}"
+      # The app as people use it, filmed: certificates, the stack on Home, and every way of signing.
+      - name: Taps
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          RESULTS: ${{ runner.temp }}/results
+          PRODUCTS: build/Build/Products
+          TEST_ALLOWANCE: 300
+          RECORD: "1"
+          TEST_RUNNER_CS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          pick=(-only-testing:CertSignerUITests)
+          if [ -n "${ONLY:-}" ]; then
+            pick=(); IFS=, read -ra names <<< "$ONLY"
+            for n in "${names[@]}"; do if [[ "$n" == CertSignerUITests* ]]; then pick+=("-only-testing:CertSignerUITests/$n"); fi; done
+            [ ${#pick[@]} -gt 0 ] || { echo "No taps were asked for."; exit 0; }
+          fi
+          bash .github/scripts/run-tests.sh taps "$UDID" 420 "${pick[@]}"
       - name: Keep the screenshots
         if: always()
         timeout-minutes: 5

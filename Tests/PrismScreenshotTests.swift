@@ -94,7 +94,7 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     private func makeWorld(empty: Bool = false, worker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) }) throws -> World {
-        if empty { try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true) } else { try makeFixtures() }
+        if empty { try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true) } else { try DemoWorld.write(to: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite))) }
         return World(documents: documents, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), worker: worker)
     }
 
@@ -196,7 +196,7 @@ final class PrismScreenshotTests: XCTestCase {
     }
 
     func testSigningStates() async throws {
-        let icon = Self.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8])
+        let icon = DemoWorld.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8])
         let states: [(String, SigningArcState, Double)] = [
             ("Unpacking", SigningArcState(step: .unpacking, progress: 0.19, isEstimated: false, failed: false, isCommitted: false), 0.19),
             ("Signing", SigningArcState(step: .signing, progress: 0.5, isEstimated: true, failed: false, isCommitted: false), 0.37),
@@ -442,101 +442,5 @@ final class PrismScreenshotTests: XCTestCase {
     private static func scrollToEnd(_ scroll: UIScrollView) {
         let y = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         scroll.setContentOffset(CGPoint(x: 0, y: max(-scroll.adjustedContentInset.top, y)), animated: false)
-    }
-
-    // MARK: Fixtures (made up)
-
-    private func makeFixtures() throws {
-        let fm = FileManager.default
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let now = Date(), day = 86_400.0
-        func folder(_ parts: String...) throws -> URL {
-            let url = parts.reduce(documents!) { $0.appendingPathComponent($1, isDirectory: true) }
-            try fm.createDirectory(at: url, withIntermediateDirectories: true)
-            return url
-        }
-
-        // Three certificates: a development one, one about to expire, one that has.
-        let people: [(name: String, team: String, development: Bool, age: Double, left: Double)] = [
-            ("Personal Development", "ABCDE12345", true, 153, 212.5), ("Studio Distribution", "FGHIJ67890", false, 353, 12.5),
-            ("Archive Team", "KLMNO24680", false, 400, -35)
-        ]
-        var certificates: [CertificateRecord] = []
-        for person in people {
-            let record = CertificateRecord(id: UUID(), nickname: person.name, dateAdded: now.addingTimeInterval(-person.age * day),
-                                           signingCertificate: nil, matchesProfile: true)
-            var profile: [String: Any] = [
-                "Name": person.name, "UUID": UUID().uuidString, "TeamIdentifier": [person.team], "TeamName": "Example Team",
-                "CreationDate": now.addingTimeInterval(-person.age * day), "ExpirationDate": now.addingTimeInterval(person.left * day),
-                "Entitlements": ["application-identifier": "\(person.team).*", "get-task-allow": person.development] as [String: Any]
-            ]
-            if person.development { profile["ProvisionedDevices"] = ["00000000-0000000000000000"] } else { profile["ProvisionsAllDevices"] = true }
-            try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
-                .write(to: folder("Certificates", record.id.uuidString).appendingPathComponent("embedded.mobileprovision"))
-            certificates.append(record)
-        }
-        try encoder.encode(certificates).write(to: folder("Certificates").appendingPathComponent("index.json"))
-        UserDefaults(suiteName: suite)?.set(certificates[0].id.uuidString, forKey: "certificates.activeID")
-
-        let icons: [(name: String, symbol: String, colors: [Int])] = [
-            ("Tidepool", "water.waves", [0x5CCBF6, 0x1E4FD8]), ("Pixel Forge", "hammer.fill", [0x3A3F4F, 0x0B0D14]),
-            ("Fieldclock", "clock.fill", [0x6FDCA6, 0x13804F]), ("Low Tide Radio", "music.note", [0xFF7CC0, 0x8E1F6B]),
-            ("Ember", "flame.fill", [0xFFC071, 0xE0482B]), ("Northstar", "star.fill", [0x7887FF, 0x2B2F8F]), ("Papermill", "book.fill", [0xF2E6D0, 0xC99A56])
-        ]
-        var signed: [SignedApp] = []
-        for (index, left) in [6, 12, 12, 199, 212, 212, -4].map(Double.init).enumerated() {
-            let icon = icons[index], id = UUID(), home = try folder("Signed", id.uuidString)
-            let by = left < 0 ? certificates[2] : left == 12 ? certificates[1] : certificates[0]
-            try Data(count: (index + 1) * 900_000).write(to: home.appendingPathComponent("app.ipa"))
-            try Self.icon(symbol: icon.symbol, colors: icon.colors).pngData()?.write(to: home.appendingPathComponent("icon.png"))
-            signed.append(SignedApp(id: id, name: icon.name, bundleID: "org.example.\(index)", version: "\(index + 1).2", signedAt: now.addingTimeInterval(-Double(index) * day),
-                                    certificateID: by.id, certificateName: by.nickname, expiresAt: now.addingTimeInterval(left * day + 3600),
-                                    fileName: "app.ipa", iconFileName: "icon.png", size: Int64((index + 1) * 900_000), sourceAppID: nil))
-        }
-        try encoder.encode(signed).write(to: folder("Signed").appendingPathComponent("index.json"))
-
-        // One imported IPA, waiting to be signed.
-        let imported = UUID(), home = try folder("Library", imported.uuidString)
-        try Data(count: 1_400_000).write(to: home.appendingPathComponent("tidepool.ipa"))
-        try Self.icon(symbol: icons[0].symbol, colors: icons[0].colors).pngData()?.write(to: home.appendingPathComponent("icon.png"))
-        try encoder.encode([LibraryApp(id: imported, name: "Tidepool", bundleID: "org.example.tidepool", version: "4.2.0", build: "420", size: 1_400_000,
-                                       dateAdded: now, minimumOS: "17.0", fileName: "tidepool.ipa", iconFileName: "icon.png",
-                                       originalFileName: "Tidepool.ipa", extensionBundleIDs: ["org.example.tidepool.widget"])])
-            .write(to: folder("Library").appendingPathComponent("index.json"))
-
-        // Two sources; their icons are files on this Mac, so nothing is loaded from the internet.
-        let pictures = try folder("Pictures")
-        func listed(_ index: Int, days: Double, notes: String? = nil) throws -> RepoApp {
-            let icon = icons[index], file = pictures.appendingPathComponent("\(index).png")
-            try Self.icon(symbol: icon.symbol, colors: icon.colors).pngData()?.write(to: file)
-            let link = URL(string: "https://example.org/\(index).ipa")
-            return RepoApp(name: icon.name, bundleID: "org.example.listed\(index)", developer: "Example Studio", subtitle: "A small, calm tool",
-                           appDescription: "Keeps an eye on the tides near you and tells you when to go. Works without a connection.", iconURL: file,
-                           category: "Utilities", screenshotURLs: [],
-                           versions: [RepoVersion(version: "4.2.0", date: now.addingTimeInterval(-days * day), downloadURL: link, size: 24_800_000, minOSVersion: "17.0", notes: notes),
-                                      RepoVersion(version: "4.1.2", date: now.addingTimeInterval(-(days + 30) * day), downloadURL: link, size: 24_100_000, minOSVersion: "17.0")])
-        }
-        let harbour = Repository(id: UUID(), url: URL(string: "https://example.org/harbour.json")!, name: "Harbour", subtitle: "Small tools by the sea",
-                                 apps: [try listed(4, days: 1, notes: "The map opens where you left it."), try listed(0, days: 3), try listed(2, days: 5), try listed(3, days: 9)],
-                                 lastUpdated: now.addingTimeInterval(-300), dateAdded: now)
-        let workshop = Repository(id: UUID(), url: URL(string: "https://example.org/workshop.json")!, name: "Workshop", subtitle: nil,
-                                  apps: [try listed(1, days: 2), try listed(5, days: 20)], lastUpdated: now.addingTimeInterval(-7200), dateAdded: now)
-        try encoder.encode([harbour, workshop]).write(to: folder("Sources").appendingPathComponent("sources.json"))
-    }
-
-    /// A fictional app icon: a two-colour gradient with a white SF Symbol.
-    static func icon(symbol: String, colors: [Int]) -> UIImage {
-        let size = CGSize(width: 180, height: 180)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            let cgColors = colors.map { UIColor(Prism.rgb($0)).cgColor } as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: cgColors, locations: nil) {
-                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
-            }
-            let config = UIImage.SymbolConfiguration(pointSize: 76, weight: .semibold)
-            if let glyph = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
-                glyph.draw(at: CGPoint(x: (size.width - glyph.size.width) / 2, y: (size.height - glyph.size.height) / 2))
-            }
-        }
     }
 }

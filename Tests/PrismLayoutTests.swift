@@ -36,6 +36,25 @@ final class PrismLayoutTests: XCTestCase {
         XCTAssertEqual(height(CertificateDeck { EmptyView() }, offered: 400), 0, accuracy: 1)
     }
 
+    /// Home's stack shows less of each card, and squares up behind the one that opens.
+    func testTheStackOnHomeIsCompactAndClosesUpBehindAnOpenCard() {
+        func stack(_ count: Int, open: CGFloat) -> CGFloat {
+            height(CertificateDeck(peek: 66, open: open) { ForEach(0..<count, id: \.self) { PrismCertificateCard(face: self.face($0)) } }, offered: 900)
+        }
+        XCTAssertEqual(stack(3, open: 0), 226 + 132, accuracy: 1)
+        XCTAssertEqual(stack(3, open: 0.5), 226 + 66, accuracy: 1)
+        XCTAssertEqual(stack(3, open: 1), 226, accuracy: 1)
+        XCTAssertEqual(stack(1, open: 0), stack(1, open: 1), accuracy: 1, "a single certificate doesn't move at all")
+    }
+
+    /// Regression: "Version 5.41.7, 290.6\u{2026}, 39 versions" was cut in the middle of its figures.
+    func testWhatASourceSaysAboutAnAppGetsShorterInsteadOfCut() {
+        XCTAssertEqual(SourceAppRow.details(lead: nil, version: "5.41.7", size: "290.6 MB", versions: 39),
+                       ["Version 5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB", "5.41.7"])
+        XCTAssertEqual(SourceAppRow.details(lead: "A small, calm tool", version: "1.0", size: nil, versions: 1), ["A small, calm tool"])
+        XCTAssertEqual(SourceAppRow.details(lead: "", version: "1.0", size: "2 MB", versions: 1), ["Version 1.0, 2 MB", "1.0, 2 MB", "1.0"])
+    }
+
     /// Regression: at the largest text sizes "Sources" lay on top of the cover's own words.
     func testACoverMakesRoomForTheTabsTitleAtAccessibilitySizes() {
         func cover(_ heading: String?, _ size: DynamicTypeSize) -> CGFloat {

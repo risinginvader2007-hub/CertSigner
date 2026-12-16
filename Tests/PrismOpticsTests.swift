@@ -131,6 +131,16 @@ final class PrismOpticsTests: XCTestCase {
         for (a, b) in zip(SigningArcState.parts, SigningArcState.parts.dropFirst()) { XCTAssertEqual(a.upperBound, b.lowerBound) }
     }
 
+    /// Steps that were over before the screen was up light one after the other, not all at once; what is
+    /// already lit never waits.
+    func testStepsFoundDoneLightInOrder() {
+        let dark = SigningArcState(), gap = SigningArcState.stagger
+        XCTAssertEqual(SigningArcState.delays(from: dark, to: .finished), [0, gap, 2 * gap, 3 * gap])
+        let third = SigningArcState(lights: [.done, .done, .measured(0.4), .waiting])
+        XCTAssertEqual(SigningArcState.delays(from: third, to: .finished), [0, 0, 0, 0])
+        XCTAssertEqual(SigningArcState.delays(from: .finished, to: dark), [0, 0, 0, 0])
+    }
+
     func testUnmeasuredWorkIsNeverDrawnAsFilled() {
         let state = SigningArcState(lights: [.done, .done, .travelling, .waiting])
         XCTAssertNil(state.lit(2))

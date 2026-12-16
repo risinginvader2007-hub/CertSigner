@@ -13,6 +13,12 @@ struct DocumentPicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        #if DEBUG
+        if let demo = DemoWorld.current, let file = try? demo.pickedIPA() {
+            // Files belongs to another process, which a test can't fill: it answers by itself.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { onPick(file) }
+        }
+        #endif
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true

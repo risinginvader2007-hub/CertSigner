@@ -113,6 +113,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.certsigner.app.tests
         SWIFT_VERSION: "5.0"
+  # Taps through the real app on made-up data (Sources/App/DemoWorld.swift, test builds only).
+  CertSignerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: CertSigner
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.certsigner.app.uitests
+        SWIFT_VERSION: "5.0"
 schemes:
   # Explicit app scheme (same as the one Xcode generated implicitly) so adding a test scheme doesn't change the IPA build.
   CertSigner:
@@ -128,6 +140,7 @@ schemes:
       targets:
         CertSigner: [test]
         CertSignerTests: [test]
+        CertSignerUITests: [test]
     test:
       config: Debug
-      targets: [CertSignerTests]
+      targets: [CertSignerTests, CertSignerUITests]

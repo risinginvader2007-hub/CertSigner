@@ -26,6 +26,10 @@ NSUnbufferedIO=YES xcodebuild test-without-building -xctestrun "$run" -destinati
   -maximum-test-execution-time-allowance "${TEST_ALLOWANCE_MAX:-600}" "$@" > "$log" 2>&1 &
 pid=$!
 
+# RECORD=1: the simulator's screen while the tests run, for judging motion.
+film=
+if [ -n "${RECORD:-}" ]; then xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/$name.mov" >/dev/null 2>&1 & film=$!; fi
+
 # The live view: which test is running, results, measurements, failures. The full log is the artifact.
 ( tail -n +1 -f "$log" & echo $! > "$out/.tail"; wait ) 2>/dev/null \
   | grep --line-buffered -E "^Test (Suite|Case)|: error:|error: |Executed [0-9]+ test|PERF |theme fade|SHOT |Restarting after|\*\* TEST" &
@@ -67,6 +71,7 @@ while kill -0 "$pid" 2>/dev/null; do
   fi
 done
 wait "$pid"; status=$?
+if [ -n "$film" ]; then kill -INT "$film" 2>/dev/null; wait "$film" 2>/dev/null; fi
 sleep 1; kill "$(cat "$out/.tail")" 2>/dev/null; rm -f "$out/.tail"
 [ $stalled = 1 ] && status=124
 

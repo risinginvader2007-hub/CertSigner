@@ -10,19 +10,30 @@ struct CertSignerApp: App {
     @StateObject private var toasts: ToastCenter
     @StateObject private var router = TabRouter()
     @StateObject private var importer = ImportCoordinator()
-    @StateObject private var repositories = RepositoryStore()
+    @StateObject private var repositories: RepositoryStore
 
     init() {
-        let certificates = CertificateStore()
-        let library = LibraryStore()
-        let signedApps = SignedAppsStore()
+        #if DEBUG
+        if let demo = DemoWorld.current {
+            self.init(certificates: CertificateStore(documents: demo.documents, defaults: demo.defaults), library: LibraryStore(documents: demo.documents),
+                      signedApps: SignedAppsStore(documents: demo.documents, defaults: demo.defaults),
+                      repositories: RepositoryStore(documents: demo.documents, refreshesOnLaunch: false), documents: demo.documents, worker: demo.worker)
+            return
+        }
+        #endif
+        self.init(certificates: CertificateStore(), library: LibraryStore(), signedApps: SignedAppsStore(), repositories: RepositoryStore())
+    }
+
+    private init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, repositories: RepositoryStore, documents: URL? = nil,
+                 worker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) }) {
         let toasts = ToastCenter()
         _certificates = StateObject(wrappedValue: certificates)
         _library = StateObject(wrappedValue: library)
         _signedApps = StateObject(wrappedValue: signedApps)
         _toasts = StateObject(wrappedValue: toasts)
+        _repositories = StateObject(wrappedValue: repositories)
         _signingQueue = StateObject(wrappedValue: SigningQueue(
-            certificates: certificates, library: library, signedApps: signedApps, toasts: toasts
+            certificates: certificates, library: library, signedApps: signedApps, toasts: toasts, documents: documents, runWorker: worker
         ))
         AppLog.info("CertSigner launched")
         IconChangeDiagnostics.reportPreviousRun()
