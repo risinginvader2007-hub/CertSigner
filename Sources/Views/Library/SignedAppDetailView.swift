@@ -73,6 +73,9 @@ struct SignedAppDetailView: View {
     private func content(_ app: SignedApp) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             life(app).padding(.top, 30)
+            if let stops = app.expiresAt {
+                LifeChannel(signed: app.signedAt, stops: stops, urgent: app.needsAttention()).padding(.top, Space.x5)
+            }
             keys(app).prismEdge().padding(.top, 26)
             signedWith(app).padding(.top, Space.x5)
             PrismGroup {

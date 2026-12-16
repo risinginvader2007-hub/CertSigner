@@ -45,15 +45,20 @@ struct TimelineRail: View {
         .accessibilityHidden(true)
     }
 
+    /// The cut of the channel: dark where the light can't reach, a bright far edge.
+    static func recess(dark: Bool, from start: UnitPoint, to end: UnitPoint) -> LinearGradient {
+        LinearGradient(stops: dark
+            ? [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.34), location: 0.45),
+               .init(color: .black.opacity(0.28), location: 0.86), .init(color: .white.opacity(0.10), location: 1)]
+            : [.init(color: Prism.rgb(0x362E26).opacity(0.30), location: 0), .init(color: Prism.rgb(0x362E26).opacity(0.11), location: 0.42),
+               .init(color: Prism.rgb(0x362E26).opacity(0.08), location: 0.84), .init(color: .white.opacity(0.9), location: 1)],
+            startPoint: start, endPoint: end)
+    }
+
     private var channel: some View {
         let top: CGFloat = mark.isFirst ? 3.5 : 0, bottom: CGFloat = mark.isLast ? 3.5 : 0
         return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top)
-            .fill(LinearGradient(stops: dark
-                ? [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.34), location: 0.45),
-                   .init(color: .black.opacity(0.28), location: 0.86), .init(color: .white.opacity(0.10), location: 1)]
-                : [.init(color: Prism.rgb(0x362E26).opacity(0.30), location: 0), .init(color: Prism.rgb(0x362E26).opacity(0.11), location: 0.42),
-                   .init(color: Prism.rgb(0x362E26).opacity(0.08), location: 0.84), .init(color: .white.opacity(0.9), location: 1)],
-                startPoint: .leading, endPoint: .trailing))
+            .fill(Self.recess(dark: dark, from: .leading, to: .trailing))
             .frame(width: 7)
             .overlay(alignment: .top) { amber }
             .offset(x: Self.x)
@@ -85,6 +90,51 @@ struct TimelineRail: View {
         .frame(width: 34, alignment: .leading)
         .padding(.leading, Prism.Metrics.margin)
         .padding(.top, 2)
+    }
+}
+
+/// One app's life on the same channel, lying down: signed at one end, the day it stops opening at the
+/// other, and today's mark between them. What is left is amber when it needs attention.
+struct LifeChannel: View {
+    let signed: Date
+    let stops: Date
+    var urgent = false
+    var now = Date()
+    @Environment(\.colorScheme) private var scheme
+
+    /// How much of the life has passed, 0 … 1.
+    static func passed(signed: Date, stops: Date, now: Date) -> Double {
+        let span = stops.timeIntervalSince(signed)
+        guard span > 0 else { return 1 }
+        return min(1, max(0, now.timeIntervalSince(signed) / span))
+    }
+
+    var body: some View {
+        let passed = Self.passed(signed: signed, stops: stops, now: now)
+        VStack(spacing: Space.x2) {
+            GeometryReader { proxy in
+                let width = proxy.size.width, today = 3.5 + (width - 7) * passed
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(TimelineRail.recess(dark: scheme == .dark, from: .top, to: .bottom))
+                    if urgent, passed < 1 {
+                        Prism.warn.frame(width: max(0, width - today), height: 3).offset(x: today)
+                    }
+                }
+                .clipShape(Capsule())
+                Capsule().fill(Prism.ink).frame(width: 3.5, height: 15).offset(x: today - 1.75, y: -4)
+            }
+            .frame(height: 7)
+            HStack {
+                Text("Signed \(signed.shortDate)")
+                Spacer(minLength: Space.x3)
+                Text(stops.shortDate)
+            }
+            .prismText(.detail)
+            .monospacedDigit()
+            .foregroundStyle(Prism.ink2)
+        }
+        // The days left and both dates are read out beside it.
+        .accessibilityHidden(true)
     }
 }
 

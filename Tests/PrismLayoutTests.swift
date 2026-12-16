@@ -47,6 +47,15 @@ final class PrismLayoutTests: XCTestCase {
         XCTAssertEqual(stack(1, open: 0), stack(1, open: 1), accuracy: 1, "a single certificate doesn't move at all")
     }
 
+    func testAnAppsLifeStaysOnItsChannel() {
+        let signed = Date(timeIntervalSince1970: 0), stops = signed.addingTimeInterval(100)
+        func passed(_ now: TimeInterval) -> Double { LifeChannel.passed(signed: signed, stops: stops, now: signed.addingTimeInterval(now)) }
+        XCTAssertEqual(passed(25), 0.25)
+        XCTAssertEqual(passed(-10), 0)
+        XCTAssertEqual(passed(400), 1)
+        XCTAssertEqual(LifeChannel.passed(signed: stops, stops: signed, now: signed), 1, "a date before the signing is over")
+    }
+
     /// Regression: "Version 5.41.7, 290.6\u{2026}, 39 versions" was cut in the middle of its figures.
     func testWhatASourceSaysAboutAnAppGetsShorterInsteadOfCut() {
         XCTAssertEqual(SourceAppRow.details(lead: nil, version: "5.41.7", size: "290.6 MB", versions: 39),

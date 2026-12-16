@@ -189,6 +189,8 @@ struct PrismValue: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .minimumScaleFactor(identifier ? 0.75 : 0.85)
+                // A figure or a date is never cut; the name beside it wraps instead.
+                .fixedSize(horizontal: !identifier && text.count <= 14, vertical: false)
             if opens { PrismChevron() }
         }
     }
