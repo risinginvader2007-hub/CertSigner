@@ -12,6 +12,11 @@ on:
         description: "Only build the app IPA (private branch test build: no web installer, never a release)"
         type: boolean
         default: false
+      xcode:
+        description: "Xcode to build the app with. iOS follows the SDK an app was built with, so a test build uses the one its tests ran on"
+        type: choice
+        options: ["26", "27"]
+        default: "26"
 
 permissions:
   contents: write
@@ -20,15 +25,17 @@ jobs:
   build:
     if: ${{ !inputs.web_only }}
     runs-on: macos-latest
+    env:
+      XCODE: ${{ inputs.xcode || '26' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # the release notes list the commits since the previous release
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: "Toolchain: newest stable Xcode 26, with the Metal compiler"
+      - name: "Toolchain: newest stable Xcode of the requested version, with the Metal compiler"
         run: |
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          latest=$(ls -d /Applications/Xcode_${XCODE}*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
           xcodebuild -version
           # Xcode 26 and later ship the Metal compiler as a separate component.
