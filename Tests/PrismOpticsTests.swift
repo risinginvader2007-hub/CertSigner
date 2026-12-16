@@ -276,7 +276,7 @@ final class PrismOpticsTests: XCTestCase {
         return ZStack {
             PrismSigningArc(state: SigningArcState(lights: lights, committed: committed), animates: false)
             SigningDial(share: share, accent: accent) {
-                AppIconView(image: PrismScreenshotTests.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8]), name: "Tidepool", size: 106)
+                AppIconView(image: DemoWorld.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8]), name: "Tidepool", size: 106)
             }
             .frame(width: 302, height: 302)
         }

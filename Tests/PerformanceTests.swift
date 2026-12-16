@@ -7,7 +7,7 @@ import XCTest
 final class PerformanceTests: XCTestCase {
     @MainActor
     func testACoverIsMadeInReasonableTime() throws {
-        let icon = try XCTUnwrap(PrismScreenshotTests.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B]).cgImage)
+        let icon = try XCTUnwrap(DemoWorld.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B]).cgImage)
         let start = CACurrentMediaTime()
         XCTAssertNotNil(CoverArt.render(icon: icon, name: "Ember", layout: .source))
         let seconds = CACurrentMediaTime() - start

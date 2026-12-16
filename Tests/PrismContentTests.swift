@@ -29,7 +29,7 @@ final class PrismContentTests: XCTestCase {
     private func bytes(_ image: CGImage) throws -> Data { try XCTUnwrap(image.dataProvider?.data) as Data }
 
     func testTheSameIconAlwaysMakesTheSameCover() throws {
-        let icon = try XCTUnwrap(PrismScreenshotTests.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B]).cgImage)
+        let icon = try XCTUnwrap(DemoWorld.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B]).cgImage)
         let first = try XCTUnwrap(CoverArt.render(icon: icon, name: "Ember", layout: .source, scale: 1))
         let second = try XCTUnwrap(CoverArt.render(icon: icon, name: "Ember", layout: .source, scale: 1))
         XCTAssertEqual(try bytes(first.image), try bytes(second.image))
@@ -41,7 +41,7 @@ final class PrismContentTests: XCTestCase {
         var icons: [(String, CGImage?)] = [("none", nil), ("one pixel", try flat(.red, side: 1)), ("white", try flat(.white)),
                                            ("black", try flat(.black)), ("yellow", try flat(.yellow)), ("transparent", try flat(.clear))]
         for (index, colors) in [[0xFFFFFF, 0xFFF2C0], [0x5CCBF6, 0x1E4FD8], [0x3A3F4F, 0x0B0D14]].enumerated() {
-            icons.append(("icon \(index)", PrismScreenshotTests.icon(symbol: "star", colors: colors).cgImage))
+            icons.append(("icon \(index)", DemoWorld.icon(symbol: "star", colors: colors).cgImage))
         }
         for layout in [CoverArt.Layout.source, .app, .page] {
             for (name, icon) in icons {
@@ -55,8 +55,8 @@ final class PrismContentTests: XCTestCase {
     func testACoverSurvivesOnDiskAndAChangedIconGetsItsOwn() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("covers-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let a = PrismScreenshotTests.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B])
-        let b = PrismScreenshotTests.icon(symbol: "flame", colors: [0x6FDCA6, 0x13804F])
+        let a = DemoWorld.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B])
+        let b = DemoWorld.icon(symbol: "flame", colors: [0x6FDCA6, 0x13804F])
         XCTAssertNotEqual(CoverStore.key(icon: a, name: "X", layout: .source), CoverStore.key(icon: b, name: "X", layout: .source))
         let store = CoverStore(folder: folder)
         let name = "Cover \(UUID().uuidString)" // no icon: the name is what makes it unique in the shared memory cache
