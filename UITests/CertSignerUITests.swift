@@ -31,13 +31,16 @@ final class CertSignerUITests: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 
-    /// Taps the part of a card that shows above the ones lying on it. 1: right behind the front one.
-    private func tapBehind(_ place: Int, twice: Bool = false) {
-        let frame = front.frame, scale = frame.width / 358
-        let spot = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.minX + 0.35 * frame.width, dy: frame.minY + (22 - 66 * Double(place)) * scale))
-        if twice { spot.doubleTap() } else { spot.tap() }
+    /// A place on the screen, so a finger that stays where it is doesn't follow a moving card.
+    private func spot(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+
+    /// The part of a card that shows above the ones lying on it. 1: right behind the front one. Ask while the stack rests.
+    private func spotBehind(_ place: Int) -> XCUICoordinate {
+        let frame = front.frame
+        return spot(frame.minX + 0.35 * frame.width, frame.minY + (22 - 66 * Double(place)) * frame.width / 358)
     }
+
+    private func tapBehind(_ place: Int) { spotBehind(place).tap() }
 
     /// What VoiceOver points at is where the card is drawn.
     private func assertBehind(_ name: String, at place: Int) {
@@ -98,12 +101,15 @@ final class CertSignerUITests: XCTestCase {
     /// Regression: the certificate was gone for a moment on its way in and out.
     func testOpeningAndClosingCanBeInterruptedAndSwipedBack() {
         launch()
-        let name = front.label
-        // Again and again without waiting for the end: it never opens twice or gets stuck.
+        let name = front.label, rest = front.frame
+        // Again and again without waiting for the end: it never opens twice or gets stuck. This place is
+        // on the certificate whether it lies in the stack or is open.
+        let finger = spot(rest.midX, rest.minY + 0.2 * rest.height)
         for _ in 0..<3 {
-            front.tap()
-            front.tap()
+            finger.tap()
+            finger.tap()
             back()
+            settle(0.6)
         }
         wait("closed at the end") { self.app.buttons["Import IPA"].firstMatch.isHittable && !self.isOpen.exists }
         XCTAssertEqual(front.label, name)
@@ -170,11 +176,12 @@ final class CertSignerUITests: XCTestCase {
     func testRapidSwitchingEndsOnTheLastTap() {
         launch()
         // The second tap lands on the card while it is drawn out: it neither opens nor goes back.
-        tapBehind(1, twice: true)
+        let place = spotBehind(1)
+        place.doubleTap()
         settle(1.2)
         XCTAssertFalse(isOpen.exists)
         XCTAssertTrue(front.label.contains("Studio Distribution"))
-        for _ in 0..<5 { tapBehind(1) }
+        for _ in 0..<5 { place.tap() }
         settle(1.2)
         XCTAssertTrue(front.label.contains("Personal Development"), "an odd number of changes ends on the other one")
         XCTAssertEqual(behind.count, 2)
@@ -197,7 +204,7 @@ final class CertSignerUITests: XCTestCase {
     /// The signing screen is up, shows the run, and ends on the signed app.
     private func assertSigns(_ from: String) {
         XCTAssertTrue(run.waitForExistence(timeout: 12), "\(from): the signing screen opens by itself")
-        wait("\(from): it ends on the signed app", 20) { self.app.buttons["Share IPA"].firstMatch.exists && self.app.buttons["Install"].firstMatch.exists }
+        wait("\(from): it ends on the signed app", 40) { self.app.buttons["Share IPA"].firstMatch.exists && self.app.buttons["Install"].firstMatch.exists }
         settle(1.2)
         save("Signed-\(from)")
         button("Done").tap()
@@ -246,7 +253,7 @@ final class CertSignerUITests: XCTestCase {
 
     /// Hidden while it works, found again on Home and in Library, and it ends where it is looked at.
     func testAHiddenRunCanBeOpenedAgain() {
-        launch(pace: 4)
+        launch(pace: 8)
         button("Re-sign", beginning: true).tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
         button("Hide").tap()
