@@ -187,6 +187,10 @@ The theme notes above describe builds 67–118. From 2.0:
 - The test source is `https://apps.sidestore.io/`. The owner's "WuXu's Library" source URL is unknown.
 
 ### GitHub Actions / web
+- **A test build uses the Xcode its tests ran on** (2026-12-16). iOS decides some system behaviour by the SDK an
+  app was linked with, so an IPA from Xcode 26 on iOS 27 is a mix the iOS 27 tests never saw. `build.yml` has an
+  `xcode` input (26 or 27; releases stay on 26 until the owner decides). Xcode 27 exists only on the `xcode-27`
+  runner; on `macos-latest` the lookup found nothing and quietly kept 26.6, so a missing version now stops the run.
 - An unquoted `name: Test: …` breaks the workflow file; `workflow_dispatch` then reports "no trigger".
 - Playwright 1.49 can't install deps on the current Ubuntu runner — pinned to 1.65.0.
 - The `Signing test` workflow `tee`s the full log; `tail -n 60` used to hide earlier suites.

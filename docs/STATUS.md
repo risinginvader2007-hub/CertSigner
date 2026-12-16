@@ -1,9 +1,33 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-12-14** (release build 118: the Prism redesign and motion integration. Native CI green; not yet measured on a device).
+Last updated: **2026-12-16** (Prism 2.0 on branch `prism-2`, iOS 26 and later; not released, not merged. `main` is still build 118).
 
-## Snapshot
+## Prism 2.0 (branch `prism-2`, unreleased)
+
+| | |
+|---|---|
+| What it is | Every screen rebuilt in the approved Round 8 design, the certificate drawn in Metal, covers made from app icons, new motion, and the fixes of the pre-build correction report. Needs iOS 26; iOS 27 is the main target |
+| What it isn't | Signing, certificates, Keychain, entitlements and stored data are unchanged from build 118 except for the fixes listed in Git |
+| App icon | The production icon. New concepts are parked by the owner |
+| Older iPhones | Build 118 stays published; the updater and the web installer never offer 2.0 below iOS 26 |
+| Automatic checks | All on `5f6d6ad`, the last change to the app: iOS 26.5 (run 49752942482) and iOS 27.2 (run 49752901862), each 168 tests + 12 screenshot tests, no failures; signing in Strict and Compatibility and the updater's signing of the published build inspected on both |
+| Private test build | 121 (run 49763164794, commit `696d390`: the same app code, only the build workflow differs), Xcode 27.2 like the iOS 27 tests. Not published. Builds 119 and 120 are the same code built with Xcode 26.6; don't use them |
+
+Verified in the simulator only. **Nothing in 2.0 has run on an iPhone yet**; the checklist is in
+`docs/FEATURE_INVENTORY.md`. Only a device can answer:
+
+1. Frame pacing at 120 Hz, GPU time of the certificate, heat and battery (no figure is claimed anywhere).
+2. The tilt light: sensor, its feel, and that it stops under sheets, in the background and in Low Power Mode.
+3. Opening a certificate and swiping back half way, at full speed.
+4. Haptics, and Liquid Glass over the real ground.
+5. Updating from build 118 with real certificates, apps and settings in place (compared in code only).
+6. The relay, a real install and the in-app updater against a published 2.0 build.
+
+Known: covers take about 2 s each in a debug build in the simulator; a release build on a device has
+not been timed. They are made once per icon, off the main thread, and the page is usable meanwhile.
+
+## Released: snapshot of build 118
 
 | | |
 |---|---|
@@ -71,8 +95,7 @@ Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md
 2. **Install rewrite:** CapCut, delete + reinstall, install twice, dismiss the prompt (stall UI with
    Reopen Prompt / Try Again), already-installed hints, LaunchServices confirmation (private API
    availability on device unknown).
-3. **Accent blends** and the custom-blend UI; iOS 26 sheet concentric corners (only seen in a
-   simulator screenshot).
+3. **Accent blends** and the custom-blend UI.
 4. **Performance at 120 Hz** on an iPhone 16 Pro Max (Instruments never run — no Mac).
 5. **First-launch "Signed with …, expires …" toast** on a real install.
 6. Whether the relay's Rate Limiting binding actually enforces 5/60 s on the free plan.
@@ -91,10 +114,6 @@ Ask the owner to test these (iPhone test checklist in `docs/FEATURE_INVENTORY.md
 ## Incomplete
 
 - **Updater:** no rollback copy of the current app before updating; `update.json` is not signed.
-- **Glow intensity** changes apply without animation.
-- **Design audit leftovers:** Settings rows and Home not rebuilt from `ListRow` / `ErrorState`;
-  ~14 `.system(size:)` icon fonts and some deliberate colour literals (orange/pink Quick Sign tile);
-  no contrast audit; no iPhone SE / Pro Max / iPad layout pass; no FPS measurement.
 - **Requested features that don't exist:** "Signed Versions to Keep" setting; grid / layout / font
   settings; Sources filters and sort.
 - **Undo** exists only for signed apps (certificates would need Keychain password restore).
@@ -109,16 +128,16 @@ Known failing: nothing.
 
 ## Remaining work (priority)
 
-1. On-device check of the build 111 updater fixes (list 0 above; updating 114 → 115 is the first run of the new updater), then the updater error cases.
-2. On-device confirmation of the build 87 web import and the install rewrite.
-3. Decide on the Keychain mitigation and, once a wildcard or second profile exists, per-bundle
-   entitlements.
-4. Verify accent blends UI and 120 Hz performance.
+1. Prism 2.0 on the owner's iPhone (checklist in `docs/FEATURE_INVENTORY.md`), then the owner's decision on releasing it.
+2. Measure on the device: frame pacing, GPU time, battery over a long signing (Instruments or Xcode's gauges need a Mac; MetricKit and the signposts in the app do not).
+3. On-device check of the updater fixes since build 111, the web import (build 87) and the install rewrite (lists above).
+4. Decide on the Keychain mitigation and, once a wildcard or second profile exists, per-bundle entitlements.
 5. Decide what to do about backloop.dev's expired certificate (Fully Local / Automatic).
-6. Optional: let CI deploy the Worker (owner adds the secret in GitHub; never via chat).
-7. Updater hardening: rollback copy before updating, signed `update.json`.
-8. Finish the design audit leftovers; animate Glow intensity changes.
-9. Web installer spec gaps (above); refresh `docs/ARCHITECTURE.md`.
+6. Updater hardening: rollback copy before updating, signed `update.json`.
+7. Web installer spec gaps (above); refresh `docs/ARCHITECTURE.md` section 4b.
+8. The app icon, when the owner reopens it.
+9. Before a release: choose its Xcode. Releases from `main` still use Xcode 26; the private build uses 27, because iOS follows the SDK an app was built with.
+10. Optional: let CI deploy the Worker (owner adds the secret in GitHub; never via chat).
 
 ## Build → commit map (published releases from `main`)
 
@@ -160,6 +179,7 @@ Build number = "Build IPA" run number, which also counts branch and web-only run
 | 113 | `68acf4a` | 11-28 | Settings scroll fix, first attempt (SwiftUI simultaneous drag); still stuck on the owner's iPhone |
 | 114 | `546cdd6` | 11-28 | Prerelease `settings-scroll-test-546cdd6` (branch build): UIKit pan that declines vertical swipes; scroll confirmed on iPhone |
 | 115 | `546cdd6` | 11-28 | Same code as 114, released to `main` |
+| 118 | `62f15f1` | 12-14 | Prism redesign and motion; the last build for iOS 16 to 25 |
 
 Full list: `gh run list -R risinginvader2007-hub/CertSigner -w "Build IPA" -b main`.
 
