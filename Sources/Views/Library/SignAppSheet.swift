@@ -32,7 +32,6 @@ private struct SignAppForm: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
-    @EnvironmentObject private var router: TabRouter
     @EnvironmentObject private var importer: ImportCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -393,9 +392,6 @@ private struct SignAppForm: View {
         // Watched at once: a small app can be signed before its screen has come in.
         queue.watch(task.id)
         Haptics.impact(.medium)
-        // Behind this sheet: hidden, the run is the first row there.
-        router.attentionOnly = false
-        router.tab = .library
         // Quick Sign opens on the run; otherwise the review gives way to it.
         withAnimation(autoStart ? nil : PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { run = task.id }
     }

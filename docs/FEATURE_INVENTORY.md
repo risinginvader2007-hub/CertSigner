@@ -60,7 +60,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Error list; with a problem the key reads "Show What to Fix" and moves to the checks
 - [x] Quick Sign / Sources GET: auto-start when checks pass, warning toast otherwise
 - [x] Cancel; staged IPA discarded if the sheet closes without signing
-- [x] On sign: queue job; the sheet turns into the signing screen, Library is behind it (Hide keeps signing; the running row opens it again)
+- [x] On sign: queue job; the sheet turns into the signing screen. Hide keeps signing; the running row on Home and in Library opens it again. Closing it returns to where the signing was started
 
 ## Install sheet
 - [x] App icon, version and bundle ID while installing and when it failed; method description
