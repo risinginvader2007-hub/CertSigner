@@ -28,7 +28,8 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Importing card with spinner while an IPA is being imported
 - [x] Import IPA: tap → Files picker (`.item`), or drop a file anywhere on the certificate or the keys (an IPA goes to review, a .p12 or profile to certificate import), highlight while dragging
 - [x] Quick Sign: always on Home; without a certificate it says so and opens certificate import; otherwise picks an IPA and signs it with the defaults
-- [x] Active certificate card: status badge, lifetime progress bar, expiry countdown, Switch (bottom sheet, when >1 cert), Manage → Certificates
+- [x] Certificate stack: up to three, the active one in front. Tap one behind: it comes to the front and is active; tap the front one: its page opens in place. Hold for Open / Sign with This One / All Certificates. "All N certificates" when there are more than three. Accessibility text sizes: one card and "Switch Certificate"
+- [x] Signing now: running and failed jobs, tap for the run
 - [x] No-certificate card with Add button
 - [x] Pull to refresh (reload certificates + signed apps)
 
@@ -59,7 +60,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Error list; with a problem the key reads "Show What to Fix" and moves to the checks
 - [x] Quick Sign / Sources GET: auto-start when checks pass, warning toast otherwise
 - [x] Cancel; staged IPA discarded if the sheet closes without signing
-- [x] On sign: queue job, toast "Signing…", switch to Library, dismiss
+- [x] On sign: queue job; the sheet turns into the signing screen, Library is behind it (Hide keeps signing; the running row opens it again)
 
 ## Install sheet
 - [x] App icon, version and bundle ID while installing and when it failed; method description
@@ -92,7 +93,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Downloads of files ≥ 8 MB use up to 8 parallel connections
 
 ## Search (iOS 26 tab)
-- [x] Signed apps, Sources apps, Certificates sections; empty prompt; no-results text; navigation to detail screens
+- [x] Signed apps, Sources apps, Certificates sections; before typing, the apps signed last; no-results text; navigation to detail screens
 
 ## Settings
 - [x] Certificates section: active picker, list link, Add Certificate
@@ -137,7 +138,10 @@ design are in Git (this file before 2026-12-15).
 1. First launch: the intro plays once (tap or Skip); on the next launch it doesn't.
 2. Home: tilt the iPhone; the certificate's reflections follow it smoothly and rest when the phone is still. A finger on the certificate leads the light.
 3. Open a sheet over the certificate, switch tab, turn on Low Power Mode: the light stops each time and comes back.
-4. Certificates with two or more certificates: the deck opens at once; open a certificate and go back, also by swiping halfway and letting go: never two copies of it, no jump.
+4. Open the certificate from Home and from Certificates, light and dark: it stays in view the whole time, no black, no jump. Back with the chevron, with a swipe from the edge, and by swiping halfway and letting go. Tap fast, several times.
+4a. Tap the certificate at its corners, on the lens, on the empty parts: it opens every time.
+4b. Home with two or more certificates: tap one behind; it comes to the front, one light tick, and the status and keys below follow at once. Tap quickly between them. With Reduce Motion they cross-fade.
+4c. Start signing from Import IPA, Quick Sign, Re-sign (Home, Library, an app's page), a source's Get and a certificate's Sign an App: the signing screen comes up by itself every time, with the app's icon in the lens, the steps lighting in order and one success tick. Hide it and open it again from the row.
 5. Settings → Appearance: System / Light / Dark change the whole screen in one fade, no flash. The same from Control Center.
 6. Accents and a custom blend (create, long-press to delete); Light Low / Normal / High; the app icon.
 7. A long signing run: the dial and the travelling light stay smooth; the ring closes only when the app is saved.

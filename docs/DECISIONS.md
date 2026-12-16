@@ -96,16 +96,29 @@ The theme notes above describe builds 67–118. From 2.0:
   deck proposed the height it had just measured, so opening Certificates never finished laying out.
   The card's height now follows from its width alone and the deck is a stateless `Layout`. Guarded by
   `PrismLayoutTests`.
-- **The certificate is one object while its page opens.** The card as the zoom's source showed it twice,
-  and a cross-fade isn't available in a navigation stack. The zoom's source is as large as the page and
-  holds the certificate exactly where the page has it, so nothing is scaled and the two cover each
-  other. Same on iOS 26 and 27.
-  - A source that draws nothing at its edges is rejected, and the page zooms out of the middle of the
-    screen. Hence the 0.4 % trace of the ground's colour around it.
-  - Rejected: a copy of the card left behind until the page has drawn itself. On film it showed two.
-  - `PrismTransitionTests` holds the geometry and where the certificate stands before and after. The
-    frames in between were judged on a simulator recording: photographs taken by a test stop the
-    transition for up to a second and show things nobody sees. The same goes for the appearance change.
+- **The certificate opens where it lies** (2026-12-16, replaces the zoom). The system's zoom fades the
+  source out before the destination comes in. With nothing behind the card that was a black flash of
+  about 0.15 s on the iPhone, opening and closing; on the simulator it had been taken for a recording
+  fault. There is now one certificate on screen: it stays in place, what is around it leaves and its page
+  comes in under it (`CertificateStage`). Nothing is pushed, so the way back (chevron, edge swipe,
+  VoiceOver escape) is the stage's own.
+  - The two contents share one place, so they are never both readable (`StageFade`).
+  - Rejected: tuning the zoom's source, a copy of the card over the transition, a delay. Each hides the
+    gap on one device and leaves it on another.
+- **The stack moves a card in two steps**: up out of the stack, then down on top of it. Order and height
+  can't change in one step without a card passing through another. Only the front card is live; the ones
+  behind are the same drawing at rest.
+- **Home holds three certificates.** More would push the actions off the screen; the rest are one tap away
+  under "All N certificates". At accessibility text sizes it holds one, with "Switch Certificate".
+- **Switching the certificate is for the next app.** A job keeps the certificate it was queued with, and
+  nothing is signed again.
+- **Signing opens its own screen from every place it starts.** The instrument existed but only a tap on a
+  running row in Library showed it, so in daily use it was never seen. One router call (`TabRouter.follow`)
+  for re-signing; Review and sign and Quick Sign turn into it inside their own sheet. The install prompt
+  waits until that screen has shown the result; if it was closed before, the app asks.
+- **UI tests use made-up data in the app itself** (`DemoWorld`, debug builds only, off unless the test sets
+  its variables). Everything is the app's own code except the signer, which takes a known time.
+  Unit tests had passed while the signing screen was unreachable; a tap through the app can't.
 - **A root title takes no room in its row.** Pulled into the bar with negative padding, iOS 27 measured
   Library's first list row too tall and set the title 16 pt lower than on the other tabs.
 - **ProMotion only where it shows.** `CADisableMinimumFrameDurationOnPhone` lets the app's own
@@ -182,6 +195,8 @@ The theme notes above describe builds 67–118. From 2.0:
 - **Timing-based tests are flaky.** ThemeStore fade sampling windows needed widening; the Sources
   refresh "still running after 50 ms" check raced a fast 304. Prefer deterministic checks
   (`ThemeFade.stops(at:)`, checking completion).
+- **A test of a screen isn't a test that people reach it.** Every way to start something gets one tap test in
+  `UITests/`.
 - Simulator `CertificateStore()` uses the real test-host `Documents`; tests must delete what they
   create (`WebImportTests` does).
 - The test source is `https://apps.sidestore.io/`. The owner's "WuXu's Library" source URL is unknown.

@@ -82,7 +82,12 @@ One table, `PrismMotion.animation(_:)`, by what is happening: press, release, se
 navigation, sheet content, progress, list edit, appearance. Springs continue from where a thing is.
 
 - The certificate's light follows tilt (30 Hz, with a dead zone, about 4 pt of travel) or a finger.
-- App icons zoom into their page. The certificate keeps its size and its page appears around it.
+- App icons zoom into their page. The certificate never leaves: it stays where it lies and its page
+  appears under it.
+- Home's stack: a tap on a certificate behind draws it out and lays it on top; a tap on the front one
+  opens it. Press anywhere on the card.
+- Signing has its own screen, wherever it was started. Steps light one after the other; the ring closes
+  when the app is saved.
 - Light and dark dissolve per window (`AppearanceSwitch`). No picture of the old screen.
 - Haptics come from committed events, once: a selection that changed, a saved signature, a failure.
 

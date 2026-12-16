@@ -41,7 +41,8 @@ What each file holds, and the rules, are in [`DESIGN.md`](../DESIGN.md). In shor
   `ProgressRing.swift`; checks and errors `Components.swift`; toasts `ToastView.swift`; `SheetDepth.swift`
   (is a sheet covering the page).
 - `Prism/`: `PrismOptics.metal` (one colour effect for the slab, the lens and the dial),
-  `PrismCertificateCard`, `PrismCertificateParts`, `PrismSigningArc`, `PrismMaterials` (ground, toggle).
+  `PrismCertificateCard`, `PrismCertificateParts`, `PrismSigningArc`, `PrismMaterials` (ground, toggle);
+  `CertificateStack` (Home and Certificates), `CertificateStage` (opening one in place).
 - Covers: `CoverView` shows what `Services/CoverArt` (pure, deterministic) makes and
   `Services/CoverStore` keeps in `Caches/Covers`.
 - Motion: `MotionLab/Core` and `MotionLab/UI` are compiled into the app; `MotionLab/Playground` is not.
@@ -102,6 +103,8 @@ What each file holds, and the rules, are in [`DESIGN.md`](../DESIGN.md). In shor
    → `ZSignService` → `ZSignBridge` → `zsign_sign_folder(app, p12, password, profile,
    entitlements=NULL)` (certificate from the p12, entitlements from the profile, nested
    frameworks / dylibs / extensions signed before the main binary) → zip.
+   Every start shows `SigningLogSheet` at once: `TabRouter.follow` from Home, Library and an app's page;
+   inside the same sheet from Review and sign, Quick Sign and Sources.
 5. Result goes to `SignedAppsStore`; the per-job log is saved and shareable ("Share signing log").
 
 **Modes:** `.compatibility` (default) passes no bundle-ID override, keeps and signs every appex,
@@ -245,6 +248,9 @@ in the README.
   password `test`, explicit mismatching profile `ABCDE12345.com.other.app` vs app `com.husk.test`)
   → `xcodebuild test -scheme SigningTests` on a simulator with `TEST_RUNNER_CS_FIXTURES` → checks
   the signed IPA's PlugIns. The log is `tee`d and every result grepped.
+- **Tap tests (`UITests/`, target `CertSignerUITests`):** the real app on made-up data
+  (`Sources/App/DemoWorld.swift`, debug only): the certificate, the stack, every way of signing. Filmed
+  (`RECORD=1` in `run-tests.sh`). `-f only="CertSignerUITests/<test>"` runs one.
 - **Test suites (`Tests/`):** SigningPipeline, ThemeStore, Accent, AppearanceCrossfade,
   DeleteFlow, SourcesRefresh (network: apps.sidestore.io), StorageService, InstallServer,
   AppIconStore, Performance, LaunchSignature, WebImport. Web: `sign`, `worker`, `e2e` (Chromium +
