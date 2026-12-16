@@ -10,8 +10,8 @@ extension CertificateStore {
     }
 }
 
-/// Every certificate as a deck. The one in front signs the apps; tapping another brings it to the
-/// front, which is the same as making it active. Nothing is re-signed by that.
+/// Every certificate as one stack. The one in front signs the apps; tapping another draws it out and
+/// lays it on top, which is the same as making it active. Nothing is re-signed by that.
 struct CertificatesView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var signedApps: SignedAppsStore
@@ -19,21 +19,16 @@ struct CertificatesView: View {
     @EnvironmentObject private var importer: ImportCoordinator
     /// Cards playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
+    /// A card further back, opened without making it active.
     @State private var opened: UUID?
+    @State private var stage = CertificateStage()
+    @State private var position = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    @Namespace private var zoom
-
-    /// Back to front.
-    private var deck: [Certificate] {
-        certificates.certificates.filter { $0.id != certificates.activeID } + [certificates.active].compactMap { $0 }
-    }
 
     /// Pushed from Settings and Home, so no NavigationStack of its own.
     var body: some View {
-        PrismScreen("Certificates") {
-            if deck.isEmpty {
+        PrismScreen("Certificates", standIn: stage.isOpen ? "Certificate" : nil, position: $position) {
+            if certificates.certificates.isEmpty {
                 PrismStatement("No certificates", message: "A .p12 file and its .mobileprovision are all it takes to sign apps.", large: true) {
                     Button {
                         importer.showCertificateImport = true
@@ -46,13 +41,27 @@ struct CertificatesView: View {
                 .padding(.top, Space.x8)
                 .emptyStateEntrance()
             } else {
-                cards.prismEdge()
-                if let active = certificates.active { summary(active).padding(.top, Space.x8) }
+                CertificateStack(certificates: certificates.certificates, activeID: certificates.activeID,
+                                 open: stage.openness(reduceMotion: reduceMotion), isHeld: stage.shown != nil, isLive: opened == nil,
+                                 deleting: deletePhases, onSelect: activate) {
+                    stage.open($0.id, reduceMotion: reduceMotion)
+                } actions: {
+                    menu(for: $0)
+                }
+                .prismEdge()
+                CertificateStageContent(stage: stage) {
+                    if let active = certificates.active { summary(active).padding(.top, Space.x8) }
+                }
             }
         }
         .refreshable { certificates.reload() }
-        .animation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion), value: deck.map(\.id))
-        .navigationDestination(item: $opened) { CertificateDetailView(certificateID: $0).prismCertificatePage($0, namespace: zoom) }
+        .certificateStage(stage)
+        .onChange(of: stage.isOpen) {
+            withAnimation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion)) { position.scrollTo(edge: .top) }
+        }
+        // Another certificate signs now, or this one is gone: what is open isn't in front any more.
+        .onChange(of: certificates.activeID) { _, active in if stage.shown != active { stage.close() } }
+        .navigationDestination(item: $opened) { CertificateDetailView(certificateID: $0) }
         // Remove from the certificate's page: it closes first, then the card leaves here.
         .onReceive(RowDeleteRequests.shared.$requested) { ids in
             for id in ids where certificates.certificates.contains(where: { $0.id == id }) {
@@ -65,48 +74,17 @@ struct CertificatesView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    importer.showCertificateImport = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Add a certificate")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var cards: some View {
-        let deck = deck
-        if typeSize.isAccessibilitySize {
-            // Large text needs the whole card, so nothing overlaps.
-            VStack(spacing: Space.x4) { ForEach(deck.reversed()) { card($0, front: $0.id == deck.last?.id) } }
-        } else {
-            CertificateDeck {
-                ForEach(Array(deck.enumerated()), id: \.element.id) { index, certificate in
-                    card(certificate, front: index == deck.count - 1).zIndex(Double(index))
+            if !stage.isOpen {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        importer.showCertificateImport = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add a certificate")
                 }
             }
         }
-    }
-
-    private func card(_ certificate: Certificate, front: Bool) -> some View {
-        Button {
-            if front && certificate.id == certificates.activeID { opened = certificate.id } else { activate(certificate) }
-        } label: {
-            let face = CertificateFace(certificate)
-            PrismLiveCertificate(face: face, active: front && opened == nil)
-                .background { if face.material == .crystal { DeckBacking() } }
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .prismCertificateSource(certificate.id, namespace: zoom)
-        .deleteExit(deletePhases[certificate.id], clip: false)
-        .contextMenu { menu(for: certificate) }
-        .transition(.opacity)
-        .accessibilityHint(front ? "Opens the certificate" : "Makes it the one that signs your apps")
-        .accessibilityAddTraits(front ? .isSelected : [])
-        .accessibilityAction(named: "Open") { opened = certificate.id }
     }
 
     private func summary(_ active: Certificate) -> some View {
@@ -114,7 +92,7 @@ struct CertificatesView: View {
         let devices = active.profile.map { $0.provisionsAllDevices ? "Every device" : "\($0.devices.count) \($0.devices.count == 1 ? "device" : "devices")" }
         return VStack(alignment: .leading, spacing: Space.x8) {
             PrismStatement(active.status() == .expired ? "\(active.displayName) has expired" : "\(active.displayName) signs your apps",
-                           message: deck.count > 1 ? "Tap another to bring it to the front." : "Tap it to see what it covers.")
+                           message: certificates.certificates.count > 1 ? "Tap another to bring it to the front." : "Tap it to see what it covers.")
             PrismFacts(facts: [
                 PrismFact(label: "Signed with it", value: "\(signed) \(signed == 1 ? "app" : "apps")"),
                 PrismFact(label: "Good on", value: devices ?? "Unknown", tone: active.profile == nil ? .bad : nil)
@@ -139,7 +117,7 @@ struct CertificatesView: View {
     @ViewBuilder
     private func menu(for certificate: Certificate) -> some View {
         Button {
-            opened = certificate.id
+            if certificate.id == certificates.activeID { stage.open(certificate.id, reduceMotion: reduceMotion) } else { opened = certificate.id }
         } label: {
             Label("Open", systemImage: "person.text.rectangle")
         }
@@ -154,38 +132,6 @@ struct CertificatesView: View {
             delete(certificate)
         } label: {
             Label("Remove", systemImage: "trash")
-        }
-    }
-}
-
-/// Cards stacked back to front, each showing `peek` points above the next. One layout pass from the
-/// width, with nothing measured into state, so it can't feed back on itself.
-struct CertificateDeck: Layout {
-    var peek: CGFloat = 98
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? PrismCertificateCard.design.width
-        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        let bottom = heights.enumerated().map { CGFloat($0.offset) * peek + $0.element }.max() ?? 0
-        return CGSize(width: width, height: bottom)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (index, card) in subviews.enumerated() {
-            card.place(at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * peek), anchor: .topLeading,
-                       proposal: ProposedViewSize(width: bounds.width, height: nil))
-        }
-    }
-}
-
-/// Clouded crystal is see-through. On top of another card it stands on solid ground instead, so the
-/// figures of the card behind don't show between its own.
-private struct DeckBacking: View {
-    var body: some View {
-        GeometryReader { proxy in
-            RoundedRectangle(cornerRadius: 28 * proxy.size.width / PrismCertificateCard.design.width, style: .continuous)
-                .inset(by: 1)
-                .fill(Prism.groundSolid)
         }
     }
 }

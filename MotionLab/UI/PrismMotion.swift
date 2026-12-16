@@ -4,6 +4,8 @@ enum PrismMotion {
     enum Intent {
         case press, release, selection, elevation, close, settle, navigation, sharedElement
         case sheetContent, progress, success, failure, listEdit, appearance
+        /// A card drawn out of the stack, and laid on top of it.
+        case lift, land
     }
 
     static let retryFade: TimeInterval = 0.20
@@ -30,6 +32,8 @@ enum PrismMotion {
         case .release: return .spring(response: 0.30, dampingFraction: 0.65)
         case .selection: return .spring(response: 0.32, dampingFraction: 0.78)
         case .elevation: return .spring(response: 0.42, dampingFraction: 0.86)
+        case .lift: return .spring(response: 0.24, dampingFraction: 1)
+        case .land: return .spring(response: 0.44, dampingFraction: 0.80)
         case .close: return .spring(response: 0.34, dampingFraction: 1)
         case .settle: return .spring(response: 0.50, dampingFraction: 0.55)
         case .navigation, .sharedElement, .sheetContent:

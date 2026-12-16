@@ -114,6 +114,9 @@ struct PrismCertificateCard: View {
             .background { slab }
             .background { shadow }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
+            // The whole card, to its rounded corners. Its slab is a picture that takes no touches, so
+            // without this only the words and figures themselves could be tapped.
+            .contentShape([.interaction, .contextMenuPreview], outline)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(face.spoken)
     }
@@ -252,7 +255,9 @@ struct PrismLiveCertificate: View {
     var active = true
 
     @State private var light = PrismLight()
-    @State private var onscreen = false
+    /// In the visible part of the page, and on the page that is showing.
+    @State private var inView = false
+    @State private var present = false
     @State private var hot = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -264,7 +269,7 @@ struct PrismLiveCertificate: View {
     @ObservedObject private var sheets = SheetDepth.shared
 
     private var liveliness: PrismLiveliness {
-        PrismLiveliness(onscreen: onscreen, sceneActive: scenePhase == .active, covered: !active || !moves || !tabVisible || sheets.count > sheetDepth,
+        PrismLiveliness(onscreen: inView && present, sceneActive: scenePhase == .active, covered: !active || !moves || !tabVisible || sheets.count > sheetDepth,
                         reduceMotion: reduceMotion, lowPower: power.lowPower, hot: hot)
     }
 
@@ -275,8 +280,8 @@ struct PrismLiveCertificate: View {
                 guard liveliness.allowsMotion else { return }
                 withAnimation(unit == nil ? PrismMotion.animation(.elevation) : .interactiveSpring(response: 0.24, dampingFraction: 0.9)) { light.hold(unit) }
             })
-            .onScrollVisibilityChange(threshold: 0.2) { onscreen = $0 }
-            .onDisappear { onscreen = false }
+            .onScrollVisibilityChange(threshold: 0.2) { inView = $0 }
+            .onDisappear { present = false }
             .onChange(of: liveliness, initial: true) { _, now in
                 if now.allowsMotion { light.start() }
                 else { withAnimation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion)) { light.stop() } }
@@ -284,7 +289,10 @@ struct PrismLiveCertificate: View {
             .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: RunLoop.main)) { _ in
                 hot = Self.isHot
             }
-            .onAppear { hot = Self.isHot }
+            .onAppear {
+                present = true
+                hot = Self.isHot
+            }
     }
 
     private static var isHot: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue }

@@ -1,8 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Home answers one question: can this iPhone sign apps right now? The certificate is the answer, the
-/// two keys under it are what to do next, then the app that needs attention, then what was signed last.
+/// Home answers one question: can this iPhone sign apps right now? The certificate on top of the stack
+/// is the answer, the two keys under it are what to do next, then what is being signed, the app that
+/// needs attention, and what was signed last. The certificate opens where it lies (`CertificateStage`).
 struct HomeView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var signedApps: SignedAppsStore
@@ -17,10 +18,13 @@ struct HomeView: View {
     @State private var quickSignPick = false
     @State private var dropTargeted = false
     @State private var path: [HomeRoute] = []
+    @State private var stage = CertificateStage()
+    @State private var position = ScrollPosition(edge: .top)
     @State private var askingURL = false
     @State private var urlText = ""
     @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var active: Certificate? { certificates.active }
     private var paused: Bool { active?.status() == .expired }
@@ -33,31 +37,24 @@ struct HomeView: View {
         // Path-based, so a pushed screen doesn't depend on a link that stays alive while the
         // certificate store publishes changes.
         NavigationStack(path: $path) {
-            PrismScreen(title) {
-                // One place to bring files to: a drop lands anywhere on the certificate or the keys.
-                VStack(alignment: .leading, spacing: 26) {
-                    certificate
-                    keys
-                        .scaleEffect(dropTargeted && !reduceMotion ? 1.02 : 1)
-                        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
+            PrismScreen(title, standIn: stage.isOpen ? "Certificate" : nil, position: $position) {
+                // One place to bring files to: a drop lands anywhere on the certificates or under them.
+                VStack(alignment: .leading, spacing: 0) {
+                    // Over what is under it: a card drawn out of the stack passes above the keys.
+                    certificate.prismEdge().zIndex(1)
+                    CertificateStageContent(stage: stage) { screen }
                 }
-                .prismEdge()
                 .contentShape(Rectangle())
                 .onDrop(of: [UTType.item], isTargeted: $dropTargeted, perform: handleDrop)
-                if let transfer = library.transfer {
-                    importing(transfer)
-                        .padding(.top, Space.x6)
-                        .transition(.opacity)
-                }
-                explanation
-                attention
-                recentlySigned
             }
-            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: library.transfer)
-            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: attentionApp)
-            .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: certificates.activeID)
             .refreshable { await refreshHome() }
-            .toolbar { ToolbarItemGroup(placement: .primaryAction) { actions } }
+            .certificateStage(stage)
+            .onChange(of: stage.isOpen) {
+                withAnimation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion)) { position.scrollTo(edge: .top) }
+            }
+            // Another certificate signs now, or this one is gone: what is open isn't in front any more.
+            .onChange(of: certificates.activeID) { _, active in if stage.shown != active { stage.close() } }
+            .toolbar { if !stage.isOpen { ToolbarItemGroup(placement: .primaryAction) { actions } } }
             .alert("Import from a URL", isPresented: $askingURL) {
                 TextField("https://example.com/app.ipa", text: $urlText)
                     .textInputAutocapitalization(.never)
@@ -73,7 +70,7 @@ struct HomeView: View {
                 case .certificates:
                     CertificatesView()
                 case .certificate(let id):
-                    CertificateDetailView(certificateID: id).prismCertificatePage(id, namespace: zoom)
+                    CertificateDetailView(certificateID: id)
                 case .signedApp(let id):
                     SignedAppDetailView(appID: id)
                         .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
@@ -100,6 +97,41 @@ struct HomeView: View {
         .prismBars()
     }
 
+    /// Everything under the certificates.
+    private var screen: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize && certificates.certificates.count > 1 {
+                // Large text leaves no room to stack them.
+                Button("Switch Certificate") { showCertificatePicker = true }
+                    .buttonStyle(.app(.text))
+                    .padding(.top, Space.x3)
+            } else if certificates.certificates.count > Self.stackLimit {
+                // The rest of a large collection is one level down, where every card has its place.
+                Button { path.append(.certificates) } label: { PrismMoreLabel(title: "All \(certificates.certificates.count) certificates") }
+                    .buttonStyle(.plain)
+                    .padding(.top, Space.x2)
+            }
+            keys
+                .scaleEffect(dropTargeted && !reduceMotion ? 1.02 : 1)
+                .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
+                .prismEdge()
+                .padding(.top, certificates.certificates.count > Self.stackLimit ? Space.x2 : 26)
+            if let transfer = library.transfer {
+                importing(transfer)
+                    .padding(.top, Space.x6)
+                    .transition(.opacity)
+            }
+            explanation
+            signing
+            attention
+            recentlySigned
+        }
+        .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: library.transfer)
+        .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: attentionApp)
+        .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: certificates.activeID)
+        .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: queue.tasks.map(\.id))
+    }
+
     private func refreshHome() async {
         certificates.reload()
         signedApps.load()
@@ -110,14 +142,16 @@ struct HomeView: View {
 
     @ViewBuilder
     private var certificate: some View {
-        if let active {
-            NavigationLink(value: HomeRoute.certificate(active.id)) {
-                PrismLiveCertificate(face: CertificateFace(active), active: path.isEmpty)
+        if active != nil {
+            CertificateStack(certificates: certificates.certificates, activeID: certificates.activeID, peek: 66, limit: typeSize.isAccessibilitySize ? 1 : Self.stackLimit,
+                             open: stage.openness(reduceMotion: reduceMotion), isHeld: stage.shown != nil, isLive: path.isEmpty) { certificate in
+                // Signs the next apps. What is being signed, or was, keeps the certificate it was given.
+                if certificates.activateFromUI(certificate.id) { Haptics.selection() }
+            } onOpen: {
+                stage.open($0.id, reduceMotion: reduceMotion)
+            } actions: {
+                menu(for: $0)
             }
-            .buttonStyle(PressableButtonStyle(scale: 0.985))
-            .accessibilityHint("Opens the certificate")
-            .prismCertificateSource(active.id, namespace: zoom)
-            .id(active.id)
             .transition(.opacity)
         } else {
             Button {
@@ -129,6 +163,26 @@ struct HomeView: View {
             .accessibilityLabel("Add your certificate")
             .transition(.opacity)
         }
+    }
+
+    /// The most cards on Home. Two behind are enough to switch between; more would push the keys away.
+    private static let stackLimit = 3
+
+    @ViewBuilder
+    private func menu(for certificate: Certificate) -> some View {
+        Button {
+            if certificate.id == certificates.activeID { stage.open(certificate.id, reduceMotion: reduceMotion) } else { path.append(.certificate(certificate.id)) }
+        } label: {
+            Label("Open", systemImage: "person.text.rectangle")
+        }
+        if certificate.id != certificates.activeID {
+            Button {
+                if certificates.activateFromUI(certificate.id) { Haptics.selection() }
+            } label: {
+                Label("Sign with This One", systemImage: "checkmark.seal")
+            }
+        }
+        Button { path.append(.certificates) } label: { Label("All Certificates", systemImage: "rectangle.stack") }
     }
 
     @ViewBuilder
@@ -334,8 +388,22 @@ struct HomeView: View {
             importer.showCertificateImport = true
             return
         }
-        queue.enqueueResign(app, certificateID: active.id)
-        toasts.show("Re-signing \(app.name) with \(active.displayName)", kind: .info)
+        router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
+    }
+
+    // MARK: Being signed
+
+    /// What was started and hidden again. A tap shows it.
+    @ViewBuilder
+    private var signing: some View {
+        if !queue.tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                PrismSectionHeader(queue.tasks.contains { $0.status != .failed } ? "Signing now" : "Not signed")
+                ForEach(queue.tasks.prefix(3)) { SigningTaskButton(task: $0) }
+            }
+            .padding(.top, Space.x6)
+            .transition(.opacity)
+        }
     }
 
     // MARK: Recently signed

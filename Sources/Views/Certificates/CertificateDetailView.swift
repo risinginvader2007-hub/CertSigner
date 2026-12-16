@@ -1,9 +1,32 @@
 import SwiftUI
 
-/// One certificate: what it signs, where it works, how long it lasts, and everything inside it one
-/// level down. The card stands where it stood on Home, so opening it changes only what surrounds it.
+/// One certificate as a page of its own, where nothing on the screen before can become it: from Search,
+/// Settings, an app's page, or a card further back in the stack.
 struct CertificateDetailView: View {
     let certificateID: UUID
+
+    @EnvironmentObject private var certificates: CertificateStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        PrismScreen("Certificate", style: .inline) {
+            if let certificate = certificates.certificates.first(where: { $0.id == certificateID }) {
+                PrismLiveCertificate(face: CertificateFace(certificate))
+                    .prismEdge()
+                    .padding(.top, PrismPageArea.certificateTop)
+            }
+            CertificateDetails(certificateID: certificateID) { dismiss() }
+        }
+    }
+}
+
+/// What a certificate signs, where it works, how long it lasts, and everything inside it one level
+/// down. It stands under the certificate, on its own page or opened in place (`CertificateStage`).
+struct CertificateDetails: View {
+    let certificateID: UUID
+    /// False while the page is on its way out: its menu leaves the bar at once.
+    var isShowing = true
+    let onClose: () -> Void
 
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var signedApps: SignedAppsStore
@@ -11,7 +34,6 @@ struct CertificateDetailView: View {
     @EnvironmentObject private var importer: ImportCoordinator
     @EnvironmentObject private var toasts: ToastCenter
     @EnvironmentObject private var router: TabRouter
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SettingsKeys.deviceUDID) private var udid = ""
 
@@ -27,18 +49,18 @@ struct CertificateDetailView: View {
     }
 
     var body: some View {
-        PrismScreen("Certificate", style: .inline) {
+        Group {
             if let certificate {
                 content(certificate)
             } else {
                 PrismStatement("This certificate isn\u{2019}t here any more", message: "It was removed from this iPhone.") {
-                    Button("Go Back") { dismiss() }.buttonStyle(.app(.secondary))
+                    Button("Go Back") { onClose() }.buttonStyle(.app(.secondary))
                 }
                 .padding(.top, Space.x6)
             }
         }
         .toolbar {
-            if let certificate {
+            if let certificate, isShowing {
                 ToolbarItem(placement: .primaryAction) { moreMenu(certificate) }
             }
         }
@@ -78,9 +100,6 @@ struct CertificateDetailView: View {
     private func content(_ certificate: Certificate) -> some View {
         let isActive = certificate.id == certificates.activeID
         return VStack(alignment: .leading, spacing: 0) {
-            PrismLiveCertificate(face: CertificateFace(certificate))
-                .prismEdge()
-                .padding(.top, PrismPageArea.certificateTop)
             KeyPair(weights: (1, 1)) {
                 // For this one app. What every other app is signed with changes only with "Make Active".
                 PrimaryButton(title: "Sign an App") { showPicker = true }
@@ -150,7 +169,7 @@ struct CertificateDetailView: View {
     private func deleteNow() {
         guard let certificate, !leaving else { return }
         withAnimation(PrismMotion.animation(.appearance)) { leaving = true }
-        dismiss()
+        onClose()
         let store = certificates
         let toastCenter = toasts
         let id = certificate.id
@@ -422,7 +441,7 @@ struct EntitlementsListView: View {
                 PrismGroup {
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(CertificateDetailView.friendly(item.key)).prismText(.row).foregroundStyle(Prism.ink)
+                            Text(CertificateDetails.friendly(item.key)).prismText(.row).foregroundStyle(Prism.ink)
                             Group {
                                 Text(item.key)
                                 Text(item.value)

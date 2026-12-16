@@ -24,11 +24,17 @@ struct PrismScreen<Cover: View, Content: View>: View {
     let title: String
     var style: TitleStyle
     var tone: PrismGround.Tone
+    /// What the bar says while something opened in place has the screen. The page's own heading is away.
+    var standIn: String?
     private let cover: Cover
+    private let position: Binding<ScrollPosition>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let content: Content
 
-    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain,
-         @ViewBuilder cover: () -> Cover, @ViewBuilder content: () -> Content) {
+    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, standIn: String? = nil,
+         position: Binding<ScrollPosition>? = nil, @ViewBuilder cover: () -> Cover, @ViewBuilder content: () -> Content) {
+        self.standIn = standIn
+        self.position = position
         self.title = title
         self.style = style
         self.tone = tone
@@ -44,7 +50,11 @@ struct PrismScreen<Cover: View, Content: View>: View {
                 if hasCover { cover }
                 VStack(alignment: .leading, spacing: 0) {
                     if style == .large && !hasCover {
-                        PrismScreenTitle(title: title).padding(.bottom, Space.x5)
+                        PrismScreenTitle(title: title)
+                            .opacity(standIn == nil ? 1 : 0)
+                            .animation(PrismMotion.animation(.close, reduceMotion: reduceMotion), value: standIn)
+                            .accessibilityHidden(standIn != nil)
+                            .padding(.bottom, Space.x5)
                     }
                     content
                 }
@@ -53,9 +63,18 @@ struct PrismScreen<Cover: View, Content: View>: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
+        .modifier(Positioned(position: position))
         .ignoresSafeArea(edges: hasCover ? .top : [])
-        .modifier(PrismChrome(title: title, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
+        .modifier(PrismChrome(title: standIn ?? title, shown: standIn != nil || style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
                               hasCover: hasCover, systemTitle: style == .system, tone: tone))
+    }
+}
+
+private struct Positioned: ViewModifier {
+    let position: Binding<ScrollPosition>?
+
+    func body(content: Content) -> some View {
+        if let position { content.scrollPosition(position) } else { content }
     }
 }
 
@@ -116,8 +135,9 @@ struct PrismChrome: ViewModifier {
 }
 
 extension PrismScreen where Cover == EmptyView {
-    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, @ViewBuilder content: () -> Content) {
-        self.init(title, style: style, tone: tone, cover: { EmptyView() }, content: content)
+    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, standIn: String? = nil,
+         position: Binding<ScrollPosition>? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, style: style, tone: tone, standIn: standIn, position: position, cover: { EmptyView() }, content: content)
     }
 }
 
