@@ -24,7 +24,7 @@ permissions:
 jobs:
   build:
     if: ${{ !inputs.web_only }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.xcode == '27' && 'xcode-27' || 'macos-latest' }}
     env:
       XCODE: ${{ inputs.xcode || '26' }}
     steps:
@@ -38,6 +38,7 @@ jobs:
           latest=$(ls -d /Applications/Xcode_${XCODE}*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
           xcodebuild -version
+          xcodebuild -version | grep -q "^Xcode ${XCODE}" || { echo "::error::Xcode ${XCODE} isn't on this runner"; exit 1; }
           # Xcode 26 and later ship the Metal compiler as a separate component.
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           xcrun metal --version
