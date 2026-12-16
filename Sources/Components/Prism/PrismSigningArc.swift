@@ -37,6 +37,20 @@ struct SigningArcState: Equatable {
         }
     }
 
+    /// Steps that light at the same moment do it one after the other, in the order they were done.
+    static let together = Array(repeating: TimeInterval.zero, count: parts.count)
+    static let stagger: TimeInterval = 0.11
+
+    static func delays(from old: SigningArcState, to new: SigningArcState) -> [TimeInterval] {
+        var waiting = 0.0
+        return parts.indices.map { index in
+            // A step that was already lit, or is still filling, follows its own progress at once.
+            guard old.lit(index) == nil, new.lit(index) != nil else { return 0 }
+            defer { waiting += stagger }
+            return waiting
+        }
+    }
+
     /// How long the travelling light of step `index` is.
     static func tail(_ index: Int) -> Double {
         let part = parts[index]
@@ -53,6 +67,7 @@ struct SigningArcState: Equatable {
 /// One continuous machined channel around the dial. The channel is a still layer; only the lights move.
 struct PrismSigningArc: View {
     let state: SigningArcState
+    var delays = SigningArcState.together
     /// False when hidden, in the background or with Reduce Motion: the travelling light rests mid-channel.
     var animates = true
 
@@ -73,7 +88,12 @@ struct PrismSigningArc: View {
             ZStack {
                 PrismArcChannel(dark: dark, unit: unit).equatable()
                 ForEach(state.lights.indices, id: \.self) { index in
-                    if let range = state.lit(index) { light(range, tone(index), unit: unit) }
+                    // Always there, so a light grows out of the start of its part instead of fading in.
+                    let range = state.lit(index), start = SigningArcState.parts[index].lowerBound + SigningArcState.gap
+                    light(range ?? start...start, tone(index), unit: unit)
+                        .opacity(range == nil ? 0 : 1)
+                        .animation(PrismMotion.animation(state.committed ? .elevation : .progress, reduceMotion: reduceMotion)
+                            .delay(reduceMotion ? 0 : delays[index]), value: state)
                 }
                 if let index = state.lights.firstIndex(of: .travelling), !state.committed {
                     light(full(index), accent.light.opacity(0.20), glow: false, unit: unit)

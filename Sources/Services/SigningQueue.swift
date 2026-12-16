@@ -78,6 +78,8 @@ final class SigningQueue: ObservableObject {
     private var isProcessing = false
     /// Tasks whose own sheet is open. It shows how they end, so no banner covers it.
     private var watched: Set<UUID> = []
+    /// Signed while their own sheet was open, and to be installed: that sheet offers it once its ring has closed.
+    private var awaitingInstall: [UUID: SignedApp] = [:]
 
     init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, toasts: ToastCenter,
          documents: URL? = nil, automaticallyProcesses: Bool = true,
@@ -109,7 +111,14 @@ final class SigningQueue: ObservableObject {
     var hasWork: Bool { !tasks.isEmpty }
 
     func watch(_ id: UUID) { watched.insert(id) }
-    func unwatch(_ id: UUID) { watched.remove(id) }
+    func unwatch(_ id: UUID) {
+        watched.remove(id)
+        // Closed before it was offered there.
+        if let app = claimInstall(id) { installRequest = app }
+    }
+
+    /// The app to install after this run, handed out once.
+    func claimInstall(_ id: UUID) -> SignedApp? { awaitingInstall.removeValue(forKey: id) }
 
     private func report(_ id: UUID, _ message: String, kind: Toast.Kind) {
         if watched.contains(id) { toasts.signal(message, kind: kind) } else { toasts.show(message, kind: kind) }
@@ -320,6 +329,9 @@ final class SigningQueue: ObservableObject {
            let app = library.apps.first(where: { $0.id == appID }) {
             library.delete(app)
         }
+        if task.installWhenDone ?? SettingsKeys.bool(SettingsKeys.autoInstall, default: false) {
+            if watched.contains(id) { awaitingInstall[id] = signed } else { installRequest = signed }
+        }
         // Commit the result before the live job leaves, so observers never see neither.
         results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: signed.name,
                                            outcome: .succeeded(signedAppID: signed.id), logURL: job.logFileURL,
@@ -328,10 +340,6 @@ final class SigningQueue: ObservableObject {
         jobs[id] = nil
         save()
         report(id, "Signed \(signed.name)", kind: .success)
-
-        if task.installWhenDone ?? SettingsKeys.bool(SettingsKeys.autoInstall, default: false) {
-            installRequest = signed
-        }
     }
 
     private func setStatus(_ id: UUID, _ status: SigningTask.Status, error: String?) {

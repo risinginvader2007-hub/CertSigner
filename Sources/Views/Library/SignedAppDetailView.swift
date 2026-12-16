@@ -9,6 +9,7 @@ struct SignedAppDetailView: View {
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var toasts: ToastCenter
+    @EnvironmentObject private var router: TabRouter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -159,8 +160,7 @@ struct SignedAppDetailView: View {
             toasts.show("Add a certificate first.", kind: .warning)
             return
         }
-        queue.enqueueResign(app, certificateID: active.id)
-        toasts.show("Re-signing \(app.name) with \(active.displayName)", kind: .info)
+        router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
         dismiss()
     }
 }

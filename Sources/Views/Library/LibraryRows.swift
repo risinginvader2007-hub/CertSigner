@@ -105,6 +105,30 @@ struct SigningTaskRow: View {
     }
 }
 
+/// A run that is waiting, working or stopped, in Library and on Home. A tap shows it.
+struct SigningTaskButton: View {
+    let task: SigningTask
+    @EnvironmentObject private var queue: SigningQueue
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var signedApps: SignedAppsStore
+    @EnvironmentObject private var router: TabRouter
+
+    private var icon: UIImage? {
+        switch task.source {
+        case .library(let id): return library.icons[id]
+        case .signed(let id): return signedApps.icons[id]
+        }
+    }
+
+    var body: some View {
+        Button { router.signing = SigningRun(id: task.id) } label: {
+            SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon) { router.signing = SigningRun(id: task.id) }
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityHint("Shows this run")
+    }
+}
+
 private struct LiveSigningRow: View {
     let task: SigningTask
     @ObservedObject var job: SigningJob
@@ -214,6 +238,8 @@ struct SignedAppListRow: View {
     let onResign: () -> Void
     /// The icon opens into the app's page.
     var zoom: Namespace.ID?
+    /// The only app there is: its days are the page.
+    var isAlone = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -221,6 +247,7 @@ struct SignedAppListRow: View {
 
     private var detail: Text {
         let life = Text(app.lifeLine())
+        if isAlone { return Text("\(app.version), \(app.size.byteString)") }
         if expired { return life }
         if app.needsAttention() {
             let line = style == .lead ? "Stops opening \(app.daysLeft() == 0 ? "today" : "in \(app.lifeLine().replacingOccurrences(of: " left", with: ""))")" : app.lifeLine()
@@ -262,6 +289,19 @@ struct SignedAppListRow: View {
                         .buttonStyle(.app(.secondary, size: .compact))
                         .accessibilityLabel("Re-sign \(app.name)")
                 }
+            }
+            if isAlone, let days = app.daysLeft(), let end = app.expiresAt {
+                Button(action: onOpen) {
+                    PrismReadout(figure: "\(days)", title: days == 1 ? "day left" : "days left",
+                                 detail: app.needsAttention() ? "Stops opening \(end.longDate)" : "Opens until \(end.longDate)",
+                                 tone: app.needsAttention() ? .warn : .neutral, size: 104)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .padding(.top, Space.x4)
+                .padding(.bottom, Space.x3)
+                .accessibilityHint("Opens the app\u{2019}s page")
             }
             if style == .lead { keys.padding(.bottom, Space.x3) }
         }

@@ -65,6 +65,7 @@ struct SigningLogSheet: View {
             .padding(.bottom, Space.x5)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("signing-run")
         .background(PrismGround(tone: .work))
         .prismBottomBar(on: Prism.groundFoot) { actions }
         .onReceive(queue.$jobs) { jobs in
@@ -75,6 +76,13 @@ struct SigningLogSheet: View {
             withTransaction(\.disablesAnimations, true) { capture() }
         }
         .onDisappear { queue.unwatch(taskID) }
+        .task(id: signedApp?.id) {
+            // The ring closes first; then iOS asks, when installing was wanted.
+            guard signedApp != nil else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled, let app = queue.claimInstall(taskID) else { return }
+            installTarget = app
+        }
         .task(id: result?.logURL ?? job?.logFileURL) {
             guard let url = result?.logURL ?? job?.logFileURL else { return }
             shareableLog = SigningLogStore.shareableCopy(of: url, appName: appName)
@@ -303,6 +311,11 @@ struct SigningInstrument: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var power = PowerMonitor.shared
     @State private var visible = true
+    /// What the arc shows. It starts dark and follows, so a run that was over before its screen was up
+    /// still lights step by step.
+    @State private var lit = SigningArcState()
+    @State private var delays = SigningArcState.together
+    @State private var began = false
 
     private var failed: Bool {
         state.lights.contains { if case .failed = $0 { return true } else { return false } }
@@ -312,7 +325,7 @@ struct SigningInstrument: View {
         GeometryReader { proxy in
             let side = proxy.size.width, unit = side / PrismSigningArc.side
             ZStack {
-                PrismSigningArc(state: state, animates: visible && tabVisible && scenePhase == .active && !power.lowPower)
+                PrismSigningArc(state: lit, delays: delays, animates: visible && tabVisible && scenePhase == .active && !power.lowPower)
                 SigningDial(share: share, accent: failed ? PrismOptics.expired : PrismOptics.valid) {
                     AppIconView(image: icon, name: name, size: 106 * unit)
                         .saturation(failed ? 0.35 : 1)
@@ -324,7 +337,18 @@ struct SigningInstrument: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
+        .onChange(of: state) { _, next in follow(next) }
+        // After the first frame, so there is something for the lights to grow from.
+        .task { if !began { follow(state) } }
         .accessibilityHidden(true)
+    }
+}
+
+private extension SigningInstrument {
+    func follow(_ next: SigningArcState) {
+        began = true
+        delays = SigningArcState.delays(from: lit, to: next)
+        lit = next
     }
 }
 

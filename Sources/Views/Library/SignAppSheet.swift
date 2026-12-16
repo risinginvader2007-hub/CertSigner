@@ -50,6 +50,8 @@ private struct SignAppForm: View {
     /// True once the job is queued (the staged IPA must then be kept).
     @State private var submission: SubmissionGate<UUID>?
     private var started: Bool { submission?.hasSubmitted == true }
+    /// The run this sheet started. It shows here, where it was asked for: same sheet, next thing in it.
+    @State private var run: UUID?
     @State private var shakes = 0
     @State private var scroll = ScrollPosition()
 
@@ -107,6 +109,31 @@ private struct SignAppForm: View {
     private var hasErrors: Bool { !errors.isEmpty }
 
     var body: some View {
+        ZStack {
+            if let run {
+                SigningLogSheet(taskID: run).transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.94)))
+            } else {
+                review.transition(.opacity)
+            }
+        }
+        .prismSheetSurface()
+        .onAppear {
+            if autoStart && !started {
+                if hasErrors {
+                    toasts.show("Quick Sign paused. Review the checks before signing.", kind: .warning)
+                } else {
+                    start()
+                }
+            }
+        }
+        .onDisappear {
+            if discardIfUnsigned && !started {
+                library.delete(app)
+            }
+        }
+    }
+
+    private var review: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -164,21 +191,6 @@ private struct SignAppForm: View {
             }
         }
         .prismBars()
-        .prismSheetSurface()
-        .onAppear {
-            if autoStart && !started {
-                if hasErrors {
-                    toasts.show("Quick Sign paused. Review the checks before signing.", kind: .warning)
-                } else {
-                    start()
-                }
-            }
-        }
-        .onDisappear {
-            if discardIfUnsigned && !started {
-                library.delete(app)
-            }
-        }
         .onChange(of: certificateID) { _, _ in
             guard !keepOriginalBundleID else { return }
             options.bundleID = SigningValidator.suggestedBundleID(appBundleID: app.bundleID, profile: certificate?.profile)
@@ -377,11 +389,15 @@ private struct SignAppForm: View {
         var gate = submission ?? SubmissionGate(request: app.id)
         guard gate.submit(request: app.id, isEnabled: true) else { return }
         submission = gate
-        queue.enqueue(app: app, certificateID: certificate.id, options: finalOptions, installWhenDone: installAfter)
-        toasts.show("Signing \(app.name)…", kind: .info)
+        let task = queue.enqueue(app: app, certificateID: certificate.id, options: finalOptions, installWhenDone: installAfter)
+        // Watched at once: a small app can be signed before its screen has come in.
+        queue.watch(task.id)
+        Haptics.impact(.medium)
+        // Behind this sheet: hidden, the run is the first row there.
         router.attentionOnly = false
-        withAnimation(PrismMotion.animation(.navigation, reduceMotion: reduceMotion)) { router.tab = .library }
-        dismiss()
+        router.tab = .library
+        // Quick Sign opens on the run; otherwise the review gives way to it.
+        withAnimation(autoStart ? nil : PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { run = task.id }
     }
 }
 

@@ -39,8 +39,6 @@ enum StatusFilter: String, CaseIterable, Identifiable {
     }
 }
 
-private struct LogTarget: Identifiable { let id: UUID }
-
 /// The queue and the signed store use different ids. One list identity per successful handoff, while
 /// the signed app keeps its own navigation and storage id.
 enum LibraryMotionRow: Identifiable {
@@ -163,7 +161,6 @@ struct LibraryView: View {
     @State private var showFilters = false
     @State private var path: [UUID] = []
     @State private var installTarget: SignedApp?
-    @State private var logTarget: LogTarget?
     /// Rows currently playing the shared delete animation.
     @State private var deletePhases: [UUID: DeletePhase] = [:]
     @State private var deleteTokens: [UUID: UUID] = [:]
@@ -278,7 +275,6 @@ struct LibraryView: View {
                     .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
             }
             .sheet(item: $installTarget) { InstallSheet(app: $0).sheetChrome() }
-            .sheet(item: $logTarget) { SigningLogSheet(taskID: $0.id).sheetChrome() }
             .sheet(isPresented: $showFilters) {
                 LibraryFilterSheet(
                     sort: $sort,
@@ -419,24 +415,11 @@ struct LibraryView: View {
 
     // MARK: Rows
 
-    private func icon(for task: SigningTask) -> UIImage? {
-        switch task.source {
-        case .library(let id): return library.icons[id]
-        case .signed(let id): return signedApps.icons[id]
-        }
-    }
-
     @ViewBuilder
     private func libraryRow(_ row: LibraryMotionRow, mark: TimelineMark?, isLead: Bool, dense: Bool) -> some View {
         switch row {
         case .signing(let task):
-            Button {
-                logTarget = LogTarget(id: task.id)
-            } label: {
-                SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon(for: task)) { logTarget = LogTarget(id: task.id) }
-            }
-            .buttonStyle(RowPressStyle())
-            .accessibilityHint("Shows this run")
+            SigningTaskButton(task: task)
             .prismPlainRow()
             .swipeActions(edge: .trailing) {
                 if task.status != .running {
@@ -499,7 +482,8 @@ struct LibraryView: View {
                 onOpen: { path.append(app.id) },
                 onInstall: { installTarget = app },
                 onResign: { resign(app) },
-                zoom: reduceMotion ? nil : zoom
+                zoom: reduceMotion ? nil : zoom,
+                isAlone: isLead && signedApps.apps.count == 1
             )
             .deleteExit(deletePhases[app.id])
             .modifier(OnTimeline(mark: mark))
@@ -526,8 +510,7 @@ struct LibraryView: View {
             importer.showCertificateImport = true
             return
         }
-        queue.enqueueResign(app, certificateID: active.id)
-        toasts.show("Re-signing \(app.name) with \(active.displayName)", kind: .info)
+        router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
     }
 
     private func clearFilters() {

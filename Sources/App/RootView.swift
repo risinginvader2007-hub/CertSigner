@@ -5,7 +5,18 @@ final class TabRouter: ObservableObject {
     @Published var tab: AppTab = .home
     /// Library shows only signed apps that are expiring or expired.
     @Published var attentionOnly = false
+    /// The signing run on screen, whichever screen started it. Runs started from "Review and sign"
+    /// show in that same sheet instead.
+    @Published var signing: SigningRun?
+
+    /// Shows a run from its first moment. Watched at once: a small app can be signed before the sheet is up.
+    func follow(_ task: SigningTask, in queue: SigningQueue) {
+        queue.watch(task.id)
+        signing = SigningRun(id: task.id)
+    }
 }
+
+struct SigningRun: Identifiable, Equatable { let id: UUID }
 
 struct RootView: View {
     @EnvironmentObject private var router: TabRouter
@@ -53,6 +64,10 @@ struct RootView: View {
             .sheet(item: $importer.review) { request in
                 SignAppSheet(app: request.app, autoStart: request.quickSign, discardIfUnsigned: true,
                              installWhenDone: request.installWhenDone, preferredCertificateID: request.certificateID)
+                    .sheetChrome()
+            }
+            .sheet(item: $router.signing) { run in
+                SigningLogSheet(taskID: run.id)
                     .sheetChrome()
             }
             .sheet(item: $queue.installRequest) { app in
