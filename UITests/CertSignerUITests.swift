@@ -31,6 +31,20 @@ final class CertSignerUITests: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 
+    /// Taps the part of a card that shows above the ones lying on it. 1: right behind the front one.
+    private func tapBehind(_ place: Int, twice: Bool = false) {
+        let frame = front.frame, scale = frame.width / 358
+        let spot = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.minX + 0.35 * frame.width, dy: frame.minY + (22 - 66 * Double(place)) * scale))
+        if twice { spot.doubleTap() } else { spot.tap() }
+    }
+
+    /// What VoiceOver points at is where the card is drawn.
+    private func assertBehind(_ name: String, at place: Int) {
+        let frame = front.frame
+        XCTAssertEqual(card(name).frame.minY, frame.minY - 66 * Double(place) * frame.width / 358, accuracy: 2, "\(name) is \(place) behind")
+    }
+
     private func wait(_ what: String, _ seconds: Double = 8, _ condition: @escaping () -> Bool) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
@@ -71,6 +85,7 @@ final class CertSignerUITests: XCTestCase {
                               (0.94, 0.92, "bottom right corner"), (0.35, 0.95, "empty foot")] {
             tap(front, x, y)
             wait("the \(place) opens the certificate") { self.isOpen.exists && self.isOpen.isHittable }
+            XCTAssertFalse(app.buttons["Import IPA"].firstMatch.exists, "what is under the page isn't read out")
             settle(0.6)
             assertSame(front.frame, rest, "open from the \(place)")
             back()
@@ -127,36 +142,41 @@ final class CertSignerUITests: XCTestCase {
         XCTAssertEqual(behind.count, 2)
         XCTAssertTrue(front.label.contains("Personal Development"))
         let rest = front.frame
-        // The part of it that shows above the cards in front.
-        tap(card("Studio Distribution"), 0.4, 0.1)
+        assertBehind("Studio Distribution", at: 1)
+        assertBehind("Archive Team", at: 2)
+        tapBehind(1)
         wait("the tapped one is in front") { self.front.label.contains("Studio Distribution") }
         settle()
         assertSame(front.frame, rest, "the new front card")
         XCTAssertEqual(behind.count, 2, "the one before is in the stack")
         XCTAssertFalse(isOpen.exists, "selecting doesn't open")
+        assertBehind("Personal Development", at: 1)
         save("HomeSwitched")
         front.tap()
         wait("the front one opens") { self.isOpen.isHittable }
         back()
-        settle()
+        settle(1.2)
 
         // Expired: the screen says so at once, and back again.
-        tap(card("Archive Team"), 0.4, 0.1)
+        tapBehind(2)
         wait("Home says signing is paused") { self.app.staticTexts["Signing paused"].exists }
         settle()
         save("HomeExpired")
-        tap(card("Personal Development"), 0.4, 0.1)
+        tapBehind(2)
         wait("and ready again") { self.app.staticTexts["Ready to sign"].exists && self.front.label.contains("Personal Development") }
     }
 
     /// Taps faster than the cards move: the last one wins and every card is still there.
     func testRapidSwitchingEndsOnTheLastTap() {
         launch()
-        for name in ["Studio Distribution", "Personal Development", "Studio Distribution", "Personal Development", "Studio Distribution"] {
-            let card = card(name)
-            if card.identifier == "certificate-behind" { tap(card, 0.4, 0.08) }
-        }
+        // The second tap lands on the card while it is drawn out: it neither opens nor goes back.
+        tapBehind(1, twice: true)
         settle(1.2)
+        XCTAssertFalse(isOpen.exists)
+        XCTAssertTrue(front.label.contains("Studio Distribution"))
+        for _ in 0..<5 { tapBehind(1) }
+        settle(1.2)
+        XCTAssertTrue(front.label.contains("Personal Development"), "an odd number of changes ends on the other one")
         XCTAssertEqual(behind.count, 2)
         XCTAssertEqual(app.buttons.matching(identifier: "certificate-front").count, 1)
         XCTAssertFalse(isOpen.exists)
@@ -186,14 +206,14 @@ final class CertSignerUITests: XCTestCase {
     }
 
     func testImportingShowsTheSigningScreen() {
-        launch()
+        launch(pace: 2)
         button("Import IPA").tap()
         button("Sign").tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
         settle(0.9)
         save("Signing")
         assertSigns("import")
-        XCTAssertTrue(app.staticTexts["Library"].firstMatch.exists, "the library is behind it")
+        XCTAssertTrue(front.isHittable, "back where it was started")
     }
 
     func testQuickSignShowsTheSigningScreen() {

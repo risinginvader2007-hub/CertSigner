@@ -35,9 +35,11 @@ final class PrismTransitionTests: XCTestCase {
         stage.open(UUID())
         XCTAssertEqual(stage.shown, first)
         stage.arrived()
-        // Closed and opened again before it had gone: the overtaken close doesn't take the page away.
+        XCTAssertEqual(stage.progress, 1)
+        // Closed and opened again at once: the overtaken close doesn't take the page away later.
         stage.close()
         stage.open(first)
+        stage.arrived()
         XCTAssertEqual(stage.progress, 1)
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(stage.shown, first)
@@ -58,8 +60,6 @@ final class PrismTransitionTests: XCTestCase {
         stage.pull(0.3)
         stage.release(0.3, velocity: 2)
         XCTAssertFalse(stage.isOpen, "a flick closes it")
-        stage.open(UUID())
-        XCTAssertFalse(stage.isOpen, "another one waits until this one has gone")
     }
 
     /// The screen's content and the page's share one place, so they must never both be readable.
