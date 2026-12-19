@@ -168,7 +168,7 @@ struct StorageView: View {
 
     private func removeUnused() {
         let freed = unusedBytes
-        withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { unusedImports.forEach(library.delete) }
+        withAnimation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion)) { for app in unusedImports { library.delete(app) } }
         finish(freed)
     }
 
