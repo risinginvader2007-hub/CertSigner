@@ -135,9 +135,4 @@ final class RepositoryMergeTests: XCTestCase {
         XCTAssertEqual(instagram.map(\.repo.name), ["A", "B"], "Instagram once per source")
         XCTAssertTrue(SourceSearch.filter(entries, query: "", sortByName: true, emptyQueryShowsAll: false).isEmpty)
     }
-
-    func testSourceAddressesMatchIgnoringTrailingSlashAndCase() {
-        XCTAssertTrue(RepositoryStore.sameSource(URL(string: "https://Repo.example.org/")!, URL(string: "https://repo.example.org")!))
-        XCTAssertFalse(RepositoryStore.sameSource(URL(string: "https://a.example/x")!, URL(string: "https://a.example/y")!))
-    }
 }

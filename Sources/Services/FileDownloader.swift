@@ -134,7 +134,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
                 self.task = task
                 self.started = Date()
                 lock.unlock()
-                log("download: GET \(url.absoluteString)")
+                log("download: GET from \(SourceAddress.logged(url))")
                 task.resume()
             }
         } onCancel: {

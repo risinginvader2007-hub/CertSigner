@@ -123,6 +123,11 @@ struct Repository: Codable, Hashable, Identifiable {
     var lastModified: String? = nil
     /// Technical detail of the last failure (shown under "Details").
     var lastErrorDetail: String? = nil
+    /// Where `url` led after redirects, when that is another address. Two sources that end at the same one are the same.
+    var finalURL: URL? = nil
+
+    /// Everything this source can be recognised by.
+    var keys: Set<String> { Set([url, finalURL].compactMap { $0 }.map(SourceAddress.key)) }
 }
 
 enum RepositoryError: LocalizedError {
@@ -132,6 +137,17 @@ enum RepositoryError: LocalizedError {
     case notJSON
     case noApps
     case duplicate(String)
+    case tooLarge
+    case tooManyRedirects
+    case insecureRedirect
+
+    /// Asking again would give the same answer.
+    var isFinal: Bool {
+        switch self {
+        case .tooLarge, .tooManyRedirects, .insecureRedirect: return true
+        default: return false
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -141,6 +157,9 @@ enum RepositoryError: LocalizedError {
         case .notJSON: return "The URL didn't return a source file (JSON)."
         case .noApps: return "The source has no installable apps."
         case .duplicate(let name): return "\(name) is already in your sources."
+        case .tooLarge: return "The source's list is larger than \(SourceLimits.bytes / 1_000_000) MB."
+        case .tooManyRedirects: return "The source redirects too many times."
+        case .insecureRedirect: return "The source redirects to an http address, which iOS blocks."
         }
     }
 }

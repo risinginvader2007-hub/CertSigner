@@ -70,8 +70,11 @@ final class RepositoryStore: ObservableObject {
     private var refreshTasks: [UUID: Task<Void, Never>] = [:]
     private var lastAutoRefresh: Date?
     private let index: IndexFile<Repository>
+    private let fetcher: SourceFetcher
 
-    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0], refreshesOnLaunch: Bool = true) {
+    init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0], refreshesOnLaunch: Bool = true,
+         fetcher: SourceFetcher = SourceFetcher()) {
+        self.fetcher = fetcher
         let folder = documents.appendingPathComponent("Sources", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         index = IndexFile(url: folder.appendingPathComponent("sources.json"))
@@ -81,6 +84,8 @@ final class RepositoryStore: ObservableObject {
             // Older builds stored a cancelled fetch as an error; that was never a real failure.
             var repo = repo
             if let error = repo.lastError, Self.looksLikeCancellation(error) { repo.lastError = nil }
+            // ... and the full address of a failed request, which can hold a token.
+            if repo.lastErrorDetail?.contains("://") == true { repo.lastErrorDetail = nil }
             // Older builds saved one app per version entry (shown as identical rows). Merge them now,
             // so it is right even when the next refresh answers "not modified".
             let merged = RepositoryParser.merge(repo.apps)
@@ -105,58 +110,37 @@ final class RepositoryStore: ObservableObject {
 
     // MARK: Add / remove
 
-    /// Accepts https links, bare hosts, and `altstore://source?url=…`-style links.
-    static func normalizedURL(_ input: String) throws -> URL {
-        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw RepositoryError.invalidURL }
-        if let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme != "http", scheme != "https",
-           let inner = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-               .queryItems?.first(where: { $0.name.lowercased() == "url" })?.value {
-            text = inner
-        }
-        if !text.lowercased().hasPrefix("http://") && !text.lowercased().hasPrefix("https://") {
-            text = "https://" + text
-        }
-        guard let url = URL(string: text), url.host?.isEmpty == false else { throw RepositoryError.invalidURL }
-        guard url.scheme?.lowercased() == "https" else { throw RepositoryError.insecureURL }
-        return url
-    }
-
-    /// Same source address, ignoring case and a trailing slash.
-    nonisolated static func sameSource(_ a: URL, _ b: URL) -> Bool {
-        func key(_ url: URL) -> String {
-            var text = url.absoluteString.lowercased()
-            while text.hasSuffix("/") { text.removeLast() }
-            return text
-        }
-        return key(a) == key(b)
+    /// The saved source this address belongs to.
+    func existing(_ url: URL) -> Repository? {
+        let key = SourceAddress.key(url)
+        return repositories.first { $0.keys.contains(key) }
     }
 
     @discardableResult
     func add(_ input: String, animation: Animation? = nil) async throws -> Repository {
-        let url = try Self.normalizedURL(input)
-        if let existing = repositories.first(where: { Self.sameSource($0.url, url) }) {
-            throw RepositoryError.duplicate(existing.name)
+        let url = try SourceAddress.url(input)
+        if let existing = existing(url) { throw RepositoryError.duplicate(existing.name) }
+        guard case .fresh(let parsed, _, _, let final) = try await fetch(url, etag: nil, lastModified: nil) else {
+            throw RepositoryError.http(304)
         }
-        let parsed = try await fetch(url)
         try Task.checkCancellation()
-        // Added meanwhile (e.g. tapped twice while the first fetch was running): never twice.
-        if let existing = repositories.first(where: { Self.sameSource($0.url, url) }) {
-            throw RepositoryError.duplicate(existing.name)
-        }
+        // Added meanwhile (e.g. tapped twice while the first fetch was running), or it led to one that is here: never twice.
+        if let existing = existing(url) ?? existing(final) { throw RepositoryError.duplicate(existing.name) }
         AppLog.info("Source \(parsed.name): \(parsed.rawEntries) raw entries → \(parsed.apps.count) apps "
                     + "(\(parsed.duplicatesRemoved) exact duplicate versions removed)")
         guard !parsed.apps.isEmpty else { throw RepositoryError.noApps }
         let repo = Repository(
             id: UUID(), url: url, name: parsed.name, subtitle: parsed.subtitle, iconURL: parsed.iconURL,
-            website: parsed.website, apps: parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date()
+            website: parsed.website, apps: parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date(), finalURL: Self.other(final, than: url)
         )
         // "Added" only once it is written.
         try index.save(repositories + [repo])
         withAnimation(animation) { repositories.append(repo) }
-        AppLog.info("Added source \(repo.name) (\(url.absoluteString)), \(repo.apps.count) apps")
+        AppLog.info("Added source \(repo.name) (\(SourceAddress.logged(url))), \(repo.apps.count) apps")
         return repo
     }
+
+    private static func other(_ final: URL, than url: URL) -> URL? { SourceAddress.key(final) == SourceAddress.key(url) ? nil : final }
 
     func remove(_ id: UUID) {
         guard let index = repositories.firstIndex(where: { $0.id == id }) else { return }
@@ -236,6 +220,7 @@ final class RepositoryStore: ObservableObject {
             } catch {
                 failure = error
                 AppLog.info("Refreshing source \(repo.name): attempt \(attempt + 1) failed: \(Self.reason(for: error))")
+                if (error as? RepositoryError)?.isFinal == true { break }
             }
         }
         guard let index = repositories.firstIndex(where: { $0.id == id }) else { return }
@@ -244,7 +229,7 @@ final class RepositoryStore: ObservableObject {
             repositories[index].lastUpdated = Date()
             repositories[index].lastError = nil
             AppLog.info("Source \(repo.name) unchanged (304)")
-        case .fresh(let parsed, let etag, let lastModified):
+        case .fresh(let parsed, let etag, let lastModified, let final):
             AppLog.info("Source \(parsed.name): \(parsed.rawEntries) raw entries → \(parsed.apps.count) apps, "
                         + "\(parsed.apps.reduce(0) { $0 + $1.versions.count }) versions "
                         + "(\(parsed.duplicatesRemoved) exact duplicate versions removed)")
@@ -253,6 +238,7 @@ final class RepositoryStore: ObservableObject {
             updated.subtitle = parsed.subtitle
             updated.iconURL = parsed.iconURL
             updated.website = parsed.website
+            updated.finalURL = Self.other(final, than: repo.url)
             if !parsed.apps.isEmpty { updated.apps = parsed.apps }
             updated.lastUpdated = Date()
             updated.lastError = parsed.apps.isEmpty ? RepositoryError.noApps.localizedDescription : nil
@@ -273,33 +259,23 @@ final class RepositoryStore: ObservableObject {
 
     private enum FetchOutcome {
         case notModified
-        case fresh(RepositoryParser.Parsed, etag: String?, lastModified: String?)
+        case fresh(RepositoryParser.Parsed, etag: String?, lastModified: String?, final: URL)
     }
 
     private func fetch(_ url: URL, etag: String?, lastModified: String?) async throws -> FetchOutcome {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: SourceLimits.timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         if let lastModified { request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since") }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let http = response as? HTTPURLResponse
-        if http?.statusCode == 304 { return .notModified }
-        if let http, !(200..<300).contains(http.statusCode) {
-            throw RepositoryError.http(http.statusCode)
-        }
-        let base = response.url ?? url
+        let (data, http) = try await fetcher.load(request)
+        if http.statusCode == 304 { return .notModified }
+        guard (200..<300).contains(http.statusCode) else { throw RepositoryError.http(http.statusCode) }
+        let base = http.url ?? url
         let parsed = try await Task.detached(priority: .userInitiated) {
             try RepositoryParser.parse(data, sourceURL: base)
         }.value
-        return .fresh(parsed, etag: http?.value(forHTTPHeaderField: "ETag"),
-                      lastModified: http?.value(forHTTPHeaderField: "Last-Modified"))
-    }
-
-    private func fetch(_ url: URL) async throws -> RepositoryParser.Parsed {
-        switch try await fetch(url, etag: nil, lastModified: nil) {
-        case .fresh(let parsed, _, _): return parsed
-        case .notModified: throw RepositoryError.http(304)
-        }
+        return .fresh(parsed, etag: http.value(forHTTPHeaderField: "ETag"),
+                      lastModified: http.value(forHTTPHeaderField: "Last-Modified"), final: base)
     }
 
     nonisolated static func isCancellation(_ error: Error) -> Bool {
@@ -313,11 +289,11 @@ final class RepositoryStore: ObservableObject {
         return text == "cancelled" || text == "canceled" || text.contains("cancellationerror")
     }
 
-    /// Error domain, code and system message, for the "Details" disclosure.
+    /// Error domain, code, system message and server, for the "Details" disclosure. Never the whole address.
     nonisolated static func technicalDetail(for error: Error) -> String {
         let nsError = error as NSError
         var parts = ["\(nsError.domain) \(nsError.code)", nsError.localizedDescription]
-        if let url = (error as? URLError)?.failingURL { parts.append(url.absoluteString) }
+        if let url = (error as? URLError)?.failingURL { parts.append(SourceAddress.logged(url)) }
         return parts.joined(separator: "\n")
     }
 
@@ -402,7 +378,7 @@ final class RepositoryStore: ObservableObject {
         let attempt = download.attempt
         downloads[key] = download
         for version in app.versions { failures[Self.downloadKey(repoID: repo.id, app: app, version: version)] = nil }
-        AppLog.info("Downloading \(app.name) \(build.version) from \(repo.name): \(link.absoluteString)")
+        AppLog.info("Downloading \(app.name) \(build.version) from \(repo.name): \(SourceAddress.logged(link))")
 
         downloadTasks[key] = Task { [weak self] in
             let downloader = FileDownloader(log: { AppLog.info($0) }) { received, expected in
