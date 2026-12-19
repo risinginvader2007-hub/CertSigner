@@ -69,13 +69,15 @@ final class RepositoryStore: ObservableObject {
     /// a screen can never cancel it. A second request for the same source reuses the running one.
     private var refreshTasks: [UUID: Task<Void, Never>] = [:]
     private var lastAutoRefresh: Date?
-    private let indexURL: URL
+    private let index: IndexFile<Repository>
 
     init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0], refreshesOnLaunch: Bool = true) {
         let folder = documents.appendingPathComponent("Sources", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        indexURL = folder.appendingPathComponent("sources.json")
-        repositories = load().map { repo in
+        index = IndexFile(url: folder.appendingPathComponent("sources.json"))
+        let saved = index.load() ?? []
+        StorageReports.shared.loaded("sources", index)
+        repositories = saved.map { repo in
             // Older builds stored a cancelled fetch as an error; that was never a real failure.
             var repo = repo
             if let error = repo.lastError, Self.looksLikeCancellation(error) { repo.lastError = nil }
@@ -149,8 +151,9 @@ final class RepositoryStore: ObservableObject {
             id: UUID(), url: url, name: parsed.name, subtitle: parsed.subtitle, iconURL: parsed.iconURL,
             website: parsed.website, apps: parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date()
         )
+        // "Added" only once it is written.
+        try index.save(repositories + [repo])
         withAnimation(animation) { repositories.append(repo) }
-        save()
         AppLog.info("Added source \(repo.name) (\(url.absoluteString)), \(repo.apps.count) apps")
         return repo
     }
@@ -158,9 +161,9 @@ final class RepositoryStore: ObservableObject {
     func remove(_ id: UUID) {
         guard let index = repositories.firstIndex(where: { $0.id == id }) else { return }
         let repo = repositories[index]
+        guard save(repositories.filter { $0.id != id }) else { return }
         for (key, task) in downloadTasks where key.hasPrefix(id.uuidString) { task.cancel() }
         repositories.remove(at: index)
-        save()
         AppLog.info("Removed source \(repo.name)")
     }
 
@@ -175,7 +178,7 @@ final class RepositoryStore: ObservableObject {
         guard Self.canMove(from: offsets, to: destination, snapshot: snapshot,
                            current: repositories.map(\.id), deleting: deleting) else { return }
         repositories.move(fromOffsets: offsets, toOffset: destination)
-        save()
+        save(repositories)
     }
 
     // MARK: Refresh
@@ -265,7 +268,7 @@ final class RepositoryStore: ObservableObject {
             }
             // Cancelled twice: no result. Keep the last good data and say nothing.
         }
-        save()
+        save(repositories)
     }
 
     private enum FetchOutcome {
@@ -459,18 +462,15 @@ final class RepositoryStore: ObservableObject {
 
     // MARK: Persistence
 
-    private func load() -> [Repository] {
-        guard let data = try? Data(contentsOf: indexURL) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([Repository].self, from: data)) ?? []
-    }
-
-    private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(repositories) {
-            try? data.write(to: indexURL, options: .atomic)
+    /// False, and reported, when it couldn't be written.
+    @discardableResult
+    private func save(_ list: [Repository]) -> Bool {
+        do {
+            try index.save(list)
+            return true
+        } catch {
+            StorageReports.shared.couldNotSave("sources", error)
+            return false
         }
     }
 }

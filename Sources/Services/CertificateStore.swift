@@ -31,11 +31,13 @@ final class CertificateStore: ObservableObject {
     private let root: URL
     private let defaults: UserDefaults
     private let activeKey = "certificates.activeID"
+    private let index: IndexFile<CertificateRecord>
 
     init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
          defaults: UserDefaults = .standard) {
         self.defaults = defaults
         root = documents.appendingPathComponent("Certificates", isDirectory: true)
+        index = IndexFile(url: root.appendingPathComponent("index.json"), pretty: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         if let raw = defaults.string(forKey: activeKey) {
             activeID = UUID(uuidString: raw)
@@ -53,7 +55,6 @@ final class CertificateStore: ObservableObject {
     func folder(for id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
     func p12URL(for id: UUID) -> URL { folder(for: id).appendingPathComponent("certificate.p12") }
     func profileURL(for id: UUID) -> URL { folder(for: id).appendingPathComponent("embedded.mobileprovision") }
-    private var indexURL: URL { root.appendingPathComponent("index.json") }
     private func keychainAccount(_ id: UUID) -> String { "p12-\(id.uuidString)" }
 
     func password(for id: UUID) -> String? { Keychain.load(account: keychainAccount(id)) }
@@ -61,7 +62,14 @@ final class CertificateStore: ObservableObject {
     // MARK: Loading
 
     func reload() {
-        let records = loadIndex()
+        let found = index.load()
+        StorageReports.shared.loaded("certificates", index)
+        // Can't be opened right now: what is on screen, and which one is the default, stay as they are.
+        guard var records = found else { return }
+        if case .damaged = index.problem {
+            records += rebuilt(except: Set(records.map(\.id)))
+            save(records.map(makeCertificate))
+        }
         certificates = records.map(makeCertificate)
         if activeID == nil || !certificates.contains(where: { $0.id == activeID }) {
             setActive(certificates.first?.id)
@@ -76,19 +84,34 @@ final class CertificateStore: ObservableObject {
         )
     }
 
-    private func loadIndex() -> [CertificateRecord] {
-        guard let data = try? Data(contentsOf: indexURL) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([CertificateRecord].self, from: data)) ?? []
+    /// Records for pairs whose entry in a damaged list couldn't be read. Their files and passwords are
+    /// still here; only the name they were given is lost.
+    private func rebuilt(except known: Set<UUID>) -> [CertificateRecord] {
+        let folders = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        return folders.compactMap { folder -> CertificateRecord? in
+            guard let id = UUID(uuidString: folder.lastPathComponent), !known.contains(id),
+                  let p12 = try? Data(contentsOf: p12URL(for: id)), let profileData = try? Data(contentsOf: profileURL(for: id)) else { return nil }
+            let profile = try? ProfileParser.parse(data: profileData)
+            let created = (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+            var record = CertificateRecord(id: id, nickname: profile?.name ?? "Recovered certificate", dateAdded: created ?? Date(),
+                                           signingCertificate: nil, matchesProfile: nil)
+            if case .valid(let der, let summary) = P12Inspector.inspect(data: p12, password: password(for: id) ?? "") {
+                record.signingCertificate = summary
+                record.matchesProfile = profile.flatMap { $0.developerCertificates.isEmpty ? nil : $0.containsCertificate(der) }
+            }
+            return record
+        }.sorted { $0.dateAdded < $1.dateAdded }
     }
 
-    private func saveIndex() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted]
-        if let data = try? encoder.encode(certificates.map(\.record)) {
-            try? data.write(to: indexURL, options: .atomic)
+    /// False, and reported, when it couldn't be written.
+    @discardableResult
+    private func save(_ list: [Certificate]) -> Bool {
+        do {
+            try index.save(list.map(\.record))
+            return true
+        } catch {
+            StorageReports.shared.couldNotSave("certificates", error)
+            return false
         }
     }
 
@@ -144,9 +167,16 @@ final class CertificateStore: ObservableObject {
             warning = "Saved, but the password couldn't be stored in the Keychain."
         }
 
+        // It exists once the list that names it is written.
         let certificate = makeCertificate(record)
+        do {
+            try index.save(certificates.map(\.record) + [record])
+        } catch {
+            try? fm.removeItem(at: folder(for: record.id))
+            Keychain.delete(account: keychainAccount(record.id))
+            throw CertificateImportError.fileWrite(error.localizedDescription)
+        }
         certificates.append(certificate)
-        saveIndex()
         if activeID == nil || certificates.count == 1 { setActive(record.id) }
         return CertificateImportResult(certificate: certificate, warning: warning)
     }
@@ -167,22 +197,26 @@ final class CertificateStore: ObservableObject {
         }
         Keychain.save(password, account: keychainAccount(id))
         certificates[index].hasPassword = true
-        saveIndex()
+        save(certificates)
     }
 
     func rename(_ id: UUID, to nickname: String) {
         let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let index = certificates.firstIndex(where: { $0.id == id }) else { return }
-        certificates[index].record.nickname = trimmed
-        saveIndex()
+        var renamed = certificates
+        renamed[index].record.nickname = trimmed
+        if save(renamed) { certificates = renamed }
     }
 
-    func delete(_ id: UUID) {
+    /// The list is written before the files go, so a certificate is never listed without them.
+    @discardableResult
+    func delete(_ id: UUID) -> Bool {
+        guard certificates.contains(where: { $0.id == id }), save(certificates.filter { $0.id != id }) else { return false }
         try? fm.removeItem(at: folder(for: id))
         Keychain.delete(account: keychainAccount(id))
         certificates.removeAll { $0.id == id }
-        saveIndex()
         if activeID == id { setActive(certificates.first?.id) }
+        return true
     }
 
     // MARK: Stage 1 migration
@@ -192,7 +226,7 @@ final class CertificateStore: ObservableObject {
         let legacy = documents.appendingPathComponent("Certs", isDirectory: true)
         let p12 = legacy.appendingPathComponent("cert.p12")
         let prov = legacy.appendingPathComponent("profile.mobileprovision")
-        guard !fm.fileExists(atPath: indexURL.path),
+        guard !fm.fileExists(atPath: index.url.path),
               let p12Data = try? Data(contentsOf: p12),
               let profileData = try? Data(contentsOf: prov) else { return }
 
@@ -211,11 +245,8 @@ final class CertificateStore: ObservableObject {
         } catch { return }
         if !password.isEmpty { Keychain.save(password, account: keychainAccount(id)) }
 
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode([record]) {
-            try? data.write(to: indexURL, options: .atomic)
-        }
+        // The old pair stays until the new list is written.
+        guard (try? index.save([record])) != nil else { return }
         try? fm.removeItem(at: legacy)
         Keychain.delete(account: "p12password")
         setActive(id)

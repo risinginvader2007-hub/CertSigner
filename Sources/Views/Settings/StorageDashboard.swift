@@ -351,6 +351,7 @@ struct StorageCategoryView: View {
         withAnimation(DeleteMotion.collapse) {
             for entry in items { remove(entry, quiet: true) }
         }
+        guard StorageReports.shared.messages.isEmpty else { return refresh() } // it says what couldn't be deleted
         Haptics.impact(.light)
         toasts.show("Freed \(StorageService.format(freed))", kind: .success)
         refresh()
@@ -368,13 +369,11 @@ struct StorageCategoryView: View {
             }
         case .imports:
             guard let app = library.apps.first(where: { $0.id.uuidString == entry.key }) else { return }
-            library.delete(app)
-            if !quiet { toasts.show("Deleted \(app.name)", kind: .success) }
+            if library.delete(app), !quiet { toasts.show("Deleted \(app.name)", kind: .success) }
         case .certificates:
             guard let id = UUID(uuidString: entry.key) else { return }
             let name = certificates.certificates.first { $0.id == id }?.displayName ?? entry.name
-            certificates.delete(id)
-            if !quiet { toasts.show("Deleted \(name)", kind: .success) }
+            if certificates.delete(id), !quiet { toasts.show("Deleted \(name)", kind: .success) }
         case .logs:
             if entry.urls.first?.standardizedFileURL == AppLog.fileURL.standardizedFileURL {
                 AppLog.clear()

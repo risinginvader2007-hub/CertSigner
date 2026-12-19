@@ -79,6 +79,12 @@ struct RootView: View {
                     .sheetChrome()
             }
             .onOpenURL { url in handleIncoming(url) }
+            .onReceive(StorageReports.shared.$messages) { _ in
+                Task {
+                    let messages = StorageReports.shared.take()
+                    if !messages.isEmpty { toasts.show(messages.joined(separator: "\n"), kind: .warning, duration: 7) }
+                }
+            }
             .task { await PrismOptics.prewarm() }
             .task {
                 try? await Task.sleep(nanoseconds: 900_000_000)

@@ -110,7 +110,7 @@ struct CertificatesView: View {
     private func delete(_ certificate: Certificate) {
         guard deletePhases[certificate.id] == nil else { return }
         DeleteMotion.run(reduceMotion: reduceMotion, setPhase: { deletePhases[certificate.id] = $0 }) {
-            certificates.delete(certificate.id)
+            guard certificates.delete(certificate.id) else { return }
             toasts.show("Removed \(certificate.displayName)", kind: .success)
         }
     }

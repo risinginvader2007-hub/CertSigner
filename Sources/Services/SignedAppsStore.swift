@@ -10,11 +10,13 @@ final class SignedAppsStore: ObservableObject {
     private let fm = FileManager.default
     private let root: URL
     private let defaults: UserDefaults
+    private let index: IndexFile<SignedApp>
 
     init(documents: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
          defaults: UserDefaults = .standard) {
         self.defaults = defaults
         root = documents.appendingPathComponent("Signed", isDirectory: true)
+        index = IndexFile(url: root.appendingPathComponent("index.json"), pretty: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         // Deletions whose Undo window was still open when the app quit: finish them now.
         for id in pendingDeleteIDs { try? fm.removeItem(at: folder(for: id)) }
@@ -29,14 +31,12 @@ final class SignedAppsStore: ObservableObject {
 
     func folder(for id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
     func ipaURL(for app: SignedApp) -> URL { folder(for: app.id).appendingPathComponent(app.fileName) }
-    private var indexURL: URL { root.appendingPathComponent("index.json") }
 
     func load() {
-        guard let data = try? Data(contentsOf: indexURL) else { apps = []; return }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let records = ((try? decoder.decode([SignedApp].self, from: data)) ?? [])
-            .filter { fm.fileExists(atPath: ipaURL(for: $0).path) }
+        let found = index.load()
+        StorageReports.shared.loaded("signed apps", index)
+        // Can't be opened right now: what is on screen stays.
+        guard let records = found?.filter({ fm.fileExists(atPath: ipaURL(for: $0).path) }) else { return }
         var loaded: [UUID: UIImage] = [:]
         for app in records {
             if let icon = app.iconFileName,
@@ -48,15 +48,16 @@ final class SignedAppsStore: ObservableObject {
         icons = loaded
     }
 
-    private func save() {
-        try? save(apps)
-    }
-
-    private func save(_ records: [SignedApp]) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted]
-        try encoder.encode(records).write(to: indexURL, options: .atomic)
+    /// Writes the new list, then shows it. False, and reported, when it couldn't be written.
+    private func commit(_ records: [SignedApp]) -> Bool {
+        do {
+            try index.save(records)
+        } catch {
+            StorageReports.shared.couldNotSave("signed apps", error)
+            return false
+        }
+        apps = records
+        return true
     }
 
     /// Creates an empty folder for a signing job and returns its id + folder.
@@ -85,7 +86,7 @@ final class SignedAppsStore: ObservableObject {
             }
         }
         let records = [record] + apps
-        do { try save(records) }
+        do { try index.save(records) }
         catch { throw SigningError.package("Couldn't save the signed app record: \(error.localizedDescription)") }
         if let icon = record.iconFileName {
             icons[app.id] = UIImage(contentsOfFile: folder(for: app.id).appendingPathComponent(icon).path)
@@ -93,11 +94,12 @@ final class SignedAppsStore: ObservableObject {
         apps = records
     }
 
-    func delete(_ app: SignedApp) {
+    @discardableResult
+    func delete(_ app: SignedApp) -> Bool {
+        guard commit(apps.filter { $0.id != app.id }) else { return false }
         try? fm.removeItem(at: folder(for: app.id))
-        apps.removeAll { $0.id == app.id }
         icons[app.id] = nil
-        save()
+        return true
     }
 
     // MARK: Delete with Undo
@@ -115,9 +117,8 @@ final class SignedAppsStore: ObservableObject {
     func removeForUndo(_ app: SignedApp) -> PendingDeletion? {
         guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return nil }
         let pending = PendingDeletion(app: apps[index], index: index, icon: icons[app.id])
-        apps.remove(at: index)
+        guard commit(apps.filter { $0.id != app.id }) else { return nil }
         icons[app.id] = nil
-        save()
         pendingDeleteIDs.append(app.id)
         return pending
     }
@@ -126,9 +127,10 @@ final class SignedAppsStore: ObservableObject {
     func restore(_ pending: PendingDeletion) {
         guard !apps.contains(where: { $0.id == pending.app.id }),
               fm.fileExists(atPath: ipaURL(for: pending.app).path) else { return }
-        apps.insert(pending.app, at: min(pending.index, apps.count))
+        var records = apps
+        records.insert(pending.app, at: min(pending.index, records.count))
+        guard commit(records) else { return }
         icons[pending.app.id] = pending.icon
-        save()
         pendingDeleteIDs.removeAll { $0 == pending.app.id }
     }
 

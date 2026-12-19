@@ -175,7 +175,7 @@ struct CertificateDetails: View {
         let id = certificate.id
         let name = certificate.displayName
         RowDeleteRequests.shared.request(id) {
-            withAnimation(DeleteMotion.collapse) { store.delete(id) }
+            guard withAnimation(DeleteMotion.collapse, { store.delete(id) }) else { return }
             toastCenter.show("Removed \(name)", kind: .success)
         }
     }

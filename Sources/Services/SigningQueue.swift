@@ -71,7 +71,7 @@ final class SigningQueue: ObservableObject {
     private let library: LibraryStore
     private let signedApps: SignedAppsStore
     private let toasts: ToastCenter
-    private let indexURL: URL
+    private let index: IndexFile<SigningTask>
     private let logFolder: URL?
     private let runWorker: SigningWorkerRun
     private let automaticallyProcesses: Bool
@@ -93,10 +93,12 @@ final class SigningQueue: ObservableObject {
         let folder = (documents ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
             .appendingPathComponent("Signing", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        indexURL = folder.appendingPathComponent("queue.json")
+        index = IndexFile(url: folder.appendingPathComponent("queue.json"))
         logFolder = documents == nil ? nil : folder
 
-        tasks = load().map { task in
+        let saved = index.load() ?? []
+        StorageReports.shared.loaded("signing queue", index)
+        tasks = saved.map { task in
             var task = task
             if task.status == .running {
                 task.status = .failed
@@ -104,7 +106,7 @@ final class SigningQueue: ObservableObject {
             }
             return task
         }
-        save()
+        if tasks != saved { save() }
         scheduleProcessing()
     }
 
@@ -358,18 +360,8 @@ final class SigningQueue: ObservableObject {
 
     // MARK: Persistence
 
-    private func load() -> [SigningTask] {
-        guard let data = try? Data(contentsOf: indexURL) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([SigningTask].self, from: data)) ?? []
-    }
-
+    /// A job still runs when the list can't be written: it only won't survive a restart, which is reported.
     private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(tasks) {
-            try? data.write(to: indexURL, options: .atomic)
-        }
+        do { try index.save(tasks) } catch { StorageReports.shared.couldNotSave("signing queue", error) }
     }
 }
