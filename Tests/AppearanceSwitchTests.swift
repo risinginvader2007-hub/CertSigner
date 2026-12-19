@@ -13,7 +13,7 @@ final class AppearanceSwitchTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
         window.windowLevel = .alert + 1
-        window.rootViewController = UIHostingController(rootView: Prism.groundSolid.ignoresSafeArea())
+        window.rootViewController = UIHostingController(rootView: Prism.ground.ignoresSafeArea())
         window.isHidden = false
         window.layoutIfNeeded()
         return window
@@ -38,7 +38,7 @@ final class AppearanceSwitchTests: XCTestCase {
     }
 
     private func assertDraws(_ style: UIUserInterfaceStyle, _ window: UIWindow, _ message: String, line: UInt = #line) throws {
-        let expected = RGBA(Prism.groundSolid, traits: UITraitCollection(userInterfaceStyle: style)), now = try drawn(window)
+        let expected = RGBA(Prism.ground, traits: UITraitCollection(userInterfaceStyle: style)), now = try drawn(window)
         XCTAssertLessThan(abs(now.r - expected.r) + abs(now.g - expected.g) + abs(now.b - expected.b), 0.05, message, line: line)
     }
 

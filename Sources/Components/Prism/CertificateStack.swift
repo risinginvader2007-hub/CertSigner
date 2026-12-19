@@ -220,7 +220,7 @@ struct CertificateStack<Actions: View>: View {
         let mine = flight
         Task { @MainActor in
             // Overtaken by another tap: that one carries every card to its place.
-            func step(after milliseconds: Int, _ animation: Animation, _ change: () -> Void) async {
+            @MainActor func step(after milliseconds: Int, _ animation: Animation, _ change: () -> Void) async {
                 if milliseconds > 0 { try? await Task.sleep(for: .milliseconds(milliseconds)) }
                 guard mine == flight else { return }
                 withAnimation(animation, change)

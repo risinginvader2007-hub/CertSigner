@@ -48,7 +48,7 @@ final class StorageServiceTests: XCTestCase {
         XCTAssertNotEqual(StorageService.format(6_700_000), "Empty")
         XCTAssertEqual(StorageCategory.signed.countText(1), "1 app")
         XCTAssertEqual(StorageCategory.signed.countText(3), "3 apps")
-        XCTAssertEqual(Set(StorageCategory.allCases.map { "\($0.color)" }).count, 5, "five distinct colours")
+        XCTAssertEqual(Set(StorageCategory.allCases.map(\.weight)).count, 5, "five shades that can be told apart")
     }
 
     func testDeviceCapacityIsReadable() {

@@ -258,7 +258,7 @@ private struct SignAppForm: View {
         if let certificate {
             HStack(spacing: Space.x3) {
                 VStack(alignment: .leading, spacing: 2) {
-                    (Text("Signs with ").foregroundStyle(Prism.ink2) + Text(certificate.displayName).fontWeight(.semibold).foregroundStyle(Prism.ink)).prismText(.detail)
+                    Text("Signs with \(Text(certificate.displayName).fontWeight(.semibold).foregroundStyle(Prism.ink))").prismText(.detail).foregroundStyle(Prism.ink2)
                     if certificate.id != certificates.activeID {
                         Text("This app only \u{00B7} the default stays \(certificates.active?.displayName ?? "unset")").prismText(.caption).foregroundStyle(Prism.ink2)
                     }

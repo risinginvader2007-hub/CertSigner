@@ -286,7 +286,7 @@ final class SigningJob: ObservableObject {
     private(set) var lastSignerActivity: TimeInterval?
 
     /// The highest progress the worker can report before the result is committed.
-    static let uncommittedCeiling = 0.99
+    nonisolated static let uncommittedCeiling = 0.99
 
     /// Preparing and signing can't be measured, so screens show that they are working, never a percentage.
     var isProgressEstimated: Bool { isRunning && step.map { !$0.isMeasured } ?? false }
