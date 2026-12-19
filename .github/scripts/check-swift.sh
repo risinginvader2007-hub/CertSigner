@@ -14,7 +14,7 @@ bridge=(-import-objc-header Sources/Bridging/CertSigner-Bridging-Header.h -Xcc -
 app=$(find Sources MotionLab/Core MotionLab/UI -name "*.swift" ! -name PrismSigningInstrument.swift)
 failed=0
 echo "== app (debug)"
-xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -Onone -enable-testing -emit-module -experimental-skip-non-inlinable-function-bodies \
+xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -Onone -enable-testing -emit-module \
   -module-name CertSigner -emit-module-path "$out/CertSigner.swiftmodule" $app >"$out/module.log" 2>&1 || grep "error:" "$out/module.log"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -typecheck -module-name CertSigner $app || failed=1
 echo "== app (release)"
@@ -25,7 +25,7 @@ if [ -f "$out/CertSigner.swiftmodule" ]; then
   xcrun swiftc "${common[@]}" "${xc[@]}" -Xcc -IVendor/ZSignBridge -D DEBUG -typecheck -module-name CertSignerTests $(find Tests MotionLab/Tests -name "*.swift") || failed=1
   echo "== ui tests"
   xcrun swiftc "${common[@]}" "${xc[@]}" -D DEBUG -typecheck -module-name CertSignerUITests $(find UITests -name "*.swift") || failed=1
-else echo "error: the app's module couldn't be made, so the tests weren't checked"; failed=1; fi
+else tail -20 "$out/module.log"; echo "error: the app's module couldn't be made, so the tests weren't checked"; failed=1; fi
 echo "== shaders"
 for f in $(git ls-files "*.metal"); do xcrun -sdk iphonesimulator metal -std=metal3.2 -mios-simulator-version-min=26.0 -c "$f" -o "$out/shader.air" || failed=1; done
 exit $failed

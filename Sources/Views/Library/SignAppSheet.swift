@@ -341,7 +341,7 @@ private struct SignAppForm: View {
                 if !issues.isEmpty {
                     PrismGroup(hasErrors ? "What to fix" : "Good to know") {
                         ForEach(errors) { checkLine(.fail, $0.message, nil) }
-                        ForEach(warnings) { checkLine(.warning, $0.message, nil) }
+                        ForEach(warnings) { checkLine(.unknown, $0.message, nil) }
                     }
                 }
                 PrismGroup("Every check", note: certificate?.displayName) {
