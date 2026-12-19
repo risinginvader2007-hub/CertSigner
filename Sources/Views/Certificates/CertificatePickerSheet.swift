@@ -76,11 +76,15 @@ extension View {
 
 // MARK: - Certificate picker sheet
 
-/// Choosing a certificate (Home, Review & Sign, Settings): one row each. A tap picks it and closes.
+/// Choosing a certificate for one app: those that can sign, one row each, and the way to add another. A
+/// tap picks it and closes.
 struct CertificatePickerSheet: View {
-    var title = "Choose a certificate"
+    var title = "Choose a Certificate"
+    var reason: String? = "Choose one for this app. The default doesn\u{2019}t change."
     let selectedID: UUID?
     var playsSelectionHaptic = true
+    /// Adds another instead. Without it the row isn't there.
+    var onAdd: (() -> Void)?
     let onSelect: (UUID) -> Void
 
     @EnvironmentObject private var certificates: CertificateStore
@@ -88,48 +92,53 @@ struct CertificatePickerSheet: View {
     @Environment(\.prismAccent) private var accent
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                AdaptiveRow(alignment: .firstTextBaseline) {
-                    Text(title)
-                        .prismText(.heading)
-                        .foregroundStyle(Prism.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    Button("Done") { dismiss() }.buttonStyle(.app(.text)).accessibilityHint("Closes without changing anything")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let reason {
+                        Text(reason).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true).onGround()
+                    }
+                    PrismRows {
+                        ForEach(certificates.signable) { row($0) }
+                        if let onAdd {
+                            Button {
+                                onAdd()
+                                dismiss()
+                            } label: {
+                                PrismRow("Add Certificate", systemImage: "plus") { PrismChevron() }
+                            }
+                            .buttonStyle(RowPressStyle())
+                        }
+                    }
                 }
-                .padding(.bottom, Space.x2)
-                PrismGroup {
-                    ForEach(certificates.certificates) { row($0) }
-                }
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x2)
             }
-            .padding(.horizontal, Space.x6)
-            .padding(.top, Space.x8)
-            .padding(.bottom, Space.x6)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .prismBars()
         .prismSheetSurface()
         .presentationDetents([.medium, .large])
         .accessibilityAction(.escape) { dismiss() }
     }
 
     private func row(_ certificate: Certificate) -> some View {
-        let selected = certificate.id == selectedID
+        let selected = certificate.id == selectedID, isDefault = certificate.id == certificates.activeID
         return Button {
-            guard certificates.certificates.contains(where: { $0.id == certificate.id }) else { return }
+            guard certificates.signable.contains(where: { $0.id == certificate.id }) else { return }
             if playsSelectionHaptic { Haptics.impact(.light) }
             onSelect(certificate.id)
             dismiss()
         } label: {
-            CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone, chipWidth: 64) {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(accent.text)
-                    .opacity(selected ? 1 : 0)
+            CertificateRow(certificate, detail: certificate.validityLine + (isDefault ? " \u{00B7} default" : ""), tone: certificate.validityTone, chipWidth: 96) {
+                if selected { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(accent.text) } else { PrismChevron() }
             }
         }
         .buttonStyle(RowPressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(certificate.displayName), \(certificate.typeAndExpiry)")
+        .accessibilityLabel("\(certificate.displayName), \(certificate.typeAndExpiry)\(isDefault ? ", default" : "")")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

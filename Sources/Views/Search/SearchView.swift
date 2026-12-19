@@ -51,22 +51,25 @@ struct SearchView: View {
                             .padding(.top, Space.x6)
                     }
                     if !apps.isEmpty {
-                        section("In your library") {
+                        section("Signed apps", count: apps.count) {
                             ForEach(apps) { app in appRow(app) { PrismChevron() } }
                         }
                     }
                     if !found.isEmpty {
-                        section("Certificates") {
+                        section("Certificates", count: found.count) {
                             ForEach(found) { certificate in
                                 NavigationLink { CertificateDetailView(certificateID: certificate.id) } label: {
-                                    CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone)
+                                    CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone) { PrismChevron() }
                                 }
                                 .buttonStyle(RowPressStyle())
                             }
                         }
                     }
                     if !entries.isEmpty {
-                        section("In your sources") { SourceAppRows(entries: entries, showsSource: true, highlight: trimmed) }
+                        VStack(alignment: .leading, spacing: 0) {
+                            PrismGroupTitle("In your sources", note: "\(entries.count)")
+                            SourceAppRows(entries: entries, showsSource: true, highlight: trimmed)
+                        }
                     }
                 }
                 .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: trimmed.isEmpty)
@@ -81,11 +84,8 @@ struct SearchView: View {
         .prismBars()
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PrismSectionHeader(title)
-            content()
-        }
+    private func section<Content: View>(_ title: String, count: Int? = nil, @ViewBuilder content: () -> Content) -> some View {
+        PrismGroup(title, note: count.map { "\($0)" }, content: content)
     }
 
     private func appRow<Trailing: View>(_ app: SignedApp, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -102,9 +102,6 @@ struct SearchView: View {
     private func detail(_ app: SignedApp) -> Text {
         // A match on the bundle ID alone has to show what matched.
         if !trimmed.isEmpty, !app.name.localizedCaseInsensitiveContains(trimmed) { return Text(app.bundleID) }
-        guard !app.isExpired(), !app.needsAttention(), app.expiresAt != nil else {
-            return Text(app.lifeLine()).foregroundStyle(app.isExpired() ? Prism.ink2 : Prism.warn)
-        }
-        return Text("Opens until \(app.stopDay())")
+        return Text(app.stopLine()).foregroundStyle(app.isExpired() || app.needsAttention() ? Prism.signal : Prism.ink2)
     }
 }

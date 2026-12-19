@@ -90,7 +90,7 @@ jobs:
           P=CertSigner.xcodeproj/project.pbxproj
           for f in SigningMotionSession.swift PrismMotion.swift PrismPressStyle.swift PrismTransition.swift \
                    SigningPresentation.swift ProgressCurve.swift Interaction.swift \
-                   PrismMaterials.swift PrismCertificateCard.swift PrismSigningArc.swift CoverArt.swift PrismOptics.metal PrismOpticsTests.swift \
+                   PrismMaterials.swift PrismCertificateCard.swift LineFigure.swift LibraryTimeline.swift SourceImport.swift PrismOptics.metal PrismOpticsTests.swift \
                    InteractionTests.swift SigningMotionTests.swift InstallCancellationTests.swift \
                    SigningQueueTests.swift PrismScreenshotTests.swift PrismFlowMotionTests.swift PrismLayoutTests.swift; do
             grep -q "$f" "$P" || { echo "::error::$f is not in the generated project"; exit 1; }

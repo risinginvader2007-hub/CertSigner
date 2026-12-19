@@ -21,9 +21,9 @@ struct AppIconView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                LinearGradient(colors: CoverArt.tile(for: name), startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: NameHue.tile(name), startPoint: .top, endPoint: .bottom)
                 Text(initial)
-                    .font(.system(size: size * 0.46, weight: .semibold).width(Prism.Typeface.wide))
+                    .font(.system(size: size * 0.46, weight: .semibold).width(Prism.Typeface.heading))
                     .foregroundStyle(Prism.coverInk)
             }
         }
@@ -32,5 +32,16 @@ struct AppIconView: View {
         .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
         .accessibilityHidden(true)
+    }
+}
+
+/// A hue that belongs to a name: the same one every time.
+enum NameHue {
+    static func hue(_ name: String) -> Double {
+        Double(name.unicodeScalars.reduce(0) { $0 + Int($1.value) } * 47 % 360) / 360
+    }
+
+    static func tile(_ name: String) -> [Color] {
+        [Color(hue: hue(name), saturation: 0.56, brightness: 0.58), Color(hue: hue(name), saturation: 0.62, brightness: 0.38)]
     }
 }

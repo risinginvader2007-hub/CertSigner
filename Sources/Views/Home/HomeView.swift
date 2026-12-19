@@ -13,9 +13,7 @@ struct HomeView: View {
     @EnvironmentObject private var toasts: ToastCenter
     @EnvironmentObject private var queue: SigningQueue
 
-    @State private var showPicker = false
     @State private var showCertificatePicker = false
-    @State private var quickSignPick = false
     @State private var dropTargeted = false
     @State private var path: [HomeRoute] = []
     @State private var stage = CertificateStage()
@@ -27,11 +25,10 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var active: Certificate? { certificates.active }
-    private var paused: Bool { active?.status() == .expired }
-    private var title: String {
-        guard active != nil else { return "Add your certificate" }
-        return paused ? "Signing paused" : "Ready to sign"
-    }
+    private var canSign: Bool { active?.canSign() ?? false }
+    /// Another one that could sign while the default can't.
+    private var another: Certificate? { canSign ? nil : certificates.signable.first }
+    private var title: String { canSign ? "Ready to sign" : another != nil ? "Pick a certificate" : "Add a certificate" }
 
     var body: some View {
         // Path-based, so a pushed screen doesn't depend on a link that stays alive while the
@@ -41,7 +38,7 @@ struct HomeView: View {
                 // One place to bring files to: a drop lands anywhere on the certificates or under them.
                 VStack(alignment: .leading, spacing: 0) {
                     // Over what is under it: a card drawn out of the stack passes above the keys.
-                    certificate.prismEdge().zIndex(1)
+                    certificate.zIndex(1)
                     CertificateStageContent(stage: stage) { screen }
                 }
                 .contentShape(Rectangle())
@@ -76,19 +73,8 @@ struct HomeView: View {
                         .prismZoomDestination(.appIcon(id), namespace: zoom, enabled: !reduceMotion)
                 }
             }
-            .sheet(isPresented: $showPicker) {
-                DocumentPicker(
-                    contentTypes: [.item],
-                    onPick: { url in
-                        showPicker = false
-                        importPicked(url)
-                    },
-                    onCancel: { showPicker = false }
-                )
-                .ignoresSafeArea()
-            }
             .sheet(isPresented: $showCertificatePicker) {
-                CertificatePickerSheet(selectedID: certificates.activeID, playsSelectionHaptic: false) { id in
+                CertificatePickerSheet(title: "Switch Certificate", reason: nil, selectedID: certificates.activeID, playsSelectionHaptic: false) { id in
                     if certificates.activateFromUI(id) { Haptics.success() }
                 }
                 .sheetChrome()
@@ -100,28 +86,28 @@ struct HomeView: View {
     /// Everything under the certificates.
     private var screen: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if typeSize.isAccessibilitySize && certificates.certificates.count > 1 {
+            if typeSize.isAccessibilitySize && certificates.signable.count > 1 {
                 // Large text leaves no room to stack them.
-                Button("Switch Certificate") { showCertificatePicker = true }
-                    .buttonStyle(.app(.text))
+                Button { showCertificatePicker = true } label: { Label("Switch Certificate", systemImage: "person.text.rectangle") }
+                    .buttonStyle(.app(.secondary))
                     .padding(.top, Space.x3)
             } else if certificates.certificates.count > Self.stackLimit {
                 // The rest of a large collection is one level down, where every card has its place.
-                Button { path.append(.certificates) } label: { PrismMoreLabel(title: "All \(certificates.certificates.count) certificates") }
+                Button { path.append(.certificates) } label: { PrismMoreLabel(title: "All \(certificates.certificates.count) certificates", showsChevron: true) }
                     .buttonStyle(.plain)
-                    .padding(.top, Space.x2)
+                    .frame(maxWidth: .infinity, minHeight: Prism.Metrics.minTarget)
+                    .padding(.top, Space.x1)
             }
+            explanation
             keys
                 .scaleEffect(dropTargeted && !reduceMotion ? 1.02 : 1)
                 .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: dropTargeted)
-                .prismEdge()
-                .padding(.top, certificates.certificates.count > Self.stackLimit ? Space.x2 : 26)
+                .padding(.top, certificates.certificates.count > Self.stackLimit ? Space.x1 : Space.x4)
             if let transfer = library.transfer {
                 importing(transfer)
-                    .padding(.top, Space.x6)
+                    .padding(.top, Space.x4)
                     .transition(.opacity)
             }
-            explanation
             signing
             attention
             recentlySigned
@@ -142,25 +128,26 @@ struct HomeView: View {
 
     @ViewBuilder
     private var certificate: some View {
-        if active != nil {
-            CertificateStack(certificates: certificates.certificates, activeID: certificates.activeID, peek: 66, limit: typeSize.isAccessibilitySize ? 1 : Self.stackLimit,
+        if let front = active ?? certificates.certificates.first {
+            CertificateStack(certificates: certificates.certificates, activeID: front.id, limit: typeSize.isAccessibilitySize ? 1 : Self.stackLimit,
                              open: stage.openness(reduceMotion: reduceMotion), isHeld: stage.shown != nil, isLive: path.isEmpty) { certificate in
                 // Signs the next apps. What is being signed, or was, keeps the certificate it was given.
                 if certificates.activateFromUI(certificate.id) { Haptics.selection() }
+                // One that can't sign never becomes the default. It can be looked at.
+                else if !certificate.canSign() { path.append(.certificate(certificate.id)) }
             } onOpen: {
+                Haptics.impact(.light)
                 stage.open($0.id, reduceMotion: reduceMotion)
             } actions: {
                 menu(for: $0)
             }
             .transition(.opacity)
         } else {
-            Button {
-                importer.showCertificateImport = true
-            } label: {
-                CertificateSlot(title: "Your certificate goes here", systemImage: "plus")
+            CertificateSlot("No certificate yet", message: "Add a .p12 and its provisioning profile to sign apps.") {
+                Button { importer.showCertificateImport = true } label: { Label("Add Certificate", systemImage: "plus") }
+                    .buttonStyle(.app(.primary, size: .medium))
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(PressableButtonStyle(scale: 0.985))
-            .accessibilityLabel("Add your certificate")
             .transition(.opacity)
         }
     }
@@ -175,11 +162,11 @@ struct HomeView: View {
         } label: {
             Label("Open", systemImage: "person.text.rectangle")
         }
-        if certificate.id != certificates.activeID {
+        if certificate.id != certificates.activeID, certificate.canSign() {
             Button {
                 if certificates.activateFromUI(certificate.id) { Haptics.selection() }
             } label: {
-                Label("Sign with This One", systemImage: "checkmark.seal")
+                Label("Make Default", systemImage: "checkmark.seal")
             }
         }
         Button { path.append(.certificates) } label: { Label("All Certificates", systemImage: "rectangle.stack") }
@@ -187,18 +174,8 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actions: some View {
-        Button {
-            path.append(.certificates)
-        } label: {
-            Image(systemName: "person.text.rectangle")
-        }
-        .accessibilityLabel("Certificates")
         Menu {
-            Button {
-                pick(quickSign: false)
-            } label: {
-                Label("Import from Files", systemImage: "square.and.arrow.down")
-            }
+            Button { importer.picking = IPAPick(quickSign: false) } label: { Label("Import from Files", systemImage: "square.and.arrow.down") }
             Button {
                 askingURL = true
             } label: {
@@ -207,8 +184,10 @@ struct HomeView: View {
             Button {
                 importer.showCertificateImport = true
             } label: {
-                Label("Add a Certificate", systemImage: "key")
+                Label("Add Certificate", systemImage: "key")
             }
+            Divider()
+            Button { path.append(.certificates) } label: { Label("All Certificates", systemImage: "rectangle.stack") }
         } label: {
             Image(systemName: "plus")
         }
@@ -217,66 +196,24 @@ struct HomeView: View {
 
     // MARK: Keys
 
-    @ViewBuilder
+    /// Two equal keys. The stack above shows which certificate signs; Quick Sign says it aloud.
     private var keys: some View {
-        if active == nil {
-            KeyPair {
-                Button {
-                    importer.showCertificateImport = true
-                } label: {
-                    Label("Choose Files", systemImage: "square.and.arrow.down")
-                }
-                .buttonStyle(.app(.primary))
-            } other: {
-                quickSignKey
-            }
-        } else if paused {
-            KeyPair {
-                Button {
-                    importer.showCertificateImport = true
-                } label: {
-                    Label(certificates.certificates.count > 1 ? "New Certificate" : "Import a New Certificate", systemImage: "square.and.arrow.down")
-                }
-                .buttonStyle(.app(.primary))
-            } other: {
-                if certificates.certificates.count > 1 {
-                    Button("Switch") { showCertificatePicker = true }
-                        .buttonStyle(.app(.secondary))
-                }
-            }
-        } else {
-            KeyPair {
-                Button {
-                    pick(quickSign: false)
-                } label: {
-                    Label("Import IPA", systemImage: "square.and.arrow.down")
-                }
-                .buttonStyle(.app(.primary))
+        KeyPair {
+            Button { importer.picking = IPAPick(quickSign: false) } label: { Label { Text("Import IPA") } icon: { KeySymbol.Import() } }
+                .buttonStyle(.app(.primary, alignment: .leading))
                 .accessibilityHint("Opens Files. You can also drop an IPA here.")
-            } other: {
-                quickSignKey
-            }
+        } other: {
+            Button(action: quickSign) { Label { Text("Quick Sign") } icon: { KeySymbol.QuickSign() } }
+                .buttonStyle(.app(.primary, alignment: .leading))
+                .accessibilityLabel(canSign ? "Quick Sign with \(active?.displayName ?? "")" : "Quick Sign")
+                .accessibilityHint(canSign ? "Pick an IPA and sign it right away with your defaults" : another != nil ? "Asks for another certificate first" : "Asks for a certificate first")
         }
     }
 
-    private var quickSignKey: some View {
-        Button {
-            guard active != nil else {
-                toasts.show("Quick Sign needs a certificate. Add yours first.", kind: .warning)
-                importer.showCertificateImport = true
-                return
-            }
-            pick(quickSign: true)
-        } label: {
-            Label("Quick Sign", systemImage: "checkmark.seal")
-        }
-        .buttonStyle(.app(.secondary))
-        .accessibilityHint(active == nil ? "Asks for your certificate first" : "Pick an IPA and sign it right away with your defaults")
-    }
-
-    private func pick(quickSign: Bool) {
-        quickSignPick = quickSign
-        showPicker = true
+    private func quickSign() {
+        Haptics.impact(.light)
+        guard !canSign else { return importer.picking = IPAPick(quickSign: true) }
+        importer.needCertificate(for: .quickSign, reason: active?.problemLine, hasAnother: another != nil)
     }
 
     private func importing(_ transfer: TransferState) -> some View {
@@ -287,34 +224,33 @@ struct HomeView: View {
                 .lineLimit(2)
             if let progress = transfer.progress { ProgressBar(progress: progress) } else { PrismWaitingBar() }
         }
+        .padding(Prism.Metrics.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .prismTile()
         .accessibilityElement(children: .combine)
     }
 
     // MARK: What it means
 
+    /// The default can't sign, or won't for long: what that means, and only what really fixes it.
     @ViewBuilder
     private var explanation: some View {
-        if active == nil {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("It takes two files and one password.").prismText(.say).foregroundStyle(Prism.ink)
-                fileLine("The .p12 file", "Your certificate and its private key. The key stays in this iPhone\u{2019}s Keychain.").padding(.top, Space.x4)
-                fileLine("The .mobileprovision file", "The profile that came with it. It lists the devices and apps it covers.").padding(.top, 18)
+        if let front = active ?? certificates.certificates.first, !canSign {
+            PrismNotice(front.canSign() || (active == nil && certificates.certificates.count > 1) ? "None of your certificates can sign" : front.problemLine ?? "",
+                        message: another != nil ? "Installed apps keep opening until their own date. To sign, choose a valid certificate."
+                                                : "No certificate here can sign. Installed apps keep opening until their own date.") {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { remedies }
+                    VStack(alignment: .leading, spacing: 10) { remedies }
+                }
+                .buttonStyle(.app(.secondary, size: .compact))
             }
-            .padding(.top, Space.x8)
-        } else if paused, let active {
-            PrismStatement("This certificate expired on \(active.expirationDate?.formatted(.dateTime.month(.wide).day()) ?? "an unknown day").",
-                           message: "Installed apps keep opening until their own date.")
-                .padding(.top, Space.x7)
+            .padding(.top, Space.x4)
+        } else if let active, active.status() == .expiringSoon, let days = active.daysLeft {
+            PrismNotice("This certificate expires \(days == 0 ? "today" : days == 1 ? "tomorrow" : "in \(days) days")",
+                        message: "Apps signed with it stop opening on their own date. Import its replacement before then.")
+                .padding(.top, Space.x4)
         }
-    }
-
-    private func fileLine(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.hair) {
-            Text(title).prismText(.row).foregroundStyle(Prism.ink)
-            Text(text).prismText(.detail).foregroundStyle(Prism.ink2)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Attention
@@ -331,55 +267,56 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var attention: some View {
-        if let app = attentionApp {
-            HStack(spacing: 14) {
-                Button {
-                    openAttention()
-                } label: {
-                    HStack(spacing: 14) {
-                        AppIconView(image: signedApps.icons[app.id], name: app.name, size: 52)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(app.name)
-                                .prismText(.heading)
-                                .foregroundStyle(Prism.ink)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.9)
-                            stops(app).prismText(.detail).foregroundStyle(Prism.ink2)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RowPressStyle())
-                .accessibilityHint("Opens Library showing what needs attention")
-                Button("Re-sign") { resign(app) }
-                    .buttonStyle(.app(.secondary, size: .compact))
-                    .disabled(paused)
-            }
-            .padding(.top, Space.x7)
-            .transition(.opacity)
-            let more = needsAttention.count - 1
-            if more > 0 {
-                Button {
-                    openAttention()
-                } label: {
-                    PrismMoreLabel(title: "\(more) more \(more == 1 ? "needs" : "need") attention")
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 66)
-            }
-        } else if let active, !paused, active.needsAttention {
-            PrismStatement("This certificate expires \(active.daysLeft == 0 ? "today" : (active.daysLeft == 1 ? "tomorrow" : "in \(active.daysLeft ?? 0) days")).",
-                           message: "Apps signed with it stop opening on their own date. Import its replacement before then.")
-                .padding(.top, Space.x7)
+    private var remedies: some View {
+        if let another {
+            Button("Use \(another.displayName)") { if certificates.activateFromUI(another.id) { Haptics.selection() } }
+                .accessibilityLabel("Make \(another.displayName) the default")
         }
+        Button { importer.showCertificateImport = true } label: { Label("Add Certificate", systemImage: "plus") }
     }
 
-    private func stops(_ app: SignedApp) -> Text {
-        let expired = app.isExpired()
-        let day = Text(app.stopDay()).foregroundStyle(expired ? Prism.bad : Prism.warn).fontWeight(.semibold)
-        return expired ? Text("Stopped opening \(day)") : Text("Stops opening \(day)")
+    @ViewBuilder
+    private var attention: some View {
+        if let app = attentionApp {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Space.x3) {
+                    Button(action: openAttention) {
+                        AppRow(app.name, detail: Text(app.stopLine()), detailInk: Prism.signal) {
+                            AppIconView(image: signedApps.icons[app.id], name: app.name, size: $0)
+                        }
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityHint("Opens Library showing what needs attention")
+                    Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.trianglehead.2.clockwise") }
+                        .buttonStyle(.app(.secondary, size: .medium))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("Re-sign \(app.name)\(canSign ? " with \(active?.displayName ?? "")" : "")")
+                }
+                .padding(.top, 6)
+                if let stops = app.expiresAt {
+                    LifeLine(signed: app.signedAt, stops: stops).padding(.top, 6).padding(.bottom, Space.x4)
+                }
+                let more = needsAttention.count - 1
+                if more > 0 {
+                    PrismHairline()
+                    Button(action: openAttention) {
+                        HStack(spacing: 10) {
+                            PrismDot()
+                            Text("\(more) more \(more == 1 ? "app needs" : "apps need") attention").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink)
+                            Spacer(minLength: 0)
+                            PrismChevron()
+                        }
+                        .frame(minHeight: 50)
+                    }
+                    .buttonStyle(RowPressStyle())
+                }
+            }
+            .padding(.horizontal, Prism.Metrics.inset)
+            .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
+            .prismTile()
+            .padding(.top, 22)
+            .transition(.opacity)
+        }
     }
 
     private func openAttention() {
@@ -389,10 +326,8 @@ struct HomeView: View {
     }
 
     private func resign(_ app: SignedApp) {
-        guard let active, active.status() != .expired else {
-            toasts.show("Add a valid certificate first.", kind: .warning)
-            importer.showCertificateImport = true
-            return
+        guard let active, active.canSign() else {
+            return importer.needCertificate(for: .resign(app.id), reason: active?.problemLine, hasAnother: another != nil)
         }
         router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
     }
@@ -400,15 +335,9 @@ struct HomeView: View {
     // MARK: Being signed
 
     /// What was started and hidden again. A tap shows it.
-    @ViewBuilder
     private var signing: some View {
-        if !queue.tasks.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                PrismSectionHeader(queue.tasks.contains { $0.status != .failed } ? "Signing now" : "Not signed")
-                ForEach(queue.tasks.prefix(3)) { SigningTaskButton(task: $0) }
-            }
-            .padding(.top, Space.x6)
-            .transition(.opacity)
+        ForEach(queue.tasks.prefix(3)) { task in
+            SigningTaskTile(task: task).padding(.top, Space.x4).transition(.opacity)
         }
     }
 
@@ -432,22 +361,24 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("All \(signedApps.apps.count) signed apps")
                 }
-                ForEach(recentApps) { app in
-                    NavigationLink(value: HomeRoute.signedApp(app.id)) {
-                        AppRow(app.name, detail: Text(app.version)) { _ in
-                            AppIconView(image: signedApps.icons[app.id], name: app.name, size: 40)
-                                .prismZoomSource(.appIcon(app.id), side: 40, namespace: zoom, enabled: !reduceMotion)
-                        } trailing: {
-                            Text(app.signedAt.recentText())
-                                .prismText(.detail)
-                                .monospacedDigit()
-                                .foregroundStyle(Prism.ink2)
+                PrismRows {
+                    ForEach(recentApps) { app in
+                        NavigationLink(value: HomeRoute.signedApp(app.id)) {
+                            AppRow(app.name, detail: Text("\(app.version) \u{00B7} \(Certificate.friendlyName(app.certificateName))")) { side in
+                                AppIconView(image: signedApps.icons[app.id], name: app.name, size: side)
+                                    .prismZoomSource(.appIcon(app.id), side: side, namespace: zoom, enabled: !reduceMotion)
+                            } trailing: {
+                                Text(app.signedAt.recentText())
+                                    .prismText(.rowDetail)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Prism.ink2)
+                            }
                         }
+                        .buttonStyle(RowPressStyle())
                     }
-                    .buttonStyle(RowPressStyle())
                 }
             }
-            .padding(.top, Space.x6)
+            .padding(.top, 30)
         }
     }
 
@@ -477,14 +408,6 @@ struct HomeView: View {
             } catch {
                 toasts.show("Couldn't download the IPA: \(error.localizedDescription)", kind: .error)
             }
-        }
-    }
-
-    private func importPicked(_ url: URL) {
-        let quick = quickSignPick
-        Task {
-            await importer.importIPA(from: url, name: url.lastPathComponent, moveSource: true, quickSign: quick,
-                                     library: library, toasts: toasts)
         }
     }
 

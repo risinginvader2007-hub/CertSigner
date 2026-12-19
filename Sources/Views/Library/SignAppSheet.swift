@@ -32,9 +32,9 @@ private struct SignAppForm: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
-    @EnvironmentObject private var importer: ImportCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(SettingsKeys.deviceUDID) private var udid = ""
     @AppStorage(SettingsKeys.autoInstall) private var autoInstall = false
 
@@ -43,16 +43,18 @@ private struct SignAppForm: View {
     @State private var keepOriginalBundleID: Bool
     @State private var installAfter: Bool
     @State private var showCertificatePicker = false
+    @State private var showImport = false
+    @State private var importsNext = false
     /// Per-app override of the Settings signing mode.
     @State private var mode: SigningMode = SigningMode.defaultMode
-    @State private var showsChecks = false
+    private enum Page: Hashable { case checks, options, profile }
+    @State private var path: [Page] = []
     /// True once the job is queued (the staged IPA must then be kept).
     @State private var submission: SubmissionGate<UUID>?
     private var started: Bool { submission?.hasSubmitted == true }
     /// The run this sheet started. It shows here, where it was asked for: same sheet, next thing in it.
     @State private var run: UUID?
     @State private var shakes = 0
-    @State private var scroll = ScrollPosition()
 
     init(app: LibraryApp, autoStart: Bool, discardIfUnsigned: Bool, installWhenDone: Bool, certificate: Certificate?) {
         self.app = app
@@ -107,6 +109,9 @@ private struct SignAppForm: View {
     private var warnings: [SigningIssue] { issues.filter { $0.severity == .warning } }
     private var hasErrors: Bool { !errors.isEmpty }
 
+    /// "Dunes" for "Dunes: A Walk".
+    private var shortName: String { app.name.components(separatedBy: ":")[0] }
+
     var body: some View {
         ZStack {
             if let run {
@@ -133,38 +138,29 @@ private struct SignAppForm: View {
     }
 
     private var review: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if certificates.certificates.isEmpty {
-                        title
-                        PrismStatement("Add a certificate to sign it", message: "Import the .p12 file and its profile, then come back to this app.")
-                            .padding(.top, Space.x6)
+                        CertificateSlot("Add a certificate to sign \(shortName)", message: "Import the .p12 file and its profile. \(shortName) is still here when you\u{2019}re back.") {
+                            Button { showImport = true } label: { Label("Add Certificate", systemImage: "plus") }
+                                .buttonStyle(.app(.primary, size: .medium))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     } else {
-                        card
-                        title.padding(.top, Space.x5)
-                        modeChoice.padding(.top, Space.x5)
-                        details.padding(.top, Space.x4)
+                        heading
+                        card.padding(.top, 18)
+                        signsWith.padding(.top, Space.x2)
+                        choices.padding(.top, Space.x3)
                     }
                 }
-                .padding(.horizontal, Space.x6)
-                .padding(.top, Space.x1)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.top, Space.x2)
                 .padding(.bottom, Space.x6)
-                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: checks)
-                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: keepOriginalBundleID)
-                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: showsChecks)
                 .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: mode)
             }
             .prismBottomBar {
-                if certificates.certificates.isEmpty {
-                    Button {
-                        dismiss()
-                        importer.showCertificateImport = true
-                    } label: {
-                        Label("Add a Certificate", systemImage: "square.and.arrow.down")
-                    }
-                    .buttonStyle(.app(.primary))
-                } else {
+                if !certificates.certificates.isEmpty {
                     // Blocked isn't a dead end: the key leads to what has to change.
                     PrimaryButton(title: hasErrors ? "Show What to Fix" : (installAfter ? "Sign and Install" : "Sign"), playsActivationHaptic: false) {
                         if hasErrors { showProblems() } else { start() }
@@ -172,22 +168,29 @@ private struct SignAppForm: View {
                     .refusal(shakes)
                 }
             }
-            .scrollPosition($scroll)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Review and sign")
+            .navigationTitle("Review and Sign")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .checks: checksPage
+                case .options: optionsPage
+                case .profile:
+                    PrismScreen("Profile", style: .inline) {
+                        if let profile = certificate?.profile { ProfileRawDataView(profile: profile).padding(Prism.Metrics.inset).prismTile().padding(.top, Space.x2) }
+                    }
                 }
             }
             .modifier(ToastHost(center: toasts))
-            .sheet(isPresented: $showCertificatePicker) {
-                CertificatePickerSheet(title: "Sign with", selectedID: certificateID) { id in
+            .sheet(isPresented: $showCertificatePicker, onDismiss: { if importsNext { (importsNext, showImport) = (false, true) } }) {
+                CertificatePickerSheet(selectedID: certificateID, onAdd: { importsNext = true }) { id in
                     withAnimation(PrismMotion.animation(.selection, reduceMotion: reduceMotion)) { certificateID = id }
                 }
                 .sheetChrome()
             }
+            .sheet(isPresented: $showImport, onDismiss: certificateArrived) { ImportCertificateView().sheetChrome() }
         }
         .prismBars()
         .onChange(of: certificateID) { _, _ in
@@ -199,50 +202,81 @@ private struct SignAppForm: View {
         }
     }
 
+    /// The import closed. What was asked for goes on with the new certificate, through the same checks.
+    private func certificateArrived() {
+        guard certificate == nil || certificate?.canSign() == false else { return }
+        guard let new = certificates.active.flatMap({ $0.canSign() ? $0 : nil }) ?? certificates.signable.last else { return }
+        certificateID = new.id
+        if autoStart { Task { @MainActor in if !hasErrors { start() } } }
+    }
+
     // MARK: Sections
+
+    private var heading: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3)) : AnyLayout(HStackLayout(spacing: Space.x4))
+        return layout {
+            AppIconView(image: library.icons[app.id], name: app.name, size: 72)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(app.name).prismText(.name).foregroundStyle(Prism.ink).lineLimit(2).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                Text(app.bundleID).prismText(.identifier).foregroundStyle(Prism.ink2).lineLimit(1).truncationMode(.middle)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { tags }
+                    Text("\(app.version) \u{00B7} \(app.size.byteString)").prismText(.detail).foregroundStyle(Prism.ink2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGround()
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var tags: some View {
+        PrismTag(app.version)
+        PrismTag(app.size.byteString)
+        PrismTag(app.extensions.isEmpty ? "No extensions" : app.extensions.count == 1 ? "1 extension" : "\(app.extensions.count) extensions")
+    }
 
     @ViewBuilder
     private var card: some View {
         if let certificate {
-            let several = certificates.certificates.count > 1
-            Button {
-                showCertificatePicker = true
-            } label: {
-                PrismLiveCertificate(face: CertificateFace(certificate),
-                                     signing: .init(icon: library.icons[app.id], name: app.name, canChange: several))
-            }
-            .buttonStyle(PressableButtonStyle(scale: several ? 0.985 : 1))
-            .allowsHitTesting(several)
-            .id(certificate.id)
-            .transition(.opacity)
-            .padding(.horizontal, -4)
-            .accessibilityLabel("Sign with \(certificate.displayName), \(certificate.validityLine)")
-            .accessibilityHint(several ? "Changes the certificate" : "")
+            PrismLiveCertificate(face: CertificateFace(certificate), signing: .init(icon: library.icons[app.id], name: app.name))
+                .id(certificate.id)
+                .transition(.opacity)
+                .accessibilityLabel("Signs with \(certificate.displayName), \(certificate.validityLine)")
         } else {
-            Button {
-                showCertificatePicker = true
-            } label: {
-                CertificateSlot(title: "Choose a certificate", systemImage: "plus")
+            CertificateSlot("No certificate chosen") {
+                Button("Choose") { showCertificatePicker = true }
+                    .buttonStyle(.app(.primary, size: .medium))
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(PressableButtonStyle(scale: 0.985))
-            .padding(.horizontal, -4)
         }
     }
 
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(app.name)
-                .prismText(.name)
-                .foregroundStyle(Prism.ink)
-                .lineLimit(3)
-                .accessibilityAddTraits(.isHeader)
-            Text("\(app.version), \(app.size.byteString)").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+    @ViewBuilder
+    private var signsWith: some View {
+        if let certificate {
+            HStack(spacing: Space.x3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    (Text("Signs with ").foregroundStyle(Prism.ink2) + Text(certificate.displayName).fontWeight(.semibold).foregroundStyle(Prism.ink)).prismText(.detail)
+                    if certificate.id != certificates.activeID {
+                        Text("This app only \u{00B7} the default stays \(certificates.active?.displayName ?? "unset")").prismText(.caption).foregroundStyle(Prism.ink2)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Change") { showCertificatePicker = true }
+                    .buttonStyle(.app(.secondary, size: .compact))
+                    .fixedSize()
+                    .accessibilityLabel("Change the certificate for this app")
+            }
+            .frame(minHeight: Prism.Metrics.minTarget)
+            .onGround()
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var modeSentence: String {
-        guard mode == .compatibility else { return mode.detail }
+        guard mode == .compatibility else { return "Rewrites the bundle ID to match the profile." }
         switch app.extensions.count {
         case 0: return "Keeps the bundle ID."
         case 1: return "Keeps the bundle ID and the extension."
@@ -251,121 +285,147 @@ private struct SignAppForm: View {
         }
     }
 
-    private var modeChoice: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SlidingSegmentedControl(selection: $mode, options: SigningMode.allCases.map { .init(value: $0, title: $0.title) },
-                                    accessibilityTitle: "Signing mode")
-                .padding(.horizontal, -4)
-            Text(modeSentence)
-                .prismText(.detail)
-                .foregroundStyle(Prism.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .id(modeSentence)
-                .transition(.opacity)
-        }
-    }
-
-    private var details: some View {
-        PrismGroup {
-            if isCompatibility {
-                DetailRow("Bundle ID", app.bundleID, identifier: true)
-            } else {
-                Toggle(isOn: $keepOriginalBundleID) { toggleLabel("Keep bundle ID", keepOriginalBundleID ? app.bundleID : nil) }
-                    .frame(minHeight: Prism.Metrics.rowHeight)
-                if !keepOriginalBundleID { EditRow(title: "Bundle ID", placeholder: app.bundleID, text: $options.bundleID, identifier: true) }
+    private var choices: some View {
+        PrismRows {
+            VStack(alignment: .leading, spacing: 10) {
+                SlidingSegmentedControl(selection: $mode, options: SigningMode.allCases.map { .init(value: $0, title: $0.title) }, accessibilityTitle: "Signing mode")
+                Text(modeSentence).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
             }
-            EditRow(title: "Name", placeholder: app.name, text: $options.displayName)
-            EditRow(title: "Version", placeholder: app.version, text: $options.version)
-            if !app.extensions.isEmpty {
-                if isCompatibility {
-                    PrismRow("Extensions", value: "\(app.extensions.count) kept")
-                } else {
-                    Toggle(isOn: $options.removeExtensions) {
-                        toggleLabel("Remove extensions", "\(app.extensions.count) found, such as widgets and share extensions")
-                    }
-                    .frame(minHeight: Prism.Metrics.rowHeight)
-                }
-            }
-            if app.containsWatchApp {
-                Toggle(isOn: $options.removeWatchApp) { toggleLabel("Remove Watch app", nil) }.frame(minHeight: Prism.Metrics.rowHeight)
-            }
-            checksRow
-            if showsChecks {
-                ForEach(checks) { check in
-                    checkLine(check.state == .pass ? .ok : (check.state == .fail ? .bad : .warn), check.title, check.detail)
-                }
-            }
-            ForEach(warnings) { checkLine(.warn, $0.message, nil) }
-            ForEach(errors) { checkLine(.bad, $0.message, nil) }
-            if let profile = certificate?.profile {
-                NavigationLink {
-                    PrismScreen("Profile", style: .inline) { ProfileRawDataView(profile: profile).padding(.top, Space.x4) }
-                } label: {
-                    PrismRow("Profile covers", value: profile.bundleIDPattern, opens: true, identifier: true)
-                }
-                .buttonStyle(RowPressStyle())
-            }
-            Toggle(isOn: Binding(get: { installAfter }, set: { installAfter = $0; autoInstall = $0 })) { toggleLabel("Install when signed", nil) }
-                .frame(minHeight: Prism.Metrics.rowHeight)
+            .padding(.top, 14)
+            .padding(.bottom, Space.x3)
+            NavigationLink(value: Page.checks) { checksRow }.buttonStyle(RowPressStyle())
+            Toggle(isOn: Binding(get: { installAfter }, set: { installAfter = $0; autoInstall = $0 })) { toggleLabel("Install when done", nil) }.frame(minHeight: 56)
+            NavigationLink(value: Page.options) { PrismRow("Options", value: optionsSummary, opens: true) }.buttonStyle(RowPressStyle())
         }
     }
 
     private var checksRow: some View {
-        let list = checks, passed = list.filter { $0.state == .pass }.count
+        let list = checks, passed = list.filter { $0.state == .pass }.count, failed = errors.count
         let clean = passed == list.count && issues.isEmpty
-        return Button {
-            Haptics.selection()
-            showsChecks.toggle()
-        } label: {
-            PrismRow("Checks") {
-                HStack(spacing: 6) {
-                    Image(systemName: clean ? "checkmark" : (hasErrors ? "xmark" : "exclamationmark")).font(.footnote.weight(.bold))
-                    Text(passed == list.count ? "All \(list.count) passed" : "\(passed) of \(list.count) passed").prismText(.row)
-                    Image(systemName: "chevron.down")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Prism.ink2)
-                        .rotationEffect(.degrees(showsChecks ? 180 : 0))
+        return HStack(spacing: 14) {
+            Image(systemName: failed > 0 ? "exclamationmark.triangle" : clean ? "checkmark" : "info.circle")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(failed > 0 ? Prism.signal : clean ? Prism.ok : Prism.ink2)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(failed > 0 ? (failed == 1 ? "1 check failed" : "\(failed) checks failed") : passed == list.count ? "All \(list.count) checks passed" : "\(passed) of \(list.count) checks passed")
+                    .prismText(.row).foregroundStyle(Prism.ink)
+                if let first = errors.first?.message ?? warnings.first?.message ?? list.first(where: { $0.state != .pass })?.title {
+                    Text(first).prismText(.rowDetail).foregroundStyle(Prism.ink2).lineLimit(2)
                 }
-                .foregroundStyle(clean ? Prism.ok : (hasErrors ? Prism.bad : Prism.warn))
             }
+            Spacer(minLength: 0)
+            PrismChevron()
         }
-        .buttonStyle(RowPressStyle())
-        .accessibilityHint(showsChecks ? "Hides each check" : "Shows each check")
+        .padding(.vertical, Space.x3)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows each check")
     }
 
-    private func checkLine(_ state: PrismCheck.Kind, _ title: String, _ detail: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
-            PrismCheck(state: state, size: 18)
-            VStack(alignment: .leading, spacing: Space.hair) {
+    /// What differs from the app as it came.
+    private var optionsSummary: String {
+        var changed: [String] = []
+        if !options.displayName.trimmingCharacters(in: .whitespaces).isEmpty { changed.append("Name") }
+        if !options.version.trimmingCharacters(in: .whitespaces).isEmpty { changed.append("version") }
+        if !isCompatibility && options.removeExtensions { changed.append("no extensions") }
+        if options.removeWatchApp { changed.append("no Watch app") }
+        return changed.isEmpty ? "As it came" : changed.joined(separator: ", ").capitalizedFirst
+    }
+
+    private var checksPage: some View {
+        PrismScreen("Checks", style: .inline) {
+            VStack(alignment: .leading, spacing: 26) {
+                if !issues.isEmpty {
+                    PrismGroup(hasErrors ? "What to fix" : "Good to know") {
+                        ForEach(errors) { checkLine(.fail, $0.message, nil) }
+                        ForEach(warnings) { checkLine(.warning, $0.message, nil) }
+                    }
+                }
+                PrismGroup("Every check", note: certificate?.displayName) {
+                    ForEach(checks) { checkLine($0.state, $0.title, $0.detail) }
+                }
+                if let profile = certificate?.profile {
+                    PrismRows {
+                        NavigationLink(value: Page.profile) { PrismRow("Profile covers", value: profile.bundleIDPattern, opens: true, identifier: true) }
+                            .buttonStyle(RowPressStyle())
+                    }
+                }
+                if hasErrors { Button("Choose Another Certificate") { showCertificatePicker = true }.buttonStyle(.app(.secondary)) }
+            }
+            .padding(.top, Space.x2)
+        }
+    }
+
+    private var optionsPage: some View {
+        PrismScreen("Options", style: .inline) {
+            VStack(alignment: .leading, spacing: 22) {
+                PrismGroup(footer: "Left empty, the app keeps its own.") {
+                    EditRow(title: "Name", placeholder: app.name, text: $options.displayName)
+                    EditRow(title: "Version", placeholder: app.version, text: $options.version)
+                }
+                PrismGroup(footer: isCompatibility ? "Compatibility keeps the bundle ID and every extension. Strict can change them." : nil) {
+                    if isCompatibility {
+                        DetailRow("Bundle ID", app.bundleID, identifier: true)
+                    } else {
+                        Toggle(isOn: $keepOriginalBundleID) { toggleLabel("Keep bundle ID", keepOriginalBundleID ? app.bundleID : nil) }.frame(minHeight: 56)
+                        if !keepOriginalBundleID { EditRow(title: "Bundle ID", placeholder: app.bundleID, text: $options.bundleID, identifier: true) }
+                    }
+                    if !app.extensions.isEmpty {
+                        if isCompatibility {
+                            PrismRow("Extensions", value: "\(app.extensions.count) kept")
+                        } else {
+                            Toggle(isOn: $options.removeExtensions) {
+                                toggleLabel("Remove extensions", "\(app.extensions.count) found, such as widgets and share extensions")
+                            }
+                            .frame(minHeight: 56)
+                        }
+                    }
+                    if app.containsWatchApp {
+                        Toggle(isOn: $options.removeWatchApp) { toggleLabel("Remove Watch app", nil) }.frame(minHeight: 56)
+                    }
+                }
+            }
+            .padding(.top, Space.x2)
+            .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: keepOriginalBundleID)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func checkLine(_ state: PreSignCheck.State, _ title: String, _ detail: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: state == .pass ? "checkmark" : state == .fail ? "exclamationmark.triangle" : "info.circle")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(state == .pass ? Prism.ok : state == .fail ? Prism.signal : Prism.ink2)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title).prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink)
                 if let detail, !detail.isEmpty { Text(detail).prismText(.rowDetail).foregroundStyle(Prism.ink2) }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 11)
-        .transition(.opacity)
+        .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(state == .ok ? "Passed" : (state == .bad ? "Failed" : "Not sure"))
+        .accessibilityValue(state == .pass ? "Passed" : (state == .fail ? "Failed" : "Not sure"))
     }
 
     private func toggleLabel(_ title: String, _ detail: String?) -> some View {
-        VStack(alignment: .leading, spacing: Space.hair) {
-            Text(title).prismText(.body).foregroundStyle(Prism.ink)
-            if let detail { Text(detail).prismText(.rowDetail).foregroundStyle(Prism.ink2).lineLimit(2) }
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).prismText(.row).foregroundStyle(Prism.ink)
+            if let detail { Text(detail).prismText(.rowDetail).foregroundStyle(Prism.ink2).lineLimit(3) }
         }
-        .padding(.vertical, detail == nil ? 0 : Space.x2)
+        .padding(.vertical, 10)
     }
 
     // MARK: Actions
 
-    /// The checks open and the page moves to them; they are the last thing on it.
     private func showProblems() {
         Haptics.warning()
-        withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) {
-            showsChecks = true
-            scroll.scrollTo(edge: .bottom)
-        }
+        path = [.checks]
     }
 
     private func start() {
@@ -411,9 +471,9 @@ private struct EditRow: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x1))
                                                   : AnyLayout(HStackLayout(spacing: Space.x4))
         layout {
-            Text(title).prismText(.body).foregroundStyle(Prism.ink).fixedSize()
+            Text(title).prismText(.row).foregroundStyle(Prism.ink).fixedSize()
             TextField(placeholder, text: $text)
-                .prismText(identifier ? .identifier : .body)
+                .prismText(identifier ? .identifier : .detail)
                 .foregroundStyle(focused ? Prism.ink : Prism.ink2)
                 .tint(accent.fill)
                 .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
@@ -424,7 +484,7 @@ private struct EditRow: View {
                 .accessibilityLabel(title)
         }
         .padding(.vertical, typeSize.isAccessibilitySize ? Space.x3 : 0)
-        .frame(minHeight: Prism.Metrics.rowHeight)
+        .frame(minHeight: 56)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }

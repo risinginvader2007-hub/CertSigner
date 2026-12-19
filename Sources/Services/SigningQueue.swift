@@ -134,6 +134,9 @@ final class SigningQueue: ObservableObject {
         return next
     }
 
+    /// Installing was asked for and hasn't been offered yet.
+    func installFollows(_ id: UUID) -> Bool { awaitingInstall[id] != nil }
+
     /// The app to install after this run, handed out once.
     func claimInstall(_ id: UUID) -> SignedApp? { awaitingInstall.removeValue(forKey: id) }
 
@@ -352,7 +355,7 @@ final class SigningQueue: ObservableObject {
             AppLog.error("Signing failed for \(task.name): \(reason)")
             results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: task.name,
                                                outcome: .failed(message: reason), logURL: job.logFileURL, finishedAt: Date(),
-                                               stoppedAt: job.step, stoppedShare: SigningArcState.share(of: job.progress, in: job.step))
+                                               stoppedAt: job.step, stoppedShare: (job.step ?? .unpacking).share(of: job.progress))
             fail(id, reason)
             return
         }

@@ -96,8 +96,8 @@ enum AccentOption: String, CaseIterable, Identifiable {
     /// Cobalt's approved values. The others are derived from their base.
     var approved: Accent.Resolved? {
         guard self == .aurora else { return nil }
-        return .init(textLight: Self.rgba(0x1F57B8), textDark: Self.rgba(0x9CC0FF),
-                     fillLight: base, fillDark: Self.rgba(0x5B93F0), stops: [base])
+        return .init(textLight: Self.rgba(0x2F63D6), textDark: Self.rgba(0x6B93FF),
+                     fillLight: Self.rgba(0x2F63D6), fillDark: Self.rgba(0x6B93FF), stops: [base])
     }
 
     private static func rgba(_ hex: Int) -> RGBA {
@@ -105,14 +105,14 @@ enum AccentOption: String, CaseIterable, Identifiable {
     }
 }
 
-/// How strongly the ground is lit (Settings, Appearance, Light), stored per appearance.
+/// How strongly the certificate's light is (Settings, Appearance, Lighting), stored per appearance.
 enum GlowLevel: String, CaseIterable, Identifiable {
     case low, normal, high
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
-    /// Scales the difference between the lit and the shaded end of the ground.
+    /// How far the light stands from its place over the card.
     var multiplier: Double {
         switch self {
         case .low: return 0.5

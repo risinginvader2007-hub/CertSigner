@@ -83,6 +83,9 @@ extension Certificate {
         return min(max(end.timeIntervalSinceNow / end.timeIntervalSince(start), 0), 1)
     }
 
+    /// When it was issued, as far as that is known: the profile made for it says when it was made.
+    var issued: Date? { record.signingCertificate?.notBefore ?? profile?.creationDate }
+
     var daysLeft: Int? {
         guard let end = expirationDate else { return nil }
         return max(0, Calendar.current.dateComponents([.day], from: Date(), to: end).day ?? 0)

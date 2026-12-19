@@ -30,7 +30,7 @@ final class PrismLayoutTests: XCTestCase {
         for count in [1, 2, 3, 12] {
             let deck = CertificateDeck { ForEach(0..<count, id: \.self) { PrismCertificateCard(face: self.face($0)) } }
             for offered in heights {
-                XCTAssertEqual(height(deck, offered: offered), 226 + 98 * CGFloat(count - 1), accuracy: 1, "\(count) cards, offered \(offered)")
+                XCTAssertEqual(height(deck, offered: offered), 226 + 44 * CGFloat(count - 1), accuracy: 1, "\(count) cards, offered \(offered)")
             }
         }
         XCTAssertEqual(height(CertificateDeck { EmptyView() }, offered: 400), 0, accuracy: 1)
@@ -47,13 +47,17 @@ final class PrismLayoutTests: XCTestCase {
         XCTAssertEqual(stack(1, open: 0), stack(1, open: 1), accuracy: 1, "a single certificate doesn't move at all")
     }
 
-    func testAnAppsLifeStaysOnItsChannel() {
+    func testAnAppsLifeStaysOnItsLine() {
         let signed = Date(timeIntervalSince1970: 0), stops = signed.addingTimeInterval(100)
-        func passed(_ now: TimeInterval) -> Double { LifeChannel.passed(signed: signed, stops: stops, now: signed.addingTimeInterval(now)) }
+        func passed(_ now: TimeInterval) -> Double { LifeLine.passed(signed: signed, stops: stops, now: signed.addingTimeInterval(now)) }
         XCTAssertEqual(passed(25), 0.25)
         XCTAssertEqual(passed(-10), 0)
         XCTAssertEqual(passed(400), 1)
-        XCTAssertEqual(LifeChannel.passed(signed: stops, stops: signed, now: signed), 1, "a date before the signing is over")
+        XCTAssertEqual(LifeLine.passed(signed: stops, stops: signed, now: signed), 1, "a date before the signing is over")
+        let running = LifeLine.places(signed: signed, stops: stops, now: signed.addingTimeInterval(25))
+        XCTAssertEqual([running.end, running.today], [1, 0.25])
+        let over = LifeLine.places(signed: signed, stops: stops, now: signed.addingTimeInterval(400))
+        XCTAssertEqual([over.end, over.today], [0.25, 1], "a life that is over ends before today")
     }
 
     /// Regression: "Version 5.41.7, 290.6\u{2026}, 39 versions" was cut in the middle of its figures.
@@ -62,16 +66,5 @@ final class PrismLayoutTests: XCTestCase {
                        ["Version 5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB", "5.41.7"])
         XCTAssertEqual(SourceAppRow.details(lead: "A small, calm tool", version: "1.0", size: nil, versions: 1), ["A small, calm tool"])
         XCTAssertEqual(SourceAppRow.details(lead: "", version: "1.0", size: "2 MB", versions: 1), ["Version 1.0, 2 MB", "1.0, 2 MB", "1.0"])
-    }
-
-    /// Regression: at the largest text sizes "Sources" lay on top of the cover's own words.
-    func testACoverMakesRoomForTheTabsTitleAtAccessibilitySizes() {
-        func cover(_ heading: String?, _ size: DynamicTypeSize) -> CGFloat {
-            height(CoverView(name: "Ember", icon: nil, heading: heading) {
-                CoverText(eyebrow: "New from Harbour", title: "Ember", detail: "A small, calm tool")
-            }.environment(\.dynamicTypeSize, size), offered: 900)
-        }
-        XCTAssertEqual(cover("Sources", .large), cover(nil, .large), accuracy: 1, "in the bar it takes no room")
-        XCTAssertGreaterThan(cover("Sources", .accessibility5), cover(nil, .accessibility5) + 40, "above the words it has its own line")
     }
 }

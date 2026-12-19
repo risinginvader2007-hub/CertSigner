@@ -33,6 +33,9 @@ struct ImportCertificateView: View {
     @EnvironmentObject private var importer: ImportCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @EnvironmentObject private var signedApps: SignedAppsStore
+    @EnvironmentObject private var queue: SigningQueue
 
     @State private var nickname = ""
     @State private var password = ""
@@ -60,64 +63,95 @@ struct ImportCertificateView: View {
     }
 
     /// What the empty place says: the next thing it needs.
-    private var slot: (title: String, symbol: String, tone: Color) {
-        if passwordInvalid { return ("Still locked", "key", Prism.bad) }
-        if p12 == nil { return ("Start with the .p12 file", "doc.badge.plus", Prism.ink) }
-        if profileFile == nil { return ("Now its profile", "doc.badge.plus", Prism.ink) }
-        return ("Unlock it with its password", "key", Prism.ink)
+    private var slot: (title: String, message: String) {
+        p12 == nil ? ("Start with the .p12 file", "Then its provisioning profile.") : ("Now its profile", "The .mobileprovision file that came with it.")
+    }
+
+    /// The card as the files make it. The .p12 is locked until its password is tried, so the dates are the profile's.
+    private var preview: CertificateFace? {
+        guard p12 != nil, let profile = profilePreview else { return nil }
+        let name = nickname.trimmingCharacters(in: .whitespaces), expires = profile.expirationDate
+        let state: CertificateFace.State = switch CertificateStatus.evaluate(expiration: expires) {
+        case .valid: .valid
+        case .expiringSoon: .expiring
+        case .expired: .expired
+        case .unknown: .unknown
+        }
+        let days = expires.map { max(0, Calendar.current.dateComponents([.day], from: Date(), to: $0).day ?? 0) }
+        let life = expires.flatMap { end in profile.creationDate.map { end.timeIntervalSince($0) } } ?? 0
+        return CertificateFace(name: name.isEmpty ? profile.name : name, kind: profile.type.rawValue,
+                               material: state == .expired ? .crystal : profile.type == .development ? .obsidian : .titanium, state: state, days: days,
+                               remaining: life > 0 ? (expires?.timeIntervalSinceNow ?? 0) / life : 0, expires: expires)
+    }
+
+    /// What was being signed when a certificate was asked for is carried on with afterwards, and said here.
+    private var next: String {
+        switch importer.waiting {
+        case nil: return ""
+        case .quickSign: return " Then choose the IPA to sign."
+        case .resign(let id): return " Then \(signedApps.apps.first { $0.id == id }?.name ?? "the app") is signed with it."
+        case .retry(let id): return " Then \(queue.tasks.first { $0.id == id }?.name ?? "the app") is signed with it."
+        }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    CertificateSlot(title: slot.title, systemImage: slot.symbol, tone: slot.tone)
-                        .prismEdge()
-                        .onTapGesture {
-                            if p12 == nil { openPicker(.p12) } else if profileFile == nil { openPicker(.profile) } else { focused = .password }
+                    if let preview {
+                        PrismCertificateCard(face: preview).accessibilityElement(children: .ignore).accessibilityLabel(preview.spoken)
+                            .transition(.opacity)
+                    } else {
+                        CertificateSlot(slot.title, message: slot.message) {
+                            Button("Choose File") { openPicker(p12 == nil ? .p12 : .profile) }
+                                .buttonStyle(.app(.primary, size: .medium))
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .accessibilityHidden(true)
-                    PrismGroup {
-                        fileRow("Certificate", name: p12?.name, detail: p12.map { Int64($0.data.count).byteString }, kind: .p12)
-                        fileRow("Profile", name: profileFile?.name, detail: profileDetail, kind: .profile)
+                        .transition(.opacity)
+                    }
+                    Text("Read from the files. Nothing is saved until you import.\(next)")
+                        .prismText(.detail)
+                        .foregroundStyle(Prism.ink2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Space.x3)
+                        .padding(.horizontal, Space.x1)
+                    PrismRows {
+                        nameRow
+                        fileRow("Certificate", symbol: "person.text.rectangle", name: p12?.name, detail: p12.map { Int64($0.data.count).byteString }, missing: "A .p12 file", kind: .p12)
+                        fileRow("Provisioning profile", symbol: "doc", name: profileFile?.name, detail: profileDetail, missing: "A .mobileprovision file", kind: .profile)
                     }
                     .padding(.top, Space.x5)
-                    label("Name").padding(.top, Space.x6)
-                    TextField("Personal Development", text: $nickname)
-                        .focused($focused, equals: .nickname)
-                        .submitLabel(.next)
-                        .onSubmit { focused = .password }
-                        .prismField(focused: focused == .nickname)
-                        .prismEdge()
-                        .accessibilityLabel("Name")
-                    label("Password").padding(.top, Space.x5)
-                    passwordField
-                    note.padding(.top, 10)
+                    PrismFieldBlock(p12.map { "Password for \($0.name)" } ?? "Password of the .p12", message: passwordInvalid ? nil : "Kept in this iPhone\u{2019}s Keychain. Leave it empty if the file has none.") {
+                        passwordField
+                    }
+                    .padding(.top, 22)
+                    if let errorMessage {
+                        PrismNote(text: passwordInvalid ? "\(errorMessage) Passwords are case-sensitive." : errorMessage)
+                            .onGround()
+                            .padding(.top, 10)
+                            .transition(.opacity)
+                    }
                 }
                 .padding(.horizontal, Prism.Metrics.margin)
                 .padding(.top, Space.x2)
                 .padding(.bottom, Space.x6)
                 .animation(opened ? PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion) : nil, value: errorMessage)
-                .animation(opened ? PrismMotion.animation(.selection, reduceMotion: reduceMotion) : nil, value: slot.title)
+                .animation(opened ? PrismMotion.animation(.selection, reduceMotion: reduceMotion) : nil, value: preview == nil ? slot.title : nil)
             }
-            .background(PrismGround())
-            .prismBottomBar(on: Prism.groundFoot) {
-                PrimaryButton(title: errorMessage == nil ? "Import Certificate" : "Try Again", isLoading: isImporting) {
+            .prismBottomBar {
+                PrimaryButton(title: "Import", isLoading: isImporting) {
                     Task { await runImport() }
                 }
                 .disabled(!canImport)
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Import Certificate")
+            .navigationTitle("Add Certificate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("Cancel")
+                    Button("Cancel") { dismiss() }
                     .disabled(isImporting)
                 }
             }
@@ -140,6 +174,7 @@ struct ImportCertificateView: View {
             .modifier(ToastHost(center: toasts))
         }
         .prismBars()
+        .prismSheetSurface()
         .interactiveDismissDisabled(isImporting)
         .onAppear { consumeIncoming() }
         .task {
@@ -150,16 +185,33 @@ struct ImportCertificateView: View {
         .onChange(of: password) { _, _ in if passwordInvalid { errorMessage = nil } }
     }
 
-    private func label(_ title: String) -> some View {
-        Text(title).prismText(.section).foregroundStyle(Prism.ink).padding(.bottom, Space.x2).accessibilityHidden(true)
+    private var nameRow: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x1)) : AnyLayout(HStackLayout(spacing: Space.x4))
+        return layout {
+            Text("Name").prismText(.row).foregroundStyle(Prism.ink).accessibilityHidden(true)
+            TextField("Personal Development", text: $nickname)
+                .prismText(.detail)
+                .foregroundStyle(Prism.ink)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .focused($focused, equals: .nickname)
+                .submitLabel(.next)
+                .onSubmit { focused = .password }
+                .accessibilityLabel("Name")
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = .nickname }
     }
 
-    private func fileRow(_ title: String, name: String?, detail: String?, kind: PickTarget) -> some View {
-        Button {
-            openPicker(kind)
-        } label: {
-            PrismRow(title, detail: name == nil ? nil : detail) {
-                PrismValue(text: name ?? "Choose", opens: true)
+    private func fileRow(_ title: String, symbol: String, name: String?, detail: String?, missing: String, kind: PickTarget) -> some View {
+        Button { openPicker(kind) } label: {
+            PrismRow(title, detail: name.map { [$0, detail].compactMap { $0 }.joined(separator: " \u{00B7} ") } ?? missing, systemImage: symbol) {
+                if name == nil {
+                    PrismChevron()
+                } else {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Prism.ok).accessibilityHidden(true)
+                }
             }
         }
         .buttonStyle(RowPressStyle())
@@ -169,7 +221,6 @@ struct ImportCertificateView: View {
 
     private var passwordField: some View {
         HStack(spacing: Space.x3) {
-            Image(systemName: "key").foregroundStyle(Prism.ink2).accessibilityHidden(true)
             Group {
                 if revealPassword {
                     TextField("Password", text: $password)
@@ -196,29 +247,7 @@ struct ImportCertificateView: View {
             .padding(.trailing, -Space.x3)
         }
         .prismField(focused: focused == .password, invalid: passwordInvalid)
-        .prismEdge()
         .refusal(passwordInvalid ? shakes : 0)
-    }
-
-    @ViewBuilder
-    private var note: some View {
-        if let errorMessage {
-            VStack(alignment: .leading, spacing: Space.x1) {
-                PrismNote(text: errorMessage)
-                if passwordInvalid {
-                    Text("It\u{2019}s the one chosen when the file was exported. Capitals count.")
-                        .prismText(.detail)
-                        .foregroundStyle(Prism.ink2)
-                }
-            }
-            .transition(.opacity)
-        } else {
-            Text("Checked on this iPhone, then kept in its Keychain. Leave it empty if the .p12 has none.")
-                .prismText(.detail)
-                .foregroundStyle(Prism.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .transition(.opacity)
-        }
     }
 
     private var profileDetail: String? {
@@ -313,6 +342,7 @@ struct ImportCertificateView: View {
             } else {
                 toasts.show("Imported \(result.certificate.displayName)", kind: .success)
             }
+            importer.imported(result.certificate)
             dismiss()
         } catch {
             AppLog.info("Certificate import: import failed: \(error.localizedDescription)")

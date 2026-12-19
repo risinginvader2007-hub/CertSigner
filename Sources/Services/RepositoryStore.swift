@@ -116,28 +116,68 @@ final class RepositoryStore: ObservableObject {
         return repositories.first { $0.keys.contains(key) }
     }
 
+    /// Adds one source by its address.
     @discardableResult
     func add(_ input: String, animation: Animation? = nil) async throws -> Repository {
         let url = try SourceAddress.url(input)
         if let existing = existing(url) { throw RepositoryError.duplicate(existing.name) }
+        let checked = try await check(url)
+        try Task.checkCancellation()
+        // Added meanwhile (e.g. tapped twice while the first fetch was running), or it led to one that is here: never twice.
+        guard let repo = try add([checked], animation: animation).first else {
+            throw RepositoryError.duplicate((existing(url) ?? existing(checked.final))?.name ?? checked.parsed.name)
+        }
+        return repo
+    }
+
+    /// Asks an address for its list of apps. Saves nothing.
+    func check(_ url: URL) async throws -> CheckedSource {
         guard case .fresh(let parsed, _, _, let final) = try await fetch(url, etag: nil, lastModified: nil) else {
             throw RepositoryError.http(304)
         }
-        try Task.checkCancellation()
-        // Added meanwhile (e.g. tapped twice while the first fetch was running), or it led to one that is here: never twice.
-        if let existing = existing(url) ?? existing(final) { throw RepositoryError.duplicate(existing.name) }
         AppLog.info("Source \(parsed.name): \(parsed.rawEntries) raw entries → \(parsed.apps.count) apps "
                     + "(\(parsed.duplicatesRemoved) exact duplicate versions removed)")
         guard !parsed.apps.isEmpty else { throw RepositoryError.noApps }
-        let repo = Repository(
-            id: UUID(), url: url, name: parsed.name, subtitle: parsed.subtitle, iconURL: parsed.iconURL,
-            website: parsed.website, apps: parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date(), finalURL: Self.other(final, than: url)
-        )
+        return CheckedSource(url: url, final: final, parsed: parsed)
+    }
+
+    /// Saves checked sources with one write: all of them, or, when it fails, none. Returns the ones that
+    /// were really added; one that is here already is left out.
+    @discardableResult
+    func add(_ checked: [CheckedSource], animation: Animation? = nil) throws -> [Repository] {
+        var keys = repositories.reduce(into: Set<String>()) { $0.formUnion($1.keys) }, new: [Repository] = []
+        for source in checked {
+            let repo = Repository(
+                id: UUID(), url: source.url, name: source.parsed.name, subtitle: source.parsed.subtitle, iconURL: source.parsed.iconURL,
+                website: source.parsed.website, apps: source.parsed.apps, lastUpdated: Date(), lastError: nil, dateAdded: Date(),
+                finalURL: Self.other(source.final, than: source.url)
+            )
+            guard keys.isDisjoint(with: repo.keys) else { continue }
+            keys.formUnion(repo.keys)
+            new.append(repo)
+        }
+        guard !new.isEmpty else { return [] }
         // "Added" only once it is written.
-        try index.save(repositories + [repo])
-        withAnimation(animation) { repositories.append(repo) }
-        AppLog.info("Added source \(repo.name) (\(SourceAddress.logged(url))), \(repo.apps.count) apps")
-        return repo
+        try index.save(repositories + new)
+        withAnimation(animation) { repositories += new }
+        for repo in new { AppLog.info("Added source \(repo.name) (\(SourceAddress.logged(repo.url))), \(repo.apps.count) apps") }
+        return new
+    }
+
+    /// An import of one or many addresses that checks with this store's limits and saves into it.
+    func newImport(animation: Animation? = nil) -> SourceImport {
+        SourceImport(.init(
+            check: { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await self.check(url)
+            },
+            saved: { [weak self] in
+                (self?.repositories ?? []).reduce(into: [:]) { names, repo in for key in repo.keys { names[key] = repo.name } }
+            },
+            save: { [weak self] sources in
+                Set(try self?.add(sources, animation: animation).flatMap(\.keys) ?? [])
+            }
+        ))
     }
 
     private static func other(_ final: URL, than url: URL) -> URL? { SourceAddress.key(final) == SourceAddress.key(url) ? nil : final }

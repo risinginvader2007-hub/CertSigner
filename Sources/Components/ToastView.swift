@@ -73,80 +73,69 @@ final class ToastCenter: ObservableObject {
     }
 }
 
-/// A short message on system glass, with its status glyph and one line of ink.
+/// A short message over the tab bar: ink, with its one action.
 struct ToastView: View {
     let toast: Toast
     var onAction: () -> Void = {}
 
-    private var check: PrismCheck.Kind {
-        switch toast.kind {
-        case .success: return .ok
-        case .error: return .bad
-        case .warning: return .warn
-        case .info: return .wait
-        }
-    }
-
     var body: some View {
-        HStack(spacing: Space.x3 - 2) {
-            if toast.kind == .info {
-                Image(systemName: "info.circle")
-                    .font(.body)
-                    .foregroundStyle(Prism.ink2)
-                    .frame(width: 22, height: 22)
-            } else {
-                PrismCheck(state: check)
+        HStack(spacing: Space.x2) {
+            if toast.kind == .error || toast.kind == .warning {
+                Image(systemName: "exclamationmark.circle").font(.body.weight(.semibold)).accessibilityHidden(true)
             }
             Text(toast.message)
-                .prismText(.detail)
+                .prismText(.keyMedium)
                 .fontWeight(.medium)
-                .foregroundStyle(Prism.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Space.x3)
             if let title = toast.actionTitle {
-                Button(title, action: onAction)
-                    .buttonStyle(.app(.secondary, size: .compact))
-                    .accessibilityLabel(title)
+                Button(action: onAction) {
+                    Text(title).prismText(.keyMedium).fontWeight(.bold).padding(.horizontal, Space.x3).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
             }
         }
-        .padding(.leading, Space.x3)
-        .padding(.trailing, Space.x4 + 2)
-        .padding(.vertical, Space.x2 + 1)
-        .frame(minHeight: 46)
-        .prismGlass(in: Capsule())
+        .foregroundStyle(Prism.onSolid)
+        .padding(.leading, Space.x5)
+        .padding(.trailing, toast.actionTitle == nil ? Space.x5 : Space.x2)
+        .frame(minHeight: 54)
+        .background { RoundedRectangle(cornerRadius: 27, style: .continuous).fill(Prism.solid).shadow(color: .black.opacity(0.3), radius: 12, y: 10) }
         .padding(.horizontal, Space.x6)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
+        .accessibilityElement(children: toast.actionTitle == nil ? .combine : .contain)
     }
 }
 
 struct ToastHost: ViewModifier {
     @ObservedObject var center: ToastCenter
-    /// Upward drag in progress (swipe up to dismiss).
+    /// Downward drag in progress (swipe down to dismiss).
     @State private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
+        content.overlay(alignment: .bottom) {
             if let toast = center.current {
                 ToastView(toast: toast, onAction: { center.performAction() })
                     .id(toast.id)
-                    // Below the navigation bar's button row, so it never covers Back / toolbar buttons.
-                    .padding(.top, 50)
-                    .offset(y: min(0, drag) + max(0, drag) * 0.15) // rubber-band when pulled down
-                    .opacity(1 + Double(min(0, drag)) / 120)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    // Over the tab bar, where the thumb is; never over it.
+                    .padding(.bottom, 70)
+                    .offset(y: max(0, drag) + min(0, drag) * 0.15) // rubber-band when pulled up
+                    .opacity(1 - Double(max(0, drag)) / 120)
+                    .transition(reduceMotion ? .opacity : .offset(y: 24).combined(with: .opacity))
                     .onTapGesture { center.dismiss() }
                     .gesture(
                         DragGesture(minimumDistance: 6)
                             .onChanged { drag = $0.translation.height }
                             .onEnded { value in
-                                if value.translation.height < -24 || value.predictedEndTranslation.height < -60 {
+                                if value.translation.height > 24 || value.predictedEndTranslation.height > 60 {
                                     center.dismiss()
                                 }
                                 withAnimation(PrismMotion.animation(.release)) { drag = 0 }
                             }
                     )
-                    .accessibilityHint(toast.actionTitle == nil ? "Tap or swipe up to dismiss" : "Swipe up to dismiss")
+                    .accessibilityHint(toast.actionTitle == nil ? "Tap or swipe down to dismiss" : "Swipe down to dismiss")
                     .zIndex(1)
             }
         }

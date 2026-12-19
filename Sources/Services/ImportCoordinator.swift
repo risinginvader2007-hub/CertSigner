@@ -8,7 +8,6 @@ struct PickedFile: Equatable {
     var pathExtension: String { (name as NSString).pathExtension.lowercased() }
 }
 
-/// Routes files arriving via "Open in" / Share → CertSigner to the right screen.
 /// An imported IPA waiting in the review / sign sheet.
 struct ReviewRequest: Identifiable {
     let id = UUID()
@@ -21,10 +20,95 @@ struct ReviewRequest: Identifiable {
     var certificateID: UUID? = nil
 }
 
+/// What someone was about to sign when no certificate could do it. It is kept while one is chosen or
+/// imported, and carried on with afterwards.
+enum SigningIntent: Equatable {
+    /// Quick Sign: the IPA is chosen next.
+    case quickSign
+    case resign(UUID)
+    /// A stopped run.
+    case retry(UUID)
+}
+
+/// Choosing a certificate for one app. The default stays what it is.
+struct CertificateChoice: Identifiable {
+    let id = UUID()
+    let intent: SigningIntent
+    let reason: String
+}
+
+/// Choosing an IPA in Files.
+struct IPAPick: Identifiable {
+    let id = UUID()
+    let quickSign: Bool
+    /// Sign with this one instead of the default.
+    var certificateID: UUID?
+}
+
+/// Routes files arriving via "Open in" / Share → CertSigner to the right screen, and what was started
+/// without a usable certificate through getting one.
 @MainActor
 final class ImportCoordinator: ObservableObject {
     @Published var showCertificateImport = false
     @Published var review: ReviewRequest?
+    @Published var choice: CertificateChoice?
+    @Published var picking: IPAPick?
+
+    // MARK: Signing without a usable certificate
+
+    /// What is carried on with after the import that is open.
+    private(set) var waiting: SigningIntent?
+    private var ready: (intent: SigningIntent, certificateID: UUID)?
+    private var importsNext = false
+
+    /// Something is to be signed and the default can't do it (`reason`): another one that can is chosen,
+    /// or, when there is none, one is imported.
+    func needCertificate(for intent: SigningIntent, reason: String?, hasAnother: Bool) {
+        ready = nil
+        if hasAnother {
+            choice = CertificateChoice(intent: intent, reason: [reason.map { $0 + "." }, "Choose one for this app. The default doesn\u{2019}t change."].compactMap { $0 }.joined(separator: " "))
+        } else {
+            waiting = intent
+            showCertificateImport = true
+        }
+    }
+
+    /// A certificate was chosen for what is waiting.
+    func chose(_ certificateID: UUID) {
+        guard let intent = choice?.intent else { return }
+        ready = (intent, certificateID)
+        choice = nil
+    }
+
+    /// None of them will do: import another one for it.
+    func importInstead() {
+        waiting = choice?.intent
+        importsNext = waiting != nil
+        choice = nil
+    }
+
+    /// A certificate was imported. One that can't sign carries nothing on.
+    func imported(_ certificate: Certificate) {
+        if let waiting, certificate.canSign() { ready = (waiting, certificate.id) }
+        waiting = nil
+    }
+
+    /// The sheet a certificate was chosen or imported in has closed: what to carry on with, once. Closing
+    /// it without a certificate forgets it.
+    func carryOn() -> (intent: SigningIntent, certificateID: UUID)? {
+        if importsNext {
+            importsNext = false
+            showCertificateImport = true
+            return nil
+        }
+        defer {
+            ready = nil
+            waiting = nil
+        }
+        return ready
+    }
+
+    // MARK: Files
 
     /// Reads an IPA into the staging library, then opens the review sheet.
     func importIPA(from url: URL, name: String, moveSource: Bool, quickSign: Bool, installWhenDone: Bool = false,
@@ -43,6 +127,7 @@ final class ImportCoordinator: ObservableObject {
             toasts.show("Couldn't import \(name): \(error.localizedDescription)", kind: .error)
         }
     }
+
     @Published private(set) var pendingCertificateFiles: [PickedFile] = []
 
     nonisolated static let certificateExtensions: Set<String> = ["p12", "pfx", "mobileprovision"]

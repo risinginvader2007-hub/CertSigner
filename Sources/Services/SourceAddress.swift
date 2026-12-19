@@ -65,6 +65,60 @@ enum SourceAddress {
         return (parts.host ?? "").lowercased() + port + path + query
     }
 
+    // MARK: Several at once
+
+    /// The addresses in a text, one per line, exactly as written: query, case, escapes, fragment and
+    /// closing punctuation can all be part of one. Only two things don't belong to an address: a matching
+    /// pair around it, and, on a line with several, the comma or semicolon before the space between them.
+    /// A line that is no address stays one entry, so it can be shown as a problem. Nothing is dropped.
+    static func list(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).flatMap { line -> [String] in
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard let first = words.first else { return [] }
+            guard words.count > 1 else { return [unwrapped(first)] }
+            let parts = words.enumerated().map { index, word in
+                unwrapped(index < words.count - 1 && endsInSeparator(word) ? String(word.dropLast()) : word)
+            }.filter { !$0.isEmpty }
+            return parts.count > 1 && parts.allSatisfy(looksLikeAddress) ? parts : [line.trimmingCharacters(in: .whitespaces)]
+        }
+    }
+
+    private static let pairs: [Character: Character] = ["<": ">", "\"": "\"", "'": "'", "\u{201C}": "\u{201D}", "\u{2018}": "\u{2019}"]
+
+    private static func endsInSeparator(_ text: String) -> Bool { text.hasSuffix(",") || text.hasSuffix(";") }
+
+    private static func unwrapped(_ word: String) -> String {
+        var inner = word
+        if let first = word.first, let close = pairs[first] {
+            let body = endsInSeparator(word) ? word.dropLast() : word[...]
+            if body.count > 2, body.last == close { inner = String(body.dropFirst().dropLast()) }
+        }
+        guard looksLikeAddress(inner) else { return word }
+        // A server's name can't end in a comma.
+        return matches(inner, #"^(?:[a-z][a-z0-9+.\-]*://)?[^/?#]+[,;]$"#) ? String(inner.dropLast()) : inner
+    }
+
+    private static func looksLikeAddress(_ text: String) -> Bool {
+        matches(text, #"^[a-z][a-z0-9+.\-]*://\S+$"#) || matches(text, #"^[^\s/:@?#]+\.[^\s./?#:]{2,}(:\d+)?([/?#]\S*)?$"#)
+    }
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// What a list, a message or a spoken label shows: never a query, a fragment, a user name or a
+    /// password, also when it can't be read. The whole address is only in an entry the person opens.
+    static func shown(_ text: String) -> String {
+        if let url = try? url(text) {
+            let path = url.path(percentEncoded: true)
+            return (url.host ?? "") + (path == "/" ? "" : path) + (url.query == nil ? "" : "?\u{2026}")
+        }
+        var shown = text
+        if let mark = text.firstIndex(where: { $0 == "?" || $0 == "#" }) { shown = text[...mark] + "\u{2026}" }
+        shown = shown.replacingOccurrences(of: #"(^|//)[^/?#]*@"#, with: "$1\u{2026}@", options: .regularExpression)
+        return shown.count > 80 ? shown.prefix(79) + "\u{2026}" : shown
+    }
+
     /// What may be written to a log or a report. Paths, queries and user names can carry a token.
     static func logged(_ url: URL?) -> String { url?.host ?? "an unreadable address" }
 }

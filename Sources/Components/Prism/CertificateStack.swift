@@ -5,7 +5,7 @@ import SwiftUI
 struct CertificateStackOrder: Equatable {
     /// Back to front.
     private(set) var ids: [UUID]
-    /// Drawn out of the stack, and not on top yet: two cards can't pass through each other.
+    /// Drawn out, above all the others, and not laid down yet.
     private(set) var lifted: UUID?
 
     init(_ ids: [UUID], active: UUID?) {
@@ -25,13 +25,16 @@ struct CertificateStackOrder: Equatable {
         raise(active)
     }
 
-    /// Draws a card out of the stack. The order changes only when it lands.
+    /// Draws a card out of the stack. It stands above the others; they keep their places.
     mutating func lift(_ id: UUID) {
         guard ids.contains(id) else { return }
-        lifted = id == front ? nil : id
+        lifted = id == front && isSettled ? nil : id
     }
 
-    /// The card drawn out goes on top; the one that was there is now right behind it.
+    /// The others close up: the one that was in front is now right behind the card drawn out.
+    mutating func closeUp() { raise(lifted) }
+
+    /// The card drawn out lies in front.
     mutating func land() {
         raise(lifted)
         lifted = nil
@@ -41,26 +44,19 @@ struct CertificateStackOrder: Equatable {
         guard let id, let place = ids.firstIndex(of: id) else { return }
         ids.append(ids.remove(at: place))
     }
-
-    /// How a card moves while another is drawn out, as a share of the way that takes: it goes up, what
-    /// lies on it makes room, and everything else stays.
-    func lift(of id: UUID) -> CGFloat {
-        guard let lifted, let from = ids.firstIndex(of: lifted), let place = ids.firstIndex(of: id) else { return 0 }
-        return place == from ? -0.42 : (place > from ? 0.58 : 0)
-    }
 }
 
 /// Cards stacked back to front, each showing `peek` points above the next. One layout pass from the
 /// width, with nothing measured into state, so it can't feed back on itself.
 struct CertificateDeck: Layout {
     /// Points of each card that stay visible above the next one, at the drawing's size.
-    var peek: CGFloat = 98
+    var peek: CGFloat = 44
     /// 0: the stack. 1: squared up behind the card in front, which then stands at the top.
     var open: CGFloat = 0
-    /// Air between a card drawn out and the ones it lay under.
-    static let gap: CGFloat = 12
+    /// How far above the stack a card is held while it is drawn out.
+    static let hold: CGFloat = 26
 
-    struct Lift: LayoutValueKey { static let defaultValue: CGFloat = 0 }
+    struct IsLifted: LayoutValueKey { static let defaultValue = false }
 
     var animatableData: CGFloat {
         get { open }
@@ -80,9 +76,8 @@ struct CertificateDeck: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let size = ProposedViewSize(width: bounds.width, height: nil), step = step(bounds.width)
         for (index, card) in subviews.enumerated() {
-            let lift = card[Lift.self]
-            let clear = lift == 0 ? 0 : lift * (card.sizeThatFits(size).height - step + Self.gap)
-            card.place(at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * step * (1 - open) + clear), anchor: .topLeading, proposal: size)
+            let y = card[IsLifted.self] ? -Self.hold * bounds.width / PrismCertificateCard.design.width : CGFloat(index) * step * (1 - open)
+            card.place(at: CGPoint(x: bounds.minX, y: bounds.minY + y), anchor: .topLeading, proposal: size)
         }
     }
 }
@@ -93,7 +88,7 @@ struct CertificateStack<Actions: View>: View {
     let certificates: [Certificate]
     let activeID: UUID?
     /// Points of each card behind that stay visible.
-    var peek: CGFloat = 98
+    var peek: CGFloat = 44
     /// The most cards shown at once; the rest are one level down.
     var limit = Int.max
     /// 0: the stack … 1: the front card alone, on its page.
@@ -102,7 +97,6 @@ struct CertificateStack<Actions: View>: View {
     var isHeld = false
     /// False while something covers the stack.
     var isLive = true
-    var deleting: [UUID: DeletePhase] = [:]
     let onSelect: (Certificate) -> Void
     let onOpen: (Certificate) -> Void
     @ViewBuilder var actions: (Certificate) -> Actions
@@ -113,8 +107,8 @@ struct CertificateStack<Actions: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(certificates: [Certificate], activeID: UUID?, peek: CGFloat = 98, limit: Int = .max, open: CGFloat = 0, isHeld: Bool = false,
-         isLive: Bool = true, deleting: [UUID: DeletePhase] = [:], onSelect: @escaping (Certificate) -> Void,
+    init(certificates: [Certificate], activeID: UUID?, peek: CGFloat = 44, limit: Int = .max, open: CGFloat = 0, isHeld: Bool = false,
+         isLive: Bool = true, onSelect: @escaping (Certificate) -> Void,
          onOpen: @escaping (Certificate) -> Void, @ViewBuilder actions: @escaping (Certificate) -> Actions) {
         self.certificates = certificates
         self.activeID = activeID
@@ -123,7 +117,6 @@ struct CertificateStack<Actions: View>: View {
         self.open = open
         self.isHeld = isHeld
         self.isLive = isLive
-        self.deleting = deleting
         self.onSelect = onSelect
         self.onOpen = onOpen
         self.actions = actions
@@ -163,8 +156,8 @@ struct CertificateStack<Actions: View>: View {
                     CertificateDeck(peek: peek, open: open) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, certificate in
                             card(certificate, behind: shown.count - 1 - index)
-                                .layoutValue(key: CertificateDeck.Lift.self, value: order.lift(of: certificate.id))
-                                .zIndex(Double(index))
+                                .layoutValue(key: CertificateDeck.IsLifted.self, value: order.lifted == certificate.id)
+                                .zIndex(order.lifted == certificate.id ? Double(shown.count) : Double(index))
                         }
                     }
                     .id(reduceMotion ? "\(order.front?.uuidString ?? "")\(open)" : "")
@@ -177,23 +170,25 @@ struct CertificateStack<Actions: View>: View {
 
     private func card(_ certificate: Certificate, behind: Int) -> some View {
         let isFront = certificate.id == order.front
-        // Its name takes one line while another card covers the second.
-        let isTucked = !isFront && order.lifted != certificate.id && !typeSize.isAccessibilitySize
+        // One line is all that shows of a card behind. A card drawn out keeps it until it is laid down.
+        let isLifted = order.lifted == certificate.id
+        let isTucked = (!isFront || isLifted) && !typeSize.isAccessibilitySize
         let face = CertificateFace(certificate)
         return Button {
             tap(certificate)
         } label: {
             PrismLiveCertificate(face: face, active: isLive && isFront && order.isSettled, isTucked: isTucked)
                 .background { if face.material == .crystal, certificates.count > 1 { CardBacking() } }
+                // One face goes as the other comes, while the card is on its way.
+                .animation(.easeOut(duration: 0.2).delay(reduceMotion ? 0 : isTucked ? 0.13 : 0.05), value: isTucked)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .rotationEffect(.degrees(order.lifted == certificate.id ? -0.9 : 0), anchor: .bottomTrailing)
-        .deleteExit(deleting[certificate.id], clip: false)
+        .scaleEffect(isLifted ? 1.012 : 1)
         .contextMenu { actions(certificate) }
         // Squared up behind the front card it can't be seen; its shadow shouldn't be either.
         .modifier(StageFade(progress: isFront ? 0 : open, part: .behind, isReachable: isFront || !isHeld))
         .transition(.opacity)
-        .accessibilityHint(isFront ? (open == 0 ? "Opens the certificate" : "") : "Makes it the one that signs your apps")
+        .accessibilityHint(isFront || !certificate.canSign() ? (open == 0 ? "Opens the certificate" : "") : "Makes it the default")
         .accessibilityAddTraits(isFront ? .isSelected : [])
         .accessibilitySortPriority(Double(-behind))
         .accessibilityIdentifier(isFront ? "certificate-front" : "certificate-behind")
@@ -223,12 +218,16 @@ struct CertificateStack<Actions: View>: View {
             return withAnimation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion)) { order.sync(new.ids, active: active) }
         }
         let mine = flight
-        withAnimation(PrismMotion.animation(.lift)) {
-            order.lift(active)
-        } completion: {
-            // Overtaken by another tap: the cards are already on their way somewhere else.
-            guard mine == flight else { return }
-            withAnimation(PrismMotion.animation(.land)) { order.land() }
+        Task { @MainActor in
+            // Overtaken by another tap: that one carries every card to its place.
+            func step(after milliseconds: Int, _ animation: Animation, _ change: () -> Void) async {
+                if milliseconds > 0 { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+                guard mine == flight else { return }
+                withAnimation(animation, change)
+            }
+            await step(after: 0, PrismMotion.animation(.lift)) { order.lift(active) }
+            await step(after: 70, PrismMotion.animation(.closeUp)) { order.closeUp() }
+            await step(after: 80, PrismMotion.animation(.land)) { order.land() }
         }
     }
 }
@@ -238,9 +237,9 @@ struct CertificateStack<Actions: View>: View {
 private struct CardBacking: View {
     var body: some View {
         GeometryReader { proxy in
-            RoundedRectangle(cornerRadius: 28 * proxy.size.width / PrismCertificateCard.design.width, style: .continuous)
+            RoundedRectangle(cornerRadius: PrismCertificateCard.radius * proxy.size.width / PrismCertificateCard.design.width, style: .continuous)
                 .inset(by: 1)
-                .fill(Prism.groundSolid)
+                .fill(Prism.ground)
         }
         .allowsHitTesting(false)
     }

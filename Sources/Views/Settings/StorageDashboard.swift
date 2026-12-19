@@ -68,13 +68,11 @@ struct StorageView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var toasts: ToastCenter
-    /// Half the height of a capital letter in a row's title.
-    @ScaledMetric(relativeTo: .body) private var capMiddle: CGFloat = 6
     @ObservedObject private var model = StorageModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Largest first in meaning, not size: the order never jumps while things are deleted.
-    private static let order: [StorageCategory] = [.signed, .imports, .cache, .logs, .certificates]
+    static let order: [StorageCategory] = [.signed, .imports, .cache, .logs, .certificates]
 
     /// Imported IPAs no signing job still needs.
     private var unusedImports: [LibraryApp] {
@@ -91,32 +89,30 @@ struct StorageView: View {
         return model.report?.entries(.imports).filter { keys.contains($0.key) }.reduce(0) { $0 + $1.bytes } ?? 0
     }
 
+    private var logBytes: Int64 { model.report?.bytes(.logs) ?? 0 }
+
     var body: some View {
         PrismScreen("Storage", style: .inline) {
-            VStack(alignment: .leading, spacing: 0) {
-                readout.padding(.top, Space.x7)
-                StorageBar(report: model.report, order: Self.order).padding(.top, Space.x5)
-                VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: 18) {
+                    readout
+                    StorageBar(report: model.report)
+                    legend
+                }
+                .padding(18)
+                .prismTile()
+                PrismGroup {
                     ForEach(Self.order) { category in
                         NavigationLink { StorageCategoryView(category: category) } label: { row(category) }
                             .buttonStyle(RowPressStyle())
-                        if category != Self.order.last { PrismHairline() }
                     }
                 }
-                .padding(.top, Space.x3)
                 .disabled(model.report == nil)
-                KeyPair(weights: (1, 1)) {
-                    Button("Clear Cache", action: clearCache).buttonStyle(.app(.secondary)).disabled(cacheBytes == 0)
-                } other: {
-                    Button("Remove Unused", action: removeUnused).buttonStyle(.app(.secondary)).disabled(unusedBytes == 0)
+                PrismGroup("Free up space", footer: "The cache is made again when it\u{2019}s needed. Unused IPAs were imported and no signature waits for them. Signed apps stay until you delete them; deleting one shows Undo for a few seconds.") {
+                    free("Clear Cache", cacheBytes, clearCache)
+                    free("Remove Unused IPAs", unusedBytes, removeUnused)
+                    free("Clear Log", logBytes, tint: Prism.signal, clearLog)
                 }
-                .prismEdge()
-                .padding(.top, Space.x5)
-                Text(advice)
-                    .prismText(.detail)
-                    .foregroundStyle(Prism.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Space.x4)
                 if let report = model.report, report.largestItem != nil {
                     PrismGroup("Worth a look") {
                         if let largest = report.largestItem {
@@ -126,9 +122,9 @@ struct StorageView: View {
                             PrismRow(oldest.name, detail: "The oldest signed app", value: date.shortDate)
                         }
                     }
-                    .padding(.top, 30)
                 }
             }
+            .padding(.top, Space.x2)
         }
         .onAppear(perform: refresh)
         .refreshable { refresh() }
@@ -136,28 +132,49 @@ struct StorageView: View {
 
     private var readout: some View {
         let parts = model.report.map { StorageFigure($0.total) }
-        let free = model.report?.deviceAvailable.map { "\(StorageService.format($0)) free on this iPhone" }
-        return PrismReadout(figure: parts?.number ?? "\u{2013}", title: parts.map { "\($0.unit) used" } ?? "Measuring", detail: free)
+        return AdaptiveRow(spacing: Space.x2, alignment: .bottom) {
+            LineFigure(parts?.number ?? "0", height: 56, color: parts == nil ? Prism.unlit : Prism.ink)
+            Text(parts.map { "\($0.unit) used" } ?? "Measuring").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).contentTransition(.opacity)
+            Spacer(minLength: 0)
+            if let free = model.report?.deviceAvailable {
+                Text("\(StorageService.format(free)) free").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(parts.map { "\($0.number) \($0.unit) used" + (model.report?.deviceAvailable.map { ", \(StorageService.format($0)) free on this iPhone" } ?? "") } ?? "Measuring")
     }
 
-    private var advice: String {
-        let unused = unusedBytes > 0 ? " Unused means IPAs you imported but no longer need for a signature: \(StorageService.format(unusedBytes))." : ""
-        let logs = (model.report?.bytes(.logs) ?? 0) > 10_000_000 ? " Logs take more than 10 MB; Settings can export and clear them." : ""
-        return "Clearing the cache is safe, it\u{2019}s made again when needed.\(unused)\(logs)"
+    private var legend: some View {
+        AdaptiveRow(spacing: Space.x4, alignment: .center) {
+            ForEach(Self.order.prefix(3)) { category in
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Prism.ink.opacity(category.weight)).frame(width: 8, height: 8)
+                    Text(category.title).prismText(.caption).foregroundStyle(Prism.ink2).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private func row(_ category: StorageCategory) -> some View {
-        let report = model.report
-        let count = report.map { category.countText($0.entries(category).count) } ?? " "
-        return HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
-            // Level with the title, whatever the text size.
-            Circle().fill(category.color).frame(width: 10, height: 10).accessibilityHidden(true)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + capMiddle - 5 }
-            PrismRow(category.title, detail: count) {
-                PrismValue(text: report.map { StorageService.format($0.bytes(category)) } ?? "", opens: true)
-            }
+        PrismRow(category.title, detail: model.report.map { category.countText($0.entries(category).count) } ?? " ", systemImage: category.systemImage) {
+            PrismValue(text: model.report.map { StorageService.format($0.bytes(category)) } ?? "", opens: true)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func free(_ title: String, _ bytes: Int64, tint: Color = Prism.ink, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PrismRow(title, tint: bytes > 0 ? tint : Prism.ink3) { PrismValue(text: bytes > 0 ? StorageService.format(bytes) : "Nothing") }
+        }
+        .buttonStyle(RowPressStyle())
+        .disabled(bytes == 0)
+    }
+
+    private func clearLog() {
+        let freed = logBytes
+        for entry in model.report?.entries(.logs) ?? [] { StorageCategoryView.deleteLog(entry) }
+        finish(freed)
     }
 
     private func clearCache() {
@@ -197,27 +214,27 @@ struct StorageFigure: Equatable {
 }
 
 /// One bar, cut by kind. Small kinds keep a sliver you can see; the rows below carry the numbers.
-private struct StorageBar: View {
+struct StorageBar: View {
     let report: StorageReport?
-    let order: [StorageCategory]
+    var height: CGFloat = 14
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let present = order.filter { (report?.bytes($0) ?? 0) > 0 }
+        let present = StorageView.order.filter { (report?.bytes($0) ?? 0) > 0 }
         GeometryReader { proxy in
             let room = max(0, proxy.size.width - CGFloat(max(0, present.count - 1)) * 2)
-            let shares = present.map { max(0.018, report?.share($0) ?? 0) }
+            let shares = present.map { max(0.02, report?.share($0) ?? 0) }
             let sum = max(shares.reduce(0, +), 0.001)
             HStack(spacing: 2) {
                 ForEach(Array(present.enumerated()), id: \.element) { index, category in
-                    category.color.frame(width: room * shares[index] / sum)
+                    Prism.ink.opacity(category.weight).frame(width: room * shares[index] / sum)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 12)
-        .background(Prism.track)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(height: height)
+        .clipShape(Capsule())
+        .prismRecess(Capsule())
         .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: report?.total)
         .accessibilityHidden(true)
     }
@@ -259,48 +276,51 @@ struct StorageCategoryView: View {
     var body: some View {
         let figure = StorageFigure(model.report?.bytes(category) ?? 0)
         List {
-            Group {
-                PrismReadout(figure: figure.number, title: figure.unit, detail: category.countText(entries.count), size: 92)
-                    .prismPlainRow(top: Space.x7)
-                if !entries.isEmpty {
-                    SlidingSegmentedControl(selection: $sort,
-                                            options: [.init(value: Sort.size, title: "Size"), .init(value: Sort.name, title: "Name"),
-                                                      .init(value: Sort.date, title: "Date")],
-                                            accessibilityTitle: "Sort by")
-                        .prismPlainRow(top: Space.x5, bottom: Space.x2, edge: Prism.Metrics.edge)
+            Section {
+                VStack(alignment: .leading, spacing: 18) {
+                    PrismReadout(figure: figure.number, title: figure.unit, detail: category.countText(entries.count))
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .prismTile()
+                    if !entries.isEmpty {
+                        SlidingSegmentedControl(selection: $sort,
+                                                options: [.init(value: Sort.size, title: "Size"), .init(value: Sort.name, title: "Name"),
+                                                          .init(value: Sort.date, title: "Date")],
+                                                accessibilityTitle: "Sort by")
+                    }
+                    if model.report != nil && entries.isEmpty {
+                        PrismStatement("Nothing here", message: "\(category.title) take no space right now.").emptyStateEntrance()
+                    }
                 }
-                if model.report != nil && entries.isEmpty {
-                    PrismStatement("Nothing here", message: "\(category.title) take no space right now.")
-                        .prismPlainRow(top: Space.x7)
-                        .emptyStateEntrance()
-                }
-                ForEach(entries) { entry in
-                    row(entry)
-                        .deleteExit(deletePhases[entry.id])
-                        .prismPlainRow()
-                        .swipeActions(edge: .trailing) {
-                            if entry.deletable {
-                                Button { animatedDelete(entry) } label: { Label("Delete", systemImage: "trash") }.tint(Prism.rgb(0xC43A2E))
+                .prismClearRow()
+            }
+            if !entries.isEmpty {
+                Section {
+                    ForEach(entries) { entry in
+                        row(entry)
+                            .deleteExit(deletePhases[entry.id])
+                            .prismTileRow()
+                            .swipeActions(edge: .trailing) {
+                                if entry.deletable {
+                                    Button { animatedDelete(entry) } label: { Label("Delete", systemImage: "trash") }.tint(Prism.rgb(0xC43A2E))
+                                }
                             }
-                        }
+                    }
+                } footer: {
+                    if let note { PrismFootnote(note).listRowInsets(EdgeInsets()) }
                 }
-                if let note {
-                    Text(note).prismText(.detail).foregroundStyle(Prism.ink2).prismPlainRow(top: Space.x4)
-                }
-                if !deletableEntries.isEmpty {
+            }
+            if !deletableEntries.isEmpty {
+                Section {
                     Button("Delete All, \(StorageService.format(deletableBytes))") {
                         if needsConfirmation { confirmDeleteAll = true } else { deleteAll() }
                     }
                     .buttonStyle(.app(.destructive))
-                    .prismPlainRow(top: Space.x5, edge: Prism.Metrics.edge)
+                    .prismClearRow()
                 }
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
         }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 0)
-        .scrollContentBackground(.hidden)
+        .prismList()
         .modifier(PrismChrome(title: category.title))
         .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: entries.map(\.id))
         .refreshable { refresh() }
@@ -323,7 +343,7 @@ struct StorageCategoryView: View {
     }
 
     private func row(_ entry: StorageEntry) -> some View {
-        PrismRow(entry.name, detail: [entry.detail, entry.date?.shortDate].compactMap { $0 }.joined(separator: ", "),
+        PrismRow(entry.name, detail: [entry.detail, entry.date?.shortDate].compactMap { $0 }.joined(separator: " \u{00B7} "),
                  value: StorageService.format(entry.bytes))
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: "Delete") { if entry.deletable { animatedDelete(entry) } }
@@ -357,6 +377,15 @@ struct StorageCategoryView: View {
         refresh()
     }
 
+    /// The log being written is emptied, not removed.
+    static func deleteLog(_ entry: StorageEntry) {
+        if entry.urls.first?.standardizedFileURL == AppLog.fileURL.standardizedFileURL {
+            AppLog.clear()
+        } else {
+            entry.urls.forEach { try? FileManager.default.removeItem(at: $0) }
+        }
+    }
+
     /// The same removal each store already uses elsewhere in the app.
     private func remove(_ entry: StorageEntry, quiet: Bool = false) {
         switch entry.category {
@@ -375,11 +404,7 @@ struct StorageCategoryView: View {
             let name = certificates.certificates.first { $0.id == id }?.displayName ?? entry.name
             if certificates.delete(id), !quiet { toasts.show("Deleted \(name)", kind: .success) }
         case .logs:
-            if entry.urls.first?.standardizedFileURL == AppLog.fileURL.standardizedFileURL {
-                AppLog.clear()
-            } else {
-                entry.urls.forEach { try? FileManager.default.removeItem(at: $0) }
-            }
+            Self.deleteLog(entry)
         case .cache:
             entry.urls.forEach { try? FileManager.default.removeItem(at: $0) }
         }

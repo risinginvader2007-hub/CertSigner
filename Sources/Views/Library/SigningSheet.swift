@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One signing attempt, live: the dial with the app in it, the four real steps around it, and what is
-/// happening in words. Signing runs in the queue, so closing this hides it and stops nothing.
+/// One signing attempt, live: the app under the crystal, the run as marks around it, what is happening
+/// in words, and the signer's own lines. Signing runs in the queue, so closing this hides it and stops
+/// nothing.
 struct SigningLogSheet: View {
     let taskID: UUID
 
@@ -20,8 +21,14 @@ struct SigningLogSheet: View {
     /// Captured on open: a staged IPA and its icon can be deleted once signing succeeds.
     @State private var icon: UIImage?
     /// The last live job seen for this task. The queue drops a finished job at once; holding it lets
-    /// the dial finish on the result instead of disappearing.
+    /// the instrument finish on the result instead of disappearing.
     @State private var heldJob: SigningJob?
+    /// The end is on screen in words and keys. The instrument shows it first.
+    @State private var saysEnd = false
+    /// iOS asks by itself when the ring has closed, so there is no Install key to press.
+    @State private var installFollows = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var task: SigningTask? { queue.tasks.first { $0.id == taskID } }
     private var result: SigningAttemptResult? { queue.results[taskID] }
@@ -43,31 +50,41 @@ struct SigningLogSheet: View {
         return nil
     }
 
+    /// What the words and the keys say: the end only after the instrument has shown it.
+    private enum Stage { case live, signed, failed }
+    private var stage: Stage { signedApp != nil ? (saysEnd ? .signed : .live) : failure != nil ? (saysEnd ? .failed : .live) : .live }
+    private var isOver: Bool { signedApp != nil || failure != nil }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                heading
-                Group {
-                    if let job {
-                        LiveSigningInstrument(job: job, icon: icon, name: appName)
-                    } else {
-                        SigningInstrument(state: settledState, share: signedApp == nil ? 0 : 1, icon: icon, name: appName)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    heading
+                    Group {
+                        let size = min(typeSize.isAccessibilitySize ? 236 : 316, proxy.size.width - 72)
+                        if let job {
+                            LiveSigningInstrument(job: job, icon: icon, name: appName, size: size)
+                        } else {
+                            SigningInstrument(state: settledState, icon: icon, name: appName, size: size)
+                        }
                     }
+                    .modifier(InstrumentEntrance())
+                    .padding(.top, proxy.size.height < 700 ? Space.x6 : 48)
+                    words
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 340)
+                        .padding(.top, 34)
                 }
-                .frame(maxWidth: 372)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, -4)
-                .padding(.top, Space.x4)
-                words.padding(.top, Space.x5)
+                .padding(.horizontal, Prism.Metrics.text)
+                .padding(.top, 34)
+                .padding(.bottom, Space.x5)
             }
-            .padding(.horizontal, Prism.Metrics.margin)
-            .padding(.top, Space.x8)
-            .padding(.bottom, Space.x5)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("signing-run")
-        .background(PrismGround(tone: .work))
-        .prismBottomBar(on: Prism.groundFoot) { actions }
+        .background(PrismGround())
+        .prismBottomBar { actions }
         .onReceive(queue.$jobs) { jobs in
             if let job = jobs[taskID] { heldJob = job }
         }
@@ -76,12 +93,20 @@ struct SigningLogSheet: View {
             withTransaction(\.disablesAnimations, true) { capture() }
         }
         .onDisappear { queue.unwatch(taskID) }
-        .task(id: signedApp?.id) {
-            // The ring closes first; then iOS asks, when installing was wanted.
-            guard signedApp != nil else { return }
+        .task(id: isOver) {
+            guard isOver else { return saysEnd = false }
+            installFollows = signedApp != nil && queue.installFollows(taskID)
+            // Opened on a run that was over already: it says so at once.
+            if job?.result != nil || saysEnd == false && heldJob != nil {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 200 : signedApp != nil ? 640 : 160))
+                guard !Task.isCancelled else { return }
+            }
+            withAnimation(.easeOut(duration: 0.28)) { saysEnd = true }
+            // The ring has closed and the words are there; then iOS asks, when installing was wanted.
+            guard installFollows else { return }
             try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled, let app = queue.claimInstall(taskID) else { return }
-            installTarget = app
+            guard !Task.isCancelled else { return }
+            if let app = queue.claimInstall(taskID) { installTarget = app } else { installFollows = false }
         }
         .task(id: result?.logURL ?? job?.logFileURL) {
             guard let url = result?.logURL ?? job?.logFileURL else { return }
@@ -94,9 +119,11 @@ struct SigningLogSheet: View {
             .sheetChrome()
         }
         .sheet(isPresented: $showsLog) {
-            SigningLogView(job: job, file: result?.logURL, share: shareableLog).sheetChrome()
+            SigningLogView(name: appName, icon: icon, job: job, file: result?.logURL, share: shareableLog)
+                .presentationDetents([.fraction(0.62), .large])
+                .sheetChrome()
         }
-        .sheet(item: $installTarget) { InstallSheet(app: $0).sheetChrome() }
+        .sheet(item: $installTarget, onDismiss: { installFollows = false }) { InstallSheet(app: $0).sheetChrome() }
         .modifier(ToastHost(center: toasts))
     }
 
@@ -112,115 +139,129 @@ struct SigningLogSheet: View {
         }
     }
 
-    private var settledState: SigningArcState {
+    private var settledState: InstrumentState {
         if signedApp != nil { return .finished }
         // A run from before the last launch doesn't say where it stopped, so nothing is claimed.
         if failure != nil, let step = result?.stoppedAt { return .stopped(at: step, share: result?.stoppedShare ?? 0) }
-        return SigningArcState()
+        return InstrumentState()
     }
 
     private var heading: some View {
         let verb = signedApp != nil ? "Signed with" : (failure != nil ? "Couldn\u{2019}t be signed with" : "Signing with")
-        return VStack(alignment: .leading, spacing: Space.x1) {
+        return VStack(spacing: 5) {
             Text(appName)
-                .prismText(.title)
+                .prismText(.name)
                 .foregroundStyle(Prism.ink)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
-            if let name = certificateName ?? signedApp.map({ Certificate.friendlyName($0.certificateName) }) {
-                Text("\(verb) \(name)")
-                    .prismText(.detail)
-                    .foregroundStyle(Prism.ink2)
-                    .contentTransition(.opacity)
-            }
+            Text("\(verb) \(certificateName ?? signedApp.map { Certificate.friendlyName($0.certificateName) } ?? "a removed certificate")")
+                .prismText(.detail)
+                .foregroundStyle(Prism.ink2)
+                .contentTransition(.opacity)
         }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Words
 
     @ViewBuilder
     private var words: some View {
-        if let app = signedApp {
-            PrismReadout(figure: app.daysLeft().map { "\($0)" } ?? "\u{2013}", title: app.daysLeft() == 1 ? "day" : "days",
-                         detail: app.expiresAt.map { "Opens until \($0.longDate)" } ?? "No expiry date", size: 132)
-                .transition(.opacity)
-        } else if result?.signedAppID != nil, task == nil {
-            PrismStatement("Signed", message: "The signed app was deleted from this iPhone since.")
-        } else if let failure {
-            PrismStatement(failure, message: stopNote)
-        } else if let job {
-            LiveSigningWords(job: job)
-        } else if task?.status == .queued {
-            PrismStatement("Waiting its turn", message: "Apps are signed one at a time. You can hide this, it starts by itself.")
-        } else if task != nil {
-            PrismStatement("Starting")
-        } else {
-            PrismStatement("This run is over", message: "Look for the app in Library, or sign it again.")
+        ZStack(alignment: .top) {
+            if stage == .signed, let app = signedApp {
+                SignedWords(app: app, installFollows: installFollows).transition(.opacity)
+            } else if result?.signedAppID != nil, task == nil, signedApp == nil {
+                SigningWords(headline: "Signed", context: "The signed app was deleted from this iPhone since.")
+            } else if stage == .failed, let failure {
+                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote, tone: .signal).transition(.opacity)
+            } else if let job {
+                LiveSigningWords(job: job).transition(.opacity)
+            } else if task?.status == .queued {
+                SigningWords(eyebrow: "Queued", headline: "Waiting its turn", context: "Apps are signed one at a time. You can hide this; it starts by itself.")
+            } else if task != nil {
+                SigningWords(headline: "Starting")
+            } else if !isOver {
+                SigningWords(headline: "This run is over", context: "Look for the app in Library, or sign it again.")
+            }
         }
     }
 
-    private var stopNote: String {
-        guard let step = job?.step ?? result?.stoppedAt else { return "Nothing was changed. The original IPA is still in your library." }
-        return "It stopped at \(step.ordinal) of four steps. The original IPA is still in your library."
+    private var stoppedStep: SigningStep? { job?.step ?? result?.stoppedAt }
+
+    private var stopLine: String {
+        guard let step = stoppedStep else { return "Not started" }
+        return "Stopped at step \(step.rawValue + 1) of \(SigningStep.allCases.count) \u{00B7} \(step.sentence)"
     }
+
+    private var stopNote: String { "Nothing was installed and the original IPA is still in your library." }
 
     // MARK: Keys
 
     @ViewBuilder
     private var actions: some View {
-        if let app = signedApp {
-            KeyPair {
-                Button { installTarget = app } label: { Label("Install", systemImage: "arrow.down.to.line") }.buttonStyle(.app(.primary))
-            } other: {
-                ShareLink(item: signedApps.ipaURL(for: app)) { Label("Share IPA", systemImage: "square.and.arrow.up") }.buttonStyle(.app(.secondary))
-            }
-            links("Done")
-        } else if failure != nil {
-            let missing = task.map { queue.needsCertificate($0) } ?? false
-            KeyPair {
-                if task != nil {
-                    Button {
-                        if missing { choosingCertificate = true } else { queue.retry(taskID) }
-                    } label: {
-                        Label(missing ? "Choose Certificate" : "Try Again", systemImage: missing ? "person.text.rectangle" : "arrow.clockwise")
+        Group {
+            if stage == .signed, let app = signedApp {
+                KeyPair(weights: (1.25, 1)) {
+                    if !installFollows {
+                        Button { installTarget = app } label: { Label("Install", systemImage: "arrow.down.to.line") }.buttonStyle(.app(.primary))
                     }
-                    .buttonStyle(.app(.primary))
+                } other: {
+                    ShareLink(item: signedApps.ipaURL(for: app)) { Label("Share IPA", systemImage: "square.and.arrow.up") }.buttonStyle(.app(.secondary))
                 }
-            } other: {
-                if let shareableLog {
-                    ShareLink(item: shareableLog) { Label("Share Log", systemImage: "square.and.arrow.up") }.buttonStyle(.app(.secondary))
+                links("Done")
+            } else if stage == .failed {
+                let missing = task.map { queue.needsCertificate($0) } ?? false
+                KeyPair(weights: (1.25, 1)) {
+                    if task != nil {
+                        Button {
+                            if missing { choosingCertificate = true } else { queue.retry(taskID) }
+                        } label: {
+                            Label(missing ? "Choose Certificate" : "Try Again", systemImage: missing ? "person.text.rectangle" : "arrow.clockwise")
+                        }
+                        .buttonStyle(.app(.primary))
+                    }
+                } other: {
+                    if let shareableLog {
+                        ShareLink(item: shareableLog) { Label("Share Log", systemImage: "square.and.arrow.up") }.buttonStyle(.app(.secondary))
+                    }
                 }
+                links("Done")
+            } else {
+                if let job { SignerTape(job: job) }
+                links(task == nil && !isOver ? "Done" : "Hide")
             }
-            links("Done")
-        } else {
-            links(task == nil ? "Done" : "Hide")
         }
+        .transition(reduceMotion ? .opacity : .offset(y: 10).combined(with: .opacity))
     }
 
     private func links(_ close: String) -> some View {
         HStack {
             Button(close) { dismiss() }.buttonStyle(.app(.text))
+                .accessibilityHint(close == "Hide" ? "Signing keeps going" : "")
             Spacer(minLength: Space.x4)
             if job != nil || result?.logURL != nil {
                 Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
             }
         }
-        .padding(.horizontal, Space.x1)
+        .onGround()
+    }
+}
+
+/// The instrument comes up out of the page as the sheet opens.
+private struct InstrumentEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHere = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isHere || reduceMotion ? 1 : 0.86)
+            .opacity(isHere ? 1 : 0)
+            .onAppear { withAnimation(PrismMotion.animation(.instrument, reduceMotion: reduceMotion)) { isHere = true } }
     }
 }
 
 extension SigningStep {
-    /// Said inside "It stopped at …".
-    var ordinal: String {
-        switch self {
-        case .unpacking: return "the first"
-        case .patching: return "the second"
-        case .signing: return "the third"
-        case .packaging: return "the last"
-        }
-    }
-
     /// The step in plain words.
     var sentence: String {
         switch self {
@@ -233,154 +274,199 @@ extension SigningStep {
 
     var next: String {
         switch self {
-        case .unpacking: return "Then patching, signing and packaging."
-        case .patching: return "Then signing and packaging."
-        case .signing: return "Then packaging. You can hide this, it keeps going."
-        case .packaging: return "The last step. You can hide this, it keeps going."
+        case .unpacking: return "Then preparing, signing and packaging. You can hide this; it keeps going."
+        case .patching: return "Then signing and packaging. You can hide this; it keeps going."
+        case .signing: return "Then packaging. You can hide this; it keeps going."
+        case .packaging: return "The last step."
         }
     }
 }
 
-// MARK: - State of the arc
+// MARK: - The instrument, live
 
-extension SigningArcState {
-    static let finished = SigningArcState(lights: Array(repeating: .done, count: parts.count), committed: true)
-
-    static func stopped(at step: SigningStep, share: Double) -> SigningArcState {
-        var state = SigningArcState()
-        for index in parts.indices where index <= step.rawValue {
-            // A stop always leaves a visible red mark, even at the very start of a step.
-            state.lights[index] = index == step.rawValue ? .failed(max(0.06, share)) : .done
-        }
-        return state
-    }
-
-    /// The lights for a job. Success needs the saved app; a full measure alone never closes the ring,
-    /// and the step nobody measures travels instead of filling.
-    init(step: SigningStep?, progress: Double, isEstimated: Bool, failed: Bool, isCommitted: Bool) {
-        if isCommitted {
-            self = .finished
-            return
-        }
-        let step = step ?? .unpacking, share = Self.share(of: progress, in: step)
-        if failed {
-            self = .stopped(at: step, share: share)
-            return
-        }
-        var state = SigningArcState()
-        for index in Self.parts.indices where index <= step.rawValue {
-            state.lights[index] = index < step.rawValue ? .done : (isEstimated ? .travelling : .measured(share))
-        }
-        self = state
-    }
-
-    /// How much of one step is done when the whole run is at `progress`.
-    static func share(of progress: Double, in step: SigningStep?) -> Double {
-        let part = parts[(step ?? .unpacking).rawValue]
-        return min(1, max(0, (progress - part.lowerBound) / (part.upperBound - part.lowerBound)))
-    }
-
+extension InstrumentState {
     @MainActor
     init(job: SigningJob) {
-        self.init(step: job.step, progress: job.progress, isEstimated: job.isProgressEstimated,
+        self.init(step: job.step, progress: job.progress, activity: job.log.count, isQuiet: job.isQuiet,
                   failed: job.result == .failure, isCommitted: job.result == .success && job.signedApp != nil)
     }
 }
 
-// MARK: - Instrument
+extension SigningJob {
+    /// Nothing heard from the signer for a while.
+    var isQuiet: Bool {
+        guard isRunning, step == .signing, let last = lastSignerActivity else { return false }
+        return ProcessInfo.processInfo.systemUptime - last >= 6
+    }
+}
 
-private struct LiveSigningInstrument: View {
+struct LiveSigningInstrument: View {
     @ObservedObject var job: SigningJob
     let icon: UIImage?
     let name: String
+    let size: CGFloat
 
     var body: some View {
-        SigningInstrument(state: SigningArcState(job: job), share: job.result == .success ? 1 : job.progress, icon: icon, name: name)
-    }
-}
-
-/// The dial, the channel around it and the app's icon at the centre.
-struct SigningInstrument: View {
-    let state: SigningArcState
-    let share: Double
-    let icon: UIImage?
-    let name: String
-
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.tabVisible) private var tabVisible
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var power = PowerMonitor.shared
-    @State private var visible = true
-    /// What the arc shows. It starts dark and follows, so a run that was over before its screen was up
-    /// still lights step by step.
-    @State private var lit = SigningArcState()
-    @State private var delays = SigningArcState.together
-    @State private var began = false
-
-    private var failed: Bool {
-        state.lights.contains { if case .failed = $0 { return true } else { return false } }
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let side = proxy.size.width, unit = side / PrismSigningArc.side
-            ZStack {
-                PrismSigningArc(state: lit, delays: delays, animates: visible && tabVisible && scenePhase == .active && !power.lowPower)
-                SigningDial(share: share, accent: failed ? PrismOptics.expired : PrismOptics.valid) {
-                    AppIconView(image: icon, name: name, size: 106 * unit)
-                        .saturation(failed ? 0.35 : 1)
-                        .animation(PrismMotion.animation(.failure, reduceMotion: reduceMotion), value: failed)
-                }
-                .frame(width: 302 * unit, height: 302 * unit)
-            }
-            .frame(width: side, height: side)
+        // Only the step nobody can measure has to be looked at again without news.
+        TimelineView(.periodic(from: .now, by: job.step == .signing && job.isRunning ? 1 : 3600)) { _ in
+            SigningInstrument(state: InstrumentState(job: job), icon: icon, name: name, size: size)
         }
-        .aspectRatio(1, contentMode: .fit)
-        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
-        .onChange(of: state) { _, next in follow(next) }
-        // After the first frame, so there is something for the lights to grow from.
-        .task { if !began { follow(state) } }
-        .accessibilityHidden(true)
     }
 }
 
-private extension SigningInstrument {
-    func follow(_ next: SigningArcState) {
-        began = true
-        delays = SigningArcState.delays(from: lit, to: next)
-        lit = next
+// MARK: - Words
+
+/// What is going on: a quiet line, the headline, and what comes next.
+private struct SigningWords: View {
+    var eyebrow: String?
+    let headline: String
+    var context: String?
+    var tone: PrismTone = .neutral
+
+    var body: some View {
+        VStack(spacing: 7) {
+            if let eyebrow { Text(eyebrow).prismText(.caption).monospacedDigit().foregroundStyle(Prism.ink2) }
+            Text(headline)
+                .prismText(.say)
+                .monospacedDigit()
+                .foregroundStyle(tone == .signal ? Prism.signal : Prism.ink)
+                .numericTransition()
+            if let context { Text(context).prismText(.detail).foregroundStyle(Prism.ink2) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// "3 of 4 / Signing the code / Then packaging."
+/// How long the app will open, in days that are counted up to.
+private struct SignedWords: View {
+    let app: SignedApp
+    let installFollows: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = 0
+
+    var body: some View {
+        if let days = app.daysLeft(), let end = app.expiresAt {
+            VStack(spacing: Space.x3) {
+                HStack(alignment: .bottom, spacing: 10) {
+                    LineFigure(shown, unit: shown == 1 ? "day" : "days", height: 44)
+                    Text(days == 1 ? "day" : "days").prismText(.row).foregroundStyle(Prism.ink2).accessibilityHidden(true)
+                }
+                Text(installFollows ? "Signed. iOS will ask to install it." : "Opens until \(end.longDate)")
+                    .prismText(.detail).foregroundStyle(Prism.ink2).contentTransition(.opacity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Signed. Opens until \(end.longDate)")
+            .onAppear { shown = max(0, days) }
+        } else {
+            SigningWords(headline: "Signed", context: "The profile\u{2019}s end date can\u{2019}t be read.")
+        }
+    }
+}
+
+/// "Step 3 of 4 / Signing the code / Then packaging."
 private struct LiveSigningWords: View {
     @ObservedObject var job: SigningJob
 
     var body: some View {
         if let step = job.step {
-            // Only the step nobody can measure needs to say that it is still alive.
-            TimelineView(.periodic(from: .now, by: job.isProgressEstimated ? 1 : 3600)) { _ in
-                PrismReadout(figure: "\(step.rawValue + 1)", eyebrow: "of \(SigningStep.allCases.count)",
-                             title: title(step), detail: quiet ? "The signer is still working. Large apps take a while here." : step.next, size: 132)
+            let place = "Step \(step.rawValue + 1) of \(SigningStep.allCases.count)"
+            TimelineView(.periodic(from: .now, by: step == .signing && job.isRunning ? 1 : 3600)) { _ in
+                SigningWords(eyebrow: place, headline: title(step),
+                             context: job.isQuiet ? "The signer is still working. Large apps take a while here." : step.next)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(SigningStep.allCases.count), \(title(step))")
+            .accessibilityLabel("\(place), \(title(step))")
             .accessibilityAddTraits(.updatesFrequently)
+            // Spoken once for each step, never once for each percent.
+            .onChange(of: step) { _, next in
+                AccessibilityNotification.Announcement("Step \(next.rawValue + 1) of \(SigningStep.allCases.count), \(next.sentence)").post()
+            }
         } else {
-            PrismStatement("Starting")
+            SigningWords(headline: "Starting")
         }
     }
 
-    /// Nothing heard from the signer for a while.
-    private var quiet: Bool {
-        guard job.isProgressEstimated, let last = job.lastSignerActivity else { return false }
-        return ProcessInfo.processInfo.systemUptime - last >= 6
+    private func title(_ step: SigningStep) -> String {
+        guard step.isMeasured else { return step.sentence }
+        return "\(step.sentence), \(step.share(of: job.progress).formatted(.percent.precision(.fractionLength(0))))"
+    }
+}
+
+// MARK: - The signer's own lines
+
+/// One line of the log as the strip shows it: what is done, and to what. Lines that say neither are left
+/// to the log itself.
+struct TapeLine: Equatable {
+    let verb: String
+    let object: String
+
+    init?(_ line: LogLine) {
+        let text = line.text.replacingOccurrences(of: ">>> ", with: "").replacingOccurrences(of: "\t", with: "")
+        func after(_ start: String) -> String? {
+            guard text.hasPrefix(start) else { return nil }
+            let rest = text.dropFirst(start.count).trimmingCharacters(in: CharacterSet(charactersIn: " \u{2026}"))
+            return rest.isEmpty ? nil : rest
+        }
+        if line.isError { (verb, object) = ("error", text) }
+        else if let file = after("Unpacking ") { (verb, object) = ("unpack", file) }
+        else if let app = after("Found ") { (verb, object) = ("found", app) }
+        else if let name = after("Profile: ") { (verb, object) = ("profile", name.components(separatedBy: ", expires").first ?? name) }
+        else if let file = after("SignFile: ") { (verb, object) = ("sign", file) }
+        else if let folder = after("SignFolder: ") { (verb, object) = ("sign", folder.components(separatedBy: ", (").first ?? folder) }
+        else if let what = after("Compressing ") { (verb, object) = ("pack", what) }
+        else if let file = after("Wrote ") { (verb, object) = ("pack", file) }
+        else { return nil }
+    }
+}
+
+/// The last three things the signer reported, newest at the bottom. Never a guess about what comes next.
+private struct SignerTape: View {
+    @ObservedObject var job: SigningJob
+    @Environment(\.prismAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private struct Entry: Identifiable { let id: UUID; let line: TapeLine }
+
+    private var entries: [Entry] {
+        var found: [Entry] = []
+        for line in job.log.reversed() {
+            if let tape = TapeLine(line) { found.append(Entry(id: line.id, line: tape)) }
+            if found.count == 3 { break }
+        }
+        return found.reversed()
     }
 
-    private func title(_ step: SigningStep) -> String {
-        guard !job.isProgressEstimated else { return step.sentence }
-        let share = SigningArcState.share(of: job.progress, in: step)
-        return "\(step.sentence), \(share.formatted(.percent.precision(.fractionLength(0))))"
+    var body: some View {
+        let entries = entries
+        if !entries.isEmpty, !typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(entries) { entry in
+                    let isLast = entry.id == entries.last?.id
+                    HStack(spacing: 10) {
+                        Circle().fill(accent.fill).frame(width: 6, height: 6).opacity(isLast ? 1 : 0)
+                        Text(entry.line.verb).frame(width: 54, alignment: .leading)
+                        Text(entry.line.object).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isLast ? Prism.ink : Prism.ink3)
+                    .lineLimit(1)
+                    .frame(height: 22)
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 22).combined(with: .opacity), removal: .offset(y: -22).combined(with: .opacity)))
+                }
+            }
+            .padding(.horizontal, Space.x4)
+            .frame(height: 90, alignment: .bottom)
+            .padding(.bottom, 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.well, style: .continuous))
+            .prismRecess()
+            .animation(.easeOut(duration: 0.18), value: entries.last?.id)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -388,6 +474,8 @@ private struct LiveSigningWords: View {
 
 /// What the signer said, line by line. Live while it runs, from the saved file afterwards.
 struct SigningLogView: View {
+    var name: String?
+    var icon: UIImage?
     let job: SigningJob?
     let file: URL?
     let share: URL?
@@ -399,16 +487,17 @@ struct SigningLogView: View {
             Group {
                 if let job { LiveLog(job: job) } else { LogLines(lines: saved) }
             }
-            .navigationTitle("Signing log")
+            .background(PrismGround())
+            .navigationTitle("Signing Log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 if let share {
                     ToolbarItem(placement: .primaryAction) {
                         ShareLink(item: share) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share log")
                     }
                 }
             }
-            .prismBottomBar { Button("Done") { dismiss() }.buttonStyle(.app(.secondary)) }
         }
         .prismBars()
         .prismSheetSurface()
@@ -429,17 +518,20 @@ struct LogLines: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 7) {
+            LazyVStack(alignment: .leading, spacing: 6) {
                 if lines.isEmpty { Text("Nothing written yet.").prismText(.detail).foregroundStyle(Prism.ink2) }
                 ForEach(lines) { line in
                     Text(line.text)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(line.isError ? Prism.bad : Prism.ink)
+                        .prismText(.identifier)
+                        .foregroundStyle(line.isError ? Prism.signal : Prism.ink2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .textSelection(.enabled)
-            .padding(.horizontal, Space.x6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, Space.x3)
+            .prismRecess()
+            .padding(.horizontal, Prism.Metrics.margin)
             .padding(.vertical, Space.x4)
         }
         .defaultScrollAnchor(.bottom, for: .sizeChanges)

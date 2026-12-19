@@ -2,7 +2,7 @@ import Foundation
 
 /// One build of a source app. `downloadURL` is nil when the source lists the version without a
 /// download (its GET is then disabled with a reason).
-struct RepoVersion: Codable, Hashable, Identifiable {
+struct RepoVersion: Codable, Hashable, Identifiable, Sendable {
     var version: String
     var buildVersion: String?
     var date: Date?
@@ -18,7 +18,7 @@ struct RepoVersion: Codable, Hashable, Identifiable {
 /// An app listed by a source: ONE entry per bundle ID, with every version the source lists for
 /// it, newest first. (Sources such as AppTesters list each version as its own app entry; those
 /// are merged here.)
-struct RepoApp: Codable, Hashable, Identifiable {
+struct RepoApp: Codable, Hashable, Identifiable, Sendable {
     var name: String
     var bundleID: String
     var developer: String?
@@ -130,7 +130,7 @@ struct Repository: Codable, Hashable, Identifiable {
     var keys: Set<String> { Set([url, finalURL].compactMap { $0 }.map(SourceAddress.key)) }
 }
 
-enum RepositoryError: LocalizedError {
+enum RepositoryError: LocalizedError, Equatable {
     case invalidURL
     case insecureURL
     case http(Int)
@@ -170,7 +170,7 @@ enum RepositoryError: LocalizedError {
 /// - Scarlet-style: `{ META: { repoName, repoIcon }, <Category>: [apps…] }`
 /// - A bare top-level array of apps
 enum RepositoryParser {
-    struct Parsed {
+    struct Parsed: Sendable {
         var name: String
         var subtitle: String?
         var iconURL: URL?

@@ -93,9 +93,8 @@ struct StageFade: ViewModifier, Animatable {
     static func opacity(_ part: Part, at progress: CGFloat) -> Double {
         let p = Double(min(1, max(0, progress)))
         switch part {
-        case .screen: return 1 - min(1, p / 0.5)
+        case .screen, .behind: return 1 - min(1, p / 0.5)
         case .page: return min(1, max(0, (p - 0.42) / 0.58))
-        case .behind: return 1 - max(0, (p - 0.8) / 0.2)
         }
     }
 
@@ -103,7 +102,7 @@ struct StageFade: ViewModifier, Animatable {
         let p = min(1, max(0, progress))
         content
             .opacity(Self.opacity(part, at: p))
-            .offset(y: reduceMotion ? 0 : part == .screen ? 22 * p : (part == .page ? 30 * (1 - p) : 0))
+            .offset(y: reduceMotion ? 0 : part == .page ? 18 * (1 - Self.opacity(.page, at: p)) : 0)
             .allowsHitTesting(isReachable)
             .accessibilityHidden(!isReachable)
     }

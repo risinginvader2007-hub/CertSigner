@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Installing one signed app: the dial fills with what iOS has really taken, and the sheet says what
-/// to do next. It never claims success before iOS has the whole app.
+/// Installing one signed app: the steps, the share iOS has really taken, and what to do next. It never claims success before iOS has the whole app.
 struct InstallSheet: View {
     let app: SignedApp
 
@@ -21,6 +20,10 @@ struct InstallSheet: View {
     @ObservedObject private var session = InstallSession.shared
     @State private var autoCloseTask: Task<Void, Never>?
     @State private var showsLog = false
+    @State private var detent: PresentationDetent = .medium
+    private var height: Binding<PresentationDetent> {
+        Binding(get: { typeSize.isAccessibilitySize ? .large : detent }, set: { detent = $0 })
+    }
 
     // The shared server can still describe the previous app during presentation or replacement.
     private var phase: InstallPhase { session.appID == app.id ? session.phase : .preparing }
@@ -52,22 +55,67 @@ struct InstallSheet: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x6) {
-                if failure != nil { failed } else { running }
-                if session.appID == app.id, let hint = session.installHint {
-                    PrismNote(text: hint, tone: session.installHintIsWarning ? .warn : .neutral).transition(.opacity)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    heading.padding(.top, Space.x2)
+                    Group {
+                        if let failure {
+                            VStack(alignment: .leading, spacing: 30) {
+                                PrismNotice(failure)
+                                help
+                            }
+                        } else if isStalled {
+                            PrismNotice(line, message: advice)
+                        } else {
+                            PrismSteps(steps: steps, current: step, curve: step == 2 ? session.motion.curve : nil).id(session.motion.attempt)
+                        }
+                    }
+                    .transition(.opacity)
+                    .padding(.top, Space.x6)
+                    VStack(alignment: .leading, spacing: Space.x2) {
+                        if failure == nil, !isStalled { Text(advice).prismText(.detail).foregroundStyle(Prism.ink2) }
+                        if session.appID == app.id, !session.methodDescription.isEmpty, stage <= 2 {
+                            Text(session.methodDescription).prismText(.caption).foregroundStyle(Prism.ink2)
+                        }
+                        if session.appID == app.id, let hint = session.installHint {
+                            PrismNote(text: hint, tone: session.installHintIsWarning ? .signal : .neutral).transition(.opacity)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGround()
+                    .padding(.top, 14)
+                }
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.bottom, Space.x4)
+                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: stage)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .prismBottomBar { actions }
+            .navigationTitle("Install")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                let attempt = session.motion.attempt
+                if failure != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") {
+                            guard owns(attempt), !phase.isActive else { return }
+                            session.cancel()
+                            dismiss()
+                        }
+                    }
+                } else if !phase.isSuccess {
+                    // Hide keeps the install running; iOS may still be fetching.
+                    ToolbarItem(placement: .cancellationAction) { Button("Hide") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) { Button("Cancel") { cancel(attempt) } }
                 }
             }
-            .padding(.horizontal, Space.x6)
-            .padding(.top, Space.x8)
-            .padding(.bottom, Space.x4)
-            .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: stage)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .prismBottomBar { actions }
+        .prismBars()
         .prismSheetSurface()
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: height)
+        // Help needs the room. Otherwise the height is the person's.
+        .onChange(of: failure != nil) { _, failed in if failed { detent = .large } }
         .sheet(isPresented: $showsLog) {
             NavigationStack {
                 LogLines(lines: session.log)
@@ -143,85 +191,55 @@ struct InstallSheet: View {
         )
     }
 
-    // MARK: Running
-
-    private var running: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x5))
-                                                  : AnyLayout(HStackLayout(spacing: Space.x5))
-        return VStack(alignment: .leading, spacing: Space.x5) {
-            layout {
-                InstallInstrument(phase: phase, motion: session.motion, icon: signedApps.icons[app.id], name: app.name)
-                    .id(session.motion.attempt)
-                    .transition(.opacity)
-                    .padding(.leading, -10)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(eyebrow).prismText(.detail).foregroundStyle(Prism.ink2).contentTransition(.opacity)
-                    Text(app.name)
-                        .prismText(.name)
-                        .foregroundStyle(Prism.ink)
-                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                        .minimumScaleFactor(0.7)
-                        .accessibilityAddTraits(.isHeader)
-                    identity
-                    if case .downloading(let progress) = phase {
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text("\(Int(progress * 100))").prismFigure(74).numericTransition()
-                            Text("%").prismText(.heading).foregroundStyle(Prism.ink2)
-                        }
-                        .foregroundStyle(Prism.ink)
-                        .padding(.vertical, -8)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(Int(progress * 100)) percent")
-                        .transition(.opacity)
-                    }
-                }
-            }
-            .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: session.motion.attempt)
-            VStack(alignment: .leading, spacing: Space.x1) {
-                Text(line).prismText(.section).monospacedDigit().foregroundStyle(isStalled ? Prism.warn : Prism.ink)
-                Text(advice).prismText(.detail).foregroundStyle(Prism.ink2)
-                if session.appID == app.id, !session.methodDescription.isEmpty, stage <= 2 {
-                    Text(session.methodDescription).prismText(.caption).foregroundStyle(Prism.ink2).padding(.top, Space.x1)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
-        }
-    }
+    // MARK: What is said
 
     /// Exactly what is being installed.
-    private var identity: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Version \(app.version)").monospacedDigit()
-            Text(app.bundleID).identifierText()
+    private var heading: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x4)) : AnyLayout(HStackLayout(spacing: Space.x4))
+        return layout {
+            AppIconView(image: signedApps.icons[app.id], name: app.name, size: 72).saturation(failure == nil ? 1 : 0.35)
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text(eyebrow).prismText(.detail).fontWeight(.semibold).foregroundStyle(failure != nil || isStalled ? Prism.signal : phase.isSuccess ? Prism.ok : Prism.ink2)
+                    .contentTransition(.opacity)
+                Text(app.name).prismText(.name).foregroundStyle(Prism.ink).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Version \(app.version) \u{00B7} \(app.bundleID)").prismText(.caption).foregroundStyle(Prism.ink2).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .prismText(.caption)
-        .foregroundStyle(Prism.ink2)
+        .onGround()
         .accessibilityElement(children: .combine)
     }
 
     private var eyebrow: String {
         switch phase {
+        case .failed: return "Not installed"
+        case .stalled: return "Waiting for you"
         case .installed: return "Installed"
-        case .idle, .preparing: return "Getting ready"
-        case .waitingForPrompt, .manifestSent, .stalled: return "Waiting for you"
+        case .installing: return "Handed to iOS"
         default: return "Installing"
         }
     }
 
-    private var line: String {
+    private var step: Int {
         switch phase {
-        case .idle, .preparing: return "Starting the install server"
-        case .waitingForPrompt: return "Tap Install when iOS asks"
-        case .manifestSent: return "iOS is asking. Tap Install"
-        case .stalled(.noManifest): return "iOS hasn\u{2019}t asked for the app yet"
-        case .stalled(.noPayload): return "iOS hasn\u{2019}t started yet"
-        case .downloading(let progress):
-            return "Copying, \(Int64(Double(app.size) * progress).byteString) of \(app.size.byteString)"
-        case .installing: return "iOS has the whole app"
-        case .installed: return "It\u{2019}s on your Home Screen"
-        case .failed(let message): return message
+        case .idle, .preparing, .failed: return 0
+        case .waitingForPrompt, .manifestSent, .stalled: return 1
+        case .downloading: return 2
+        case .installing: return 3
+        case .installed: return 4
         }
+    }
+
+    private var steps: [String] {
+        var sending = "Sending the app"
+        if case .downloading(let progress) = phase { sending += ", \(Int64(Double(app.size) * progress).byteString) of \(app.size.byteString)" }
+        return ["Starting the install server", phase == .manifestSent ? "iOS is asking. Tap Install" : "Tap Install when iOS asks", sending, "Installing on the Home Screen"]
+    }
+
+    private var line: String {
+        if case .stalled(.noManifest) = phase { return "iOS hasn\u{2019}t asked for the app yet" }
+        return "iOS hasn\u{2019}t started yet"
     }
 
     private var advice: String {
@@ -230,39 +248,19 @@ struct InstallSheet: View {
             return "The prompt may have been dismissed, or iOS couldn\u{2019}t reach CertSigner. Open the prompt again, or start over."
         case .stalled(.noPayload):
             return "If you tapped Cancel, open the prompt again. If iOS showed an error, start over or change the install method in Settings."
-        case .installing: return "It finishes on the Home Screen."
-        case .installed: return "You can open it now."
+        case .installing: return "iOS has the whole app. It finishes on the Home Screen."
+        case .installed: return "It\u{2019}s on the Home Screen. You can open it now."
         default: return "Keep CertSigner open until the icon finishes."
         }
     }
 
-    // MARK: Failed
-
-    private var failed: some View {
-        VStack(alignment: .leading, spacing: Space.x6) {
-            HStack(spacing: 14) {
-                AppIconView(image: signedApps.icons[app.id], name: app.name, size: 56).saturation(0.35)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(app.name) isn\u{2019}t installed").prismText(.heading).foregroundStyle(Prism.ink).accessibilityAddTraits(.isHeader)
-                    identity
-                    Text(failure ?? "").prismText(.detail).foregroundStyle(Prism.ink2).padding(.top, Space.hair)
-                }
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                tip(1, "Open the Home Screen. If the prompt is still there, tap Install.")
-                tip(2, "\u{201C}Unable to Install\u{201D} means this iPhone isn\u{2019}t in the profile, or the certificate was revoked. \u{201C}Integrity could not be verified\u{201D} means it has to be signed again.")
-                tip(3, "Turn off VPN. Semi-Local needs the internet; Fully Local doesn\u{2019}t. Settings, Install switches between them.")
-            }
+    private var help: some View {
+        PrismGroup("If iOS showed a message") {
+            PrismRow("The prompt is still there", detail: "Open the Home Screen and tap Install.")
+            PrismRow("\u{201C}Unable to Install\u{201D}", detail: "This iPhone isn\u{2019}t in the profile, or the certificate was revoked.")
+            PrismRow("\u{201C}Integrity could not be verified\u{201D}", detail: "The app has to be signed again.")
+            PrismRow("Nothing happened", detail: "Turn off VPN. Semi-Local needs the internet; Fully Local doesn\u{2019}t. Settings, Install switches between them.")
         }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func tip(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text("\(number)").prismFigure(26).foregroundStyle(Prism.ink).frame(width: 16, alignment: .leading)
-            Text(text).prismText(.detail).foregroundStyle(Prism.ink)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Keys
@@ -271,9 +269,8 @@ struct InstallSheet: View {
     private var actions: some View {
         let attempt = session.motion.attempt
         if failure != nil {
+            Button { retry(attempt) } label: { Label("Try Again", systemImage: "arrow.clockwise") }.buttonStyle(.app(.primary))
             KeyPair {
-                Button { retry(attempt) } label: { Label("Try Again", systemImage: "arrow.clockwise") }.buttonStyle(.app(.primary))
-            } other: {
                 Button("Settings") {
                     guard owns(attempt), failure != nil else { return }
                     session.cancel()
@@ -281,69 +278,36 @@ struct InstallSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.app(.secondary))
+            } other: {
+                log(.quiet)
             }
-            HStack {
-                Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
-                Spacer(minLength: Space.x4)
-                Button("Done") {
-                    guard owns(attempt), !phase.isActive else { return }
-                    session.cancel()
-                    dismiss()
-                }
-                .buttonStyle(.app(.text))
-            }
-            .padding(.horizontal, Space.x1)
         } else if phase.isSuccess {
             Button("Done") { dismiss() }.buttonStyle(.app(.primary))
+        } else if isStalled {
+            Button {
+                guard owns(attempt), isStalled else { return }
+                session.reopenPrompt()
+            } label: {
+                Label("Open Prompt Again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.app(.primary))
+            KeyPair {
+                Button("Start Over") { retry(attempt) }.buttonStyle(.app(.secondary))
+            } other: {
+                log(.quiet)
+            }
         } else {
-            if isStalled {
-                KeyPair {
-                    Button("Open Prompt Again") {
-                        guard owns(attempt), isStalled else { return }
-                        session.reopenPrompt()
-                    }
-                    .buttonStyle(.app(.primary))
-                } other: {
-                    Button("Start Over") { retry(attempt) }.buttonStyle(.app(.secondary))
-                }
-            } else {
-                Button("Cancel") { cancel(attempt) }.buttonStyle(.app(.secondary))
-            }
-            HStack {
-                // Hide keeps the install running; iOS may still be fetching.
-                Button("Hide") { dismiss() }.buttonStyle(.app(.text))
-                Spacer(minLength: Space.x4)
-                Button("Show Log") { showsLog = true }.buttonStyle(.app(.text))
-                if isStalled {
-                    Spacer(minLength: Space.x4)
-                    Button("Cancel") { cancel(attempt) }.buttonStyle(.app(.destructiveText))
-                }
-            }
-            .padding(.horizontal, Space.x1)
+            log(.secondary)
         }
+    }
+
+    private func log(_ kind: AppButtonStyle.Kind) -> some View {
+        Button { showsLog = true } label: { Label("Show Log", systemImage: "doc.text") }.buttonStyle(.app(kind))
     }
 
     private func cancel(_ attempt: UUID) {
         guard owns(attempt), phase.isActive else { return }
         session.cancel()
         dismiss()
-    }
-}
-
-/// The certificate's dial with the app in it. Its ticks light with the transferred share; while iOS
-/// has not started, nothing is lit.
-struct InstallInstrument: View {
-    let phase: InstallPhase
-    let motion: InstallMotionSession
-    let icon: UIImage?
-    let name: String
-    var side: CGFloat = 168
-
-    var body: some View {
-        SigningDial(share: motion.curve.target, accent: PrismOptics.valid) {
-            AppIconView(image: icon, name: name, size: side * 0.357)
-        }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
     }
 }

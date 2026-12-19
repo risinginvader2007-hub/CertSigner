@@ -3,8 +3,8 @@ import UIKit
 import XCTest
 @testable import CertSigner
 
-/// The certificate and signing instrument: rules of the light, the dial and the arc, plus renders
-/// of every state for comparison with the approved round 8 images.
+/// The certificate and signing instrument: rules of the light, the marks and the numerals, plus renders
+/// of every state for comparison with the approved design.
 @MainActor
 final class PrismOpticsTests: XCTestCase {
     // MARK: Light
@@ -113,6 +113,7 @@ final class PrismOpticsTests: XCTestCase {
             return light.position.x
         }
         XCTAssertEqual(position(rate: 60), position(rate: 30), accuracy: 0.01)
+        XCTAssertEqual(position(rate: 120), position(rate: 60), accuracy: 0.01)
     }
 
     func testAnyReductionStopsMotion() {
@@ -123,52 +124,53 @@ final class PrismOpticsTests: XCTestCase {
         for key in [\PrismLiveliness.onscreen, \.sceneActive] { var s = alive; s[keyPath: key] = false; XCTAssertFalse(s.allowsMotion) }
     }
 
-    // MARK: Arc
+    // MARK: Instrument
 
-    func testArcPartsCoverTheWholeChannelInOrder() {
-        XCTAssertEqual(SigningArcState.parts.first?.lowerBound, 0)
-        XCTAssertEqual(SigningArcState.parts.last?.upperBound, 1)
-        for (a, b) in zip(SigningArcState.parts, SigningArcState.parts.dropFirst()) { XCTAssertEqual(a.upperBound, b.lowerBound) }
+    /// The marks are lit one by one: nothing is drawn again between two of them.
+    func testTheInstrumentIsDrawnOncePerMark() {
+        XCTAssertEqual(Set((0...6000).map { InstrumentOptics.ticks(Double($0) / 6000) }).count, 61)
+        XCTAssertEqual(InstrumentOptics.ticks(0), 0)
+        XCTAssertEqual(InstrumentOptics.ticks(1), 1)
+        for odd in [-1, 2, .nan, .infinity] as [Double] { XCTAssertTrue((0...1).contains(InstrumentOptics.ticks(odd))) }
     }
 
-    /// Steps that were over before the screen was up light one after the other, not all at once; what is
-    /// already lit never waits.
-    func testStepsFoundDoneLightInOrder() {
-        let dark = SigningArcState(), gap = SigningArcState.stagger
-        XCTAssertEqual(SigningArcState.delays(from: dark, to: .finished), [0, gap, 2 * gap, 3 * gap])
-        let third = SigningArcState(lights: [.done, .done, .measured(0.4), .waiting])
-        XCTAssertEqual(SigningArcState.delays(from: third, to: .finished), [0, 0, 0, 0])
-        XCTAssertEqual(SigningArcState.delays(from: .finished, to: dark), [0, 0, 0, 0])
+    func testTheReflectionIsTheSameThroughoutARun() {
+        let light = Accent(.aurora)
+        let a = InstrumentOptics(state: InstrumentState(phase: .running, share: 0.2), darkness: 1, accent: light, isReflection: true)
+        let b = InstrumentOptics(state: InstrumentState(phase: .running, share: 0.8, activity: 9), darkness: 1, accent: light, isReflection: true)
+        XCTAssertNotEqual(a, b)
+        XCTAssertEqual(a.drawn, b.drawn, "its glass isn't drawn again for a run")
     }
 
-    func testUnmeasuredWorkIsNeverDrawnAsFilled() {
-        let state = SigningArcState(lights: [.done, .done, .travelling, .waiting])
-        XCTAssertNil(state.lit(2))
-        XCTAssertNil(state.lit(3))
-        XCTAssertTrue(state.isTravelling)
-        for index in SigningArcState.parts.indices {
-            let part = SigningArcState.parts[index], tail = SigningArcState.tail(index)
-            XCTAssertGreaterThan(tail, 0)
-            XCTAssertLessThan(tail, part.upperBound - part.lowerBound)
-            // Out of sight at both ends of the loop, so it has no jump.
-            XCTAssertEqual(SigningArcState.head(index, phase: 0), part.lowerBound + SigningArcState.gap, accuracy: 0.0001)
-            XCTAssertEqual(SigningArcState.head(index, phase: 1) - tail, part.upperBound - SigningArcState.gap, accuracy: 0.0001)
+    // MARK: Numerals
+
+    /// The days never touch the marks around them, whatever they are.
+    func testTheDaysStayInsideTheCrystal() {
+        for days in [0, 1, 7, 9, 10, 11, 12, 28, 30, 88, 99, 100, 111, 188, 212, 288, 365, 999, 1000, 1095] {
+            let text = String(days), height = CrystalFigures.height(digits: text.count)
+            XCTAssertTrue(CrystalFigures.fits(width: CrystalFigures.width(text) * height, height: height), "\(days)")
+            XCTAssertGreaterThan(height, 0.2, "\(days) is readable")
+            XCTAssertFalse(LineGlyphs.columns(text, pitch: CrystalFigures.pitch).allSatisfy(\.isEmpty), "\(days) is drawn")
         }
+        XCTAssertEqual(CrystalFigures.height(digits: 1), CrystalFigures.height(digits: 2), "nine and ten are the same size")
     }
 
-    func testOnlyACommittedResultClosesTheRing() {
-        var state = SigningArcState(lights: [.done, .done, .done, .measured(1)])
-        XCTAssertLessThan(state.lit(3)?.upperBound ?? 1, 1)
-        state.committed = true
-        XCTAssertEqual(state.lit(0)?.lowerBound, 0)
-        XCTAssertEqual(state.lit(3)?.upperBound, 1)
+    func testADigitThatStaysDoesntMove() {
+        let a = LineGlyphs.cells("212", pitch: 0.12), b = LineGlyphs.cells("211", pitch: 0.12)
+        XCTAssertEqual(a.map(\.count), b.map(\.count))
+        XCTAssertEqual(a[0], b[0])
+        XCTAssertEqual(a[1], b[1])
+        XCTAssertNotEqual(a[2], b[2])
     }
 
-    func testMeasuredShareIsBounded() {
-        for f in [-1, 0, 0.5, 2, .nan, .infinity] as [Double] {
-            let r = SigningArcState(lights: [.measured(f), .waiting, .waiting, .waiting]).lit(0)
-            XCTAssertNotNil(r)
-            XCTAssertLessThanOrEqual(r?.upperBound ?? 1, 0.30)
+    func testANumberBecomesTheNextFromWhereverItIs() {
+        let a = LineGlyphs.columns("99", pitch: 0.12), b = LineGlyphs.columns("212", pitch: 0.12), c = LineGlyphs.columns("7", pitch: 0.12)
+        let first = LineMorph(from: a, origin: 0, to: b, start: 10)
+        XCTAssertEqual(first.columns(at: first.end).suffix(b.count).map { $0.filter { $0.bottom - $0.top > 0.001 } }, b, "it ends as the new number")
+        XCTAssertEqual(first.origin(at: 10), CGFloat(a.count - max(a.count, b.count)), accuracy: 0.001)
+        let middle = 10.2, second = LineMorph(from: first.columns(at: middle), origin: first.origin(at: middle), to: c, start: middle)
+        for (x, y) in zip(first.columns(at: middle), second.columns(at: middle).suffix(first.columns(at: middle).count)) {
+            for (p, q) in zip(x, y) { XCTAssertEqual(p.top, q.top, accuracy: 0.001); XCTAssertEqual(p.bottom, q.bottom, accuracy: 0.001) }
         }
     }
 
@@ -176,25 +178,25 @@ final class PrismOpticsTests: XCTestCase {
 
     /// The two things the shader reads from the share, in its own arithmetic.
     private func drawn(_ share: Double) -> [Float] {
-        let t = Float(share) * 60
+        let t = Float(share) * 52
         let lead: Float = share >= 0.001 ? floor(t + 0.001) - 1 : -1
-        return [Float((0..<60).filter { t >= Float($0) + 0.5 }.count), lead]
+        return [Float((0..<52).filter { t >= Float($0) + 0.5 }.count), lead]
     }
 
     func testRoundingTheShareNeverChangesTheDial() {
-        for step in 0...14_400 {
-            let share = Double(step) / 14_400
+        for step in 0...12_480 {
+            let share = Double(step) / 12_480
             XCTAssertEqual(drawn(PrismOptics.ticks(share)), drawn(share), "share \(share)")
         }
-        XCTAssertEqual(Set((0...14_400).map { PrismOptics.ticks(Double($0) / 14_400) }).count, 121, "the empty dial and two pictures per tick")
+        XCTAssertEqual(Set((0...12_480).map { PrismOptics.ticks(Double($0) / 12_480) }).count, 105, "the empty dial and two pictures per tick")
         for odd in [-1, 2, .nan, .infinity] as [Double] { XCTAssertTrue((0...1.01).contains(PrismOptics.ticks(odd))) }
     }
 
     /// The same, on the pixels: the shader with the exact share against the view that rounds it.
     func testRoundedSharesAreDrawnIdentically() async throws {
-        let shares = [1.0, 17, 30, 59.5].flatMap { tick in [-0.02, 0.02, 0.3].map { (tick + $0) / 60 } }
+        let shares = [1.0, 17, 30, 51.5].flatMap { tick in [-0.02, 0.02, 0.3].map { (tick + $0) / 52 } }
         func optics(_ share: Double) -> PrismOptics {
-            PrismOptics(darkness: 1, fraction: share, accent: PrismOptics.valid, shape: .lens, lensRadius: 116, lensCenter: .zero, unit: 0.5)
+            PrismOptics(darkness: 1, fraction: share, accent: Accent(.aurora).emitted(dark: true), lensRadius: 60, lensCenter: .zero)
         }
         func sheet<V: View>(_ dial: @escaping (Double) -> V) -> some View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 0), count: 3), spacing: 0) {
@@ -223,12 +225,13 @@ final class PrismOpticsTests: XCTestCase {
 
     // MARK: Shader
 
-    func testShaderCompiles() async throws {
-        let function = ShaderLibrary.prismOptics
-        let shader = function(.float2(CGSize(width: 358, height: 226)), .float(3), .float(1), .float2(PrismLight.rest), .float(0), .float(0),
-                              .float(0.5), .float3(0.16, 0.8, 0.46), .float(74), .float2(CGPoint(x: 86, y: 0)), .float(0),
-                              .float(28), .float(1), .float(0))
-        try await shader.compile(as: .colorEffect)
+    func testShadersCompile() async throws {
+        try await PrismOptics(darkness: 1, fraction: 0.5, accent: PrismOptics.expiring, days: 12)
+            .shader(size: CGSize(width: 358, height: 226), scale: 3).compile(as: .colorEffect)
+        for isReflection in [false, true] {
+            try await InstrumentOptics(state: .init(), darkness: 1, accent: Accent(.aurora), isReflection: isReflection)
+                .shader(size: CGSize(width: 316, height: 316), scale: 3).compile(as: .colorEffect)
+        }
     }
 
     // MARK: Renders
@@ -246,7 +249,7 @@ final class PrismOpticsTests: XCTestCase {
             let mode = style == .dark ? "dark" : "light", room = style == .dark ? 1.0 : 0
             for (name, face) in states {
                 // The bare slab, at the reference's exact size, for a pixel comparison.
-                let slab = PrismOptics(material: face.material, darkness: room, fraction: face.remaining, accent: face.accent)
+                let slab = PrismOptics(material: face.material, darkness: room, fraction: face.remaining, accent: face.accent(Accent(.aurora), dark: style == .dark), days: face.days)
                     .frame(width: 358, height: 226)
                 try await shoot(slab, size: CGSize(width: 358, height: 226), name: "Optics-\(name)-\(mode)", style: style, to: output)
             }
@@ -256,31 +259,16 @@ final class PrismOpticsTests: XCTestCase {
             let large = PrismCertificateCard(face: face(.obsidian, .valid, 212, 0.58)).padding(16).background(ground)
                 .environment(\.dynamicTypeSize, .accessibility3)
             try await shoot(large, size: CGSize(width: 440, height: 760), name: "Optics-card-accessibility-\(mode)", style: style, to: output)
-            let arcs = VStack(spacing: 20) {
-                HStack(spacing: 20) {
-                    signing([.measured(0.62), .waiting, .waiting, .waiting], 0.19)
-                    signing([.done, .done, .travelling, .waiting], 0.37)
-                }
-                HStack(spacing: 20) {
-                    signing([.done, .done, .done, .done], 1, committed: true)
-                    signing([.done, .done, .done, .failed(0.55)], 0.93)
+            let states: [InstrumentState] = [InstrumentState(phase: .running, share: 0.19), InstrumentState(phase: .running, share: 0.4, isEstimated: true, activity: 4),
+                                            .finished, .stopped(at: .packaging, share: 0.5)]
+            let runs = LazyVGrid(columns: [GridItem(.fixed(380)), GridItem(.fixed(380))], spacing: 20) {
+                ForEach(states.indices, id: \.self) {
+                    SigningInstrument(state: states[$0], icon: DemoWorld.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8]), name: "Tidepool", size: 316)
                 }
             }
             .padding(16).background(ground)
-            try await shoot(arcs, size: CGSize(width: 800, height: 800), name: "Optics-arcs-\(mode)", style: style, to: output)
+            try await shoot(runs, size: CGSize(width: 800, height: 760), name: "Optics-instrument-\(mode)", style: style, to: output)
         }
-    }
-
-    private func signing(_ lights: [SigningArcState.Light], _ share: Double, committed: Bool = false) -> some View {
-        let accent = committed ? PrismOptics.valid : lights.contains { if case .failed = $0 { return true } else { return false } } ? PrismOptics.failed : PrismOptics.working
-        return ZStack {
-            PrismSigningArc(state: SigningArcState(lights: lights, committed: committed), animates: false)
-            SigningDial(share: share, accent: accent) {
-                AppIconView(image: DemoWorld.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8]), name: "Tidepool", size: 106)
-            }
-            .frame(width: 302, height: 302)
-        }
-        .frame(width: 358, height: 358)
     }
 
     private func face(_ material: PrismMaterial, _ state: CertificateFace.State, _ days: Int, _ remaining: Double) -> CertificateFace {

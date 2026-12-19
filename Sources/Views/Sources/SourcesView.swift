@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Sources: the newest app as a cover, the sources themselves, and what else is new.
+/// Sources: the newest app, the sources themselves, and what else is new.
 struct SourcesView: View {
     @EnvironmentObject private var store: RepositoryStore
     @ObservedObject private var connectivity = Connectivity.shared
     @State private var showAdd = false
+    /// Kept while the sheet is closed: checks take a while, and nothing written there is lost.
+    @State private var draft = SourceDraft()
     @State private var editMode: EditMode = .inactive
     /// The newest apps of all sources. Sources can list thousands, so this is worked out when they
     /// change, not every time the page is drawn.
@@ -28,7 +30,7 @@ struct SourcesView: View {
             Group {
                 if store.repositories.isEmpty { empty } else { filled }
             }
-            .sheet(isPresented: $showAdd) { AddSourceSheet().sheetChrome() }
+            .sheet(isPresented: $showAdd) { AddSourceSheet(draft: draft).sheetChrome() }
             // Refreshes belong to the store; nothing here can cancel them.
             .onAppear { store.refreshIfStale() }
             .onReceive(store.$repositories) { list in
@@ -41,17 +43,12 @@ struct SourcesView: View {
 
     private var empty: some View {
         PrismScreen("Sources") {
-            VStack(alignment: .leading, spacing: 0) {
-                PrismStatement("Add your first source",
-                               message: "A source is a web address that lists apps. Once it\u{2019}s added, its apps appear here and updates are checked for you.",
-                               large: true)
-                AddSourceForm(focusesOnAppear: false).padding(.top, Space.x6)
-                Text("Nothing is downloaded until you choose an app.")
-                    .prismText(.detail)
-                    .foregroundStyle(Prism.ink2)
-                    .padding(.top, Space.x5)
+            PrismStatement("Add your first source",
+                           message: "A source is a web address that lists apps. Once it\u{2019}s added, its apps appear here and updates are checked for you. Nothing is downloaded until you choose an app.",
+                           large: true) {
+                Button { showAdd = true } label: { Label("Add Source", systemImage: "plus") }.buttonStyle(.app(.primary))
             }
-            .padding(.top, 40)
+            .padding(.top, 80)
             .emptyStateEntrance()
         }
     }
@@ -59,44 +56,59 @@ struct SourcesView: View {
     private var filled: some View {
         let order = store.repositories.map(\.id)
         return List {
-            Group {
-                cover
-                    .listRowInsets(EdgeInsets())
-                    .padding(.bottom, Space.x2)
+            Section {
+                VStack(alignment: .leading, spacing: 14) {
+                    PrismScreenTitle(title: "Sources")
+                    if offline { offlineTile }
+                    if let first = latest.first {
+                        NewestAppTile(first)
+                    } else if !offline {
+                        PrismStatement(store.refreshing.isEmpty ? "No apps yet" : "Loading the apps",
+                                       message: store.refreshing.isEmpty ? "Your sources don\u{2019}t list any." : nil)
+                            .padding(.vertical, Space.x5)
+                    }
+                }
+                .prismClearRow()
+            }
+            Section {
+                NavigationLink { AllSourceAppsView() } label: {
+                    AppRow("All Apps", detail: Text("From every source")) { _ in
+                        Image(systemName: "square.stack.3d.up").font(.system(size: 17, weight: .semibold)).foregroundStyle(Prism.ink)
+                            .frame(width: 40, height: 40).prismRecess(radius: 10.4)
+                    } trailing: {
+                        PrismMoreLabelValue(value: count.formatted())
+                    }
+                }
+                .buttonStyle(RowPressStyle())
+                .prismTileRow()
+                .accessibilityLabel("All Apps, \(count)")
                 ForEach(store.repositories) { repo in
                     sourceRow(repo)
                 }
                 .onMove { offsets, destination in
                     store.move(from: offsets, to: destination, snapshot: order, deleting: !deletePhases.isEmpty)
                 }
-                if !latest.isEmpty {
-                    PrismSectionHeader(SourceNews.isThisWeek(latest) ? "This week" : "Latest") {
-                        NavigationLink { AllSourceAppsView() } label: { PrismMoreLabel(title: "All \(count)") }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("All \(count) apps")
-                    }
-                    .prismPlainRow(top: Space.x5)
+            } header: {
+                header("Your sources", note: "\(store.repositories.count)")
+            }
+            if latest.count > 1 {
+                Section {
                     ForEach(latest.dropFirst()) { entry in
-                        SourceAppRow(repo: entry.repo, app: entry.app).prismPlainRow()
+                        SourceAppRow(repo: entry.repo, app: entry.app).prismTileRow()
                     }
-                }
-                if offline {
-                    Text("Apps already in your library can still be signed and installed.")
-                        .prismText(.detail)
-                        .foregroundStyle(Prism.ink2)
-                        .prismPlainRow(top: Space.x4)
+                } header: {
+                    header(SourceNews.isThisWeek(latest) ? "This week" : "Latest", note: nil)
+                } footer: {
+                    if offline {
+                        PrismFootnote("Apps already in your library can still be signed and installed.").listRowInsets(EdgeInsets())
+                    }
                 }
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
         }
-        .listStyle(.plain)
+        .prismList()
         .navigationLinkIndicatorVisibility(.hidden)
-        .environment(\.defaultMinListRowHeight, 0)
         .environment(\.editMode, $editMode)
-        .scrollContentBackground(.hidden)
-        .ignoresSafeArea(edges: .top)
-        .modifier(PrismChrome(title: "Sources", shown: 200, hasCover: true))
+        .modifier(PrismChrome(title: "Sources", shown: 34))
         .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: offline)
         .refreshable { await store.refreshAll() }
         .toolbar {
@@ -104,6 +116,7 @@ struct SourcesView: View {
                 if editMode.isEditing {
                     Button("Done") { withAnimation { editMode = .inactive } }
                 } else {
+                    Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add Source")
                     Menu {
                         Button { Task { await store.refreshAll() } } label: { Label("Refresh All", systemImage: "arrow.clockwise") }
                         if store.repositories.count > 1 {
@@ -113,56 +126,38 @@ struct SourcesView: View {
                         Image(systemName: "ellipsis")
                     }
                     .accessibilityLabel("More")
-                    Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add Source")
                 }
             }
         }
+    }
+
+    private func header(_ title: String, note: String?) -> some View {
+        PrismGroupTitle(title, note: note).textCase(nil).listRowInsets(EdgeInsets())
     }
 
     private var count: Int { store.repositories.reduce(0) { $0 + $1.apps.count } }
 
-    /// The newest app, or what is going on when there is none to show.
-    @ViewBuilder
-    private var cover: some View {
-        if offline {
-            let first = latest.first
-            RemoteCover(url: first?.app.iconURL, name: first?.app.name ?? "Sources", heading: "Sources", faded: true) {
-                AdaptiveRow(spacing: Space.x4) {
-                    CoverText(eyebrow: saved, title: "You\u{2019}re offline",
-                              detail: "Browse as usual. Get works again once you\u{2019}re connected.")
-                    Button("Retry") { Task { await store.refreshAll() } }
-                        .buttonStyle(.app(.cover, size: .compact))
-                        .fixedSize()
-                        .accessibilityHint("Tries to refresh every source")
-                }
+    private var offlineTile: some View {
+        AdaptiveRow(spacing: 14, alignment: .center) {
+            PrismWell(systemImage: "wifi.slash")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("You\u{2019}re offline").prismText(.row).foregroundStyle(Prism.ink)
+                Text(saved ?? "Get works again once you\u{2019}re connected").prismText(.rowDetail).foregroundStyle(Prism.ink2)
             }
-        } else if let first = latest.first {
-            RemoteCover(url: first.app.iconURL, name: first.app.name, heading: "Sources") {
-                AdaptiveRow(spacing: Space.x4) {
-                    NavigationLink {
-                        SourceAppDetailView(repoID: first.repo.id, appID: first.app.id)
-                    } label: {
-                        CoverText(eyebrow: "New from \(first.repo.name)", title: first.app.name,
-                                  detail: first.app.subtitle ?? first.app.latest.notes?.firstLine ?? "Version \(first.app.latest.version)")
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    GetButton(repo: first.repo, app: first.app, kind: .cover, size: .medium)
-                }
-            }
-        } else {
-            let repo = store.repositories.first { store.refreshing.contains($0.id) } ?? store.repositories[0]
-            RemoteCover(url: repo.iconURL, name: repo.name, heading: "Sources") {
-                VStack(alignment: .leading, spacing: 14) {
-                    CoverText(title: repo.name, detail: store.refreshing.contains(repo.id) ? "Loading its apps" : "No apps yet")
-                    if store.refreshing.contains(repo.id) { PrismWaitingBar(onCover: true) }
-                }
-            }
+            Spacer(minLength: 0)
+            Button("Retry") { Task { await store.refreshAll() } }
+                .buttonStyle(.app(.secondary, size: .compact))
+                .fixedSize()
+                .accessibilityHint("Tries to refresh every source")
         }
+        .padding(.horizontal, Prism.Metrics.inset)
+        .padding(.vertical, 14)
+        .frame(minHeight: 70)
+        .prismTile()
     }
 
     private var saved: String? {
-        store.repositories.compactMap(\.lastUpdated).max().map { "Saved \($0.recentText().lowercasedFirst)" }
+        store.repositories.compactMap(\.lastUpdated).max().map { "Saved copy from \($0.recentText().lowercasedDay)" }
     }
 
     private func sourceRow(_ repo: Repository) -> some View {
@@ -174,14 +169,14 @@ struct SourcesView: View {
             }
         }
         .buttonStyle(RowPressStyle())
-        .prismPlainRow()
         .deleteExit(deletePhases[repo.id])
+        .prismTileRow()
         .swipeActions(edge: .trailing) {
             // Not `role: .destructive`: that makes List remove the row before the exit plays.
             Button { animatedRemove(repo.id) } label: { Label("Remove", systemImage: "trash") }.tint(Prism.rgb(0xC43A2E))
         }
         .swipeActions(edge: .leading) {
-            Button { store.startRefresh(repo.id) } label: { Label("Refresh", systemImage: "arrow.clockwise") }.tint(Prism.rgb(0x2C2A29))
+            Button { store.startRefresh(repo.id) } label: { Label("Refresh", systemImage: "arrow.clockwise") }.tint(Prism.rgb(0x2C2E31))
         }
         .contextMenu {
             Button { store.startRefresh(repo.id) } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -191,24 +186,21 @@ struct SourcesView: View {
     }
 }
 
-/// Side by side, or stacked at accessibility sizes.
-struct AdaptiveRow<Content: View>: View {
-    var spacing: CGFloat = Space.x4
-    var alignment: VerticalAlignment = .bottom
-    @ViewBuilder var content: Content
-    @Environment(\.dynamicTypeSize) private var typeSize
+/// A count and the way on, at the end of a row.
+private struct PrismMoreLabelValue: View {
+    let value: String
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
-                                                  : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
-        layout { content }
+        HStack(spacing: Space.x2) {
+            Text(value).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+            PrismChevron()
+        }
     }
 }
 
 private extension String {
-    var firstLine: String? { split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } }
-    /// "Yesterday" after "Saved", but "9:30" and "Dec 2" stay as they are.
-    var lowercasedFirst: String { self == "Yesterday" ? "yesterday" : self }
+    /// "yesterday" in a sentence; "9:30" and "Dec 2" stay as they are.
+    var lowercasedDay: String { self == "Yesterday" ? "yesterday" : self }
 }
 
 /// One source: icon, name, how much it lists and how fresh that is.
@@ -225,11 +217,11 @@ struct RepositoryRow: View {
 
     var body: some View {
         AppRow(repo.name, detail: Text(detail), shorter: showsError ? ["Couldn\u{2019}t refresh"] : [],
-               detailInk: showsError ? Prism.bad : Prism.ink2, faded: offline && neverLoaded) { side in
-            RemoteIcon(url: repo.iconURL, name: repo.name, size: side)
+               detailInk: showsError ? Prism.signal : Prism.ink2, faded: offline && neverLoaded) { _ in
+            SourceGlyph(url: repo.iconURL, name: repo.name)
         } trailing: {
             if refreshing {
-                StageCheck(state: .now).accessibilityLabel("Refreshing").transition(.opacity)
+                PrismSpinner().accessibilityLabel("Refreshing").transition(.opacity)
             } else if showsError, let onRetry {
                 Button("Retry", action: onRetry).buttonStyle(.app(.secondary, size: .compact)).transition(.opacity)
             } else {
@@ -240,122 +232,15 @@ struct RepositoryRow: View {
     }
 
     private var detail: String {
-        if refreshing { return "Checking for updates" }
+        if refreshing { return repo.apps.isEmpty ? "Loading its apps" : "\(LibraryTimeline.apps(repo.apps.count)) \u{00B7} refreshing" }
         if let error = repo.lastError, !offline { return "Couldn\u{2019}t refresh. \(error)" }
         if neverLoaded { return offline ? "Never loaded" : "Not loaded yet" }
-        var parts = [repo.apps.count == 1 ? "1 app" : "\(repo.apps.count) apps"]
-        if let updated = repo.lastUpdated { parts.append("\(offline ? "saved" : "updated") \(updated.recentText().lowercasedFirst)") }
-        return parts.joined(separator: ", ")
+        var parts = [LibraryTimeline.apps(repo.apps.count)]
+        if let updated = repo.lastUpdated { parts.append("\(offline ? "saved" : "updated") \(updated.recentText().lowercasedDay)") }
+        return parts.joined(separator: " \u{00B7} ")
     }
 
-    static func updatedText(_ date: Date) -> String { "updated \(date.recentText().lowercasedFirst)" }
-}
-
-// MARK: - Add a source
-
-struct AddSourceSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.x5) {
-                    AddSourceForm { dismiss() }
-                    Text("Works with the common source formats, including older ones. Apps are signed with your own certificate, like any IPA you import.")
-                        .prismText(.detail)
-                        .foregroundStyle(Prism.ink2)
-                }
-                .padding(.horizontal, Space.x6)
-                .padding(.vertical, Space.x4)
-            }
-            .navigationTitle("Add a source")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
-                }
-            }
-        }
-        .prismBars()
-        .prismSheetSurface()
-    }
-}
-
-/// The address, Paste and Add Source. On the empty page and in the sheet.
-private struct AddSourceForm: View {
-    var focusesOnAppear = true
-    var onAdded: () -> Void = {}
-
-    @EnvironmentObject private var store: RepositoryStore
-    @EnvironmentObject private var toasts: ToastCenter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var text = ""
-    @State private var adding = false
-    @State private var addTask: Task<Void, Never>?
-    @State private var error: String?
-    @State private var refusals = 0
-    @FocusState private var focused: Bool
-
-    init(focusesOnAppear: Bool = true, onAdded: @escaping () -> Void = {}) {
-        self.focusesOnAppear = focusesOnAppear
-        self.onAdded = onAdded
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
-            HStack(spacing: Space.x3) {
-                Image(systemName: "link").fontWeight(.medium).foregroundStyle(Prism.ink2).accessibilityHidden(true)
-                TextField("https://", text: $text)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($focused)
-                    .onSubmit(add)
-                    .accessibilityLabel("Source address")
-                if text.isEmpty {
-                    Button("Paste") {
-                        guard let pasted = UIPasteboard.general.string else { return }
-                        text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Haptics.selection()
-                    }
-                    .buttonStyle(.app(.text))
-                }
-            }
-            .prismField(focused: focused, invalid: error != nil)
-            .refusal(refusals)
-            if let error { PrismNote(text: error).transition(.opacity) }
-            PrimaryButton(title: adding ? "Checking" : "Add Source", isLoading: adding) { add() }
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-        .prismEdge()
-        .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: error)
-        .onChange(of: text) { error = nil }
-        .onAppear { focused = focusesOnAppear }
-        .onDisappear { addTask?.cancel() }
-    }
-
-    private func add() {
-        guard !adding, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        focused = false
-        adding = true
-        error = nil
-        addTask = Task { @MainActor in
-            do {
-                let repo = try await store.add(text, animation: PrismMotion.animation(.listEdit, reduceMotion: reduceMotion))
-                adding = false
-                toasts.show("\(repo.name) added, \(repo.apps.count) app\(repo.apps.count == 1 ? "" : "s")", kind: .success)
-                onAdded()
-            } catch {
-                adding = false
-                guard !Task.isCancelled else { return }
-                self.error = error.localizedDescription
-                Haptics.error()
-                refusals += 1
-            }
-        }
-    }
+    static func updatedText(_ date: Date) -> String { "updated \(date.recentText().lowercasedDay)" }
 }
 
 // MARK: - One source
@@ -372,13 +257,7 @@ struct RepositoryView: View {
 
     var body: some View {
         if let repo {
-            PrismScreen(repo.name, style: .cover) {
-                RemoteCover(url: repo.iconURL, name: repo.name, layout: .app) {
-                    CoverText(title: repo.name, detail: subtitle(repo))
-                }
-            } content: {
-                content(repo)
-            }
+            PrismScreen(repo.name, style: .named) { content(repo) }
             .scrollDismissesKeyboard(.immediately)
             .refreshable { await store.refresh(repoID) }
             .onReceive(store.$repositories) { list in
@@ -404,15 +283,34 @@ struct RepositoryView: View {
         }
     }
 
-    private func subtitle(_ repo: Repository) -> String {
-        [repo.url.host ?? repo.url.absoluteString, repo.lastUpdated.map(RepositoryRow.updatedText)].compactMap { $0 }.joined(separator: ", ")
+    private func heading(_ repo: Repository) -> some View {
+        AdaptiveRow(spacing: Space.x4, alignment: .center) {
+            SourceGlyph(url: repo.iconURL, name: repo.name, size: 72)
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text(repo.name).prismText(repo.name.count > 18 ? .name : .title).foregroundStyle(Prism.ink).lineLimit(3).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                if let host = repo.url.host { Text(host).prismText(.detail).foregroundStyle(Prism.ink2).lineLimit(1).truncationMode(.middle) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .onGround()
+        .accessibilityElement(children: .combine)
     }
 
     private func content(_ repo: Repository) -> some View {
         let refreshing = store.refreshing.contains(repo.id)
         return VStack(alignment: .leading, spacing: 0) {
-            if let text = repo.subtitle, search.trimmedQuery.isEmpty {
-                Text(text).prismText(.detail).foregroundStyle(Prism.ink2).lineLimit(4).padding(.top, Space.x4)
+            heading(repo).padding(.top, Space.x1)
+            Text([repo.subtitle.map { $0.hasSuffix(".") ? $0 : $0 + "." }, refreshing ? "Refreshing." : repo.lastUpdated.map { "\(RepositoryRow.updatedText($0).capitalizedFirst)." }].compactMap { $0 }.joined(separator: " "))
+                .prismText(.detail)
+                .foregroundStyle(Prism.ink2)
+                .lineLimit(5)
+                .onGround()
+                .padding(.top, Space.x3)
+            if let website = repo.website {
+                Link(destination: website) { Label("Website", systemImage: "safari") }
+                    .buttonStyle(.app(.quiet, size: .medium))
+                    .fixedSize()
+                    .padding(.top, Space.x1)
             }
             if let error = repo.lastError, !refreshing {
                 ErrorState(title: "Couldn\u{2019}t refresh this source",
@@ -421,7 +319,6 @@ struct RepositoryView: View {
                     .padding(.top, Space.x5)
             }
             PrismSearchField(prompt: repo.apps.count == 1 ? "Search" : "Search \(repo.apps.count) apps", text: $search.query)
-                .prismEdge()
                 .padding(.vertical, Space.x4)
             if repo.apps.isEmpty && refreshing || search.isLoading && !repo.apps.isEmpty {
                 SourceRowsPlaceholder()
@@ -430,7 +327,7 @@ struct RepositoryView: View {
             } else if search.results.isEmpty {
                 PrismStatement("Nothing found", message: "No app in \(repo.name) matches \u{201C}\(search.trimmedQuery)\u{201D}.").padding(.top, Space.x4)
             }
-            SourceAppRows(entries: search.results, highlight: search.trimmedQuery)
+            if !search.results.isEmpty { SourceAppRows(entries: search.results, highlight: search.trimmedQuery) }
         }
     }
 }
@@ -443,10 +340,9 @@ struct AllSourceAppsView: View {
     @StateObject private var search = SourceSearch(sortByName: true)
 
     var body: some View {
-        PrismScreen("All apps", style: .inline) {
+        PrismScreen("All Apps", style: .inline) {
             VStack(alignment: .leading, spacing: 0) {
                 PrismSearchField(prompt: "Search all sources", text: $search.query)
-                    .prismEdge()
                     .padding(.vertical, Space.x3)
                 if search.isLoading && !store.repositories.isEmpty {
                     SourceRowsPlaceholder()
@@ -456,7 +352,7 @@ struct AllSourceAppsView: View {
                                        : "No app matches \u{201C}\(search.trimmedQuery)\u{201D}.")
                         .padding(.top, Space.x4)
                 }
-                SourceAppRows(entries: search.results, showsSource: true, highlight: search.trimmedQuery)
+                if !search.results.isEmpty { SourceAppRows(entries: search.results, showsSource: true, highlight: search.trimmedQuery) }
             }
         }
         .scrollDismissesKeyboard(.immediately)

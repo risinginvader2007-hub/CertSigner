@@ -4,8 +4,12 @@ enum PrismMotion {
     enum Intent {
         case press, release, selection, elevation, close, settle, navigation, sharedElement
         case sheetContent, progress, success, failure, listEdit, appearance
-        /// A card drawn out of the stack, and laid on top of it.
-        case lift, land
+        /// A card drawn out of the stack, the others closing up, and the card laid in front.
+        case lift, closeUp, land
+        /// A switch's knob, a segmented control's thumb, a colour that is picked.
+        case toggle, segment, chip
+        /// The signing instrument growing out of the certificate.
+        case instrument
     }
 
     static let retryFade: TimeInterval = 0.20
@@ -28,16 +32,21 @@ enum PrismMotion {
             return .easeInOut(duration: 0.20)
         }
         switch intent {
-        case .press: return .spring(response: 0.16, dampingFraction: 1)
-        case .release: return .spring(response: 0.30, dampingFraction: 0.65)
+        case .press: return .spring(response: 0.13, dampingFraction: 1)
+        case .release: return .spring(response: 0.30, dampingFraction: 0.70)
         case .selection: return .spring(response: 0.32, dampingFraction: 0.78)
         case .elevation: return .spring(response: 0.42, dampingFraction: 0.86)
-        case .lift: return .spring(response: 0.24, dampingFraction: 1)
-        case .land: return .spring(response: 0.44, dampingFraction: 0.80)
-        case .close: return .spring(response: 0.34, dampingFraction: 1)
+        case .lift: return .spring(response: 0.21, dampingFraction: 1)
+        case .closeUp: return .spring(response: 0.363, dampingFraction: 0.95)
+        case .land: return .spring(response: 0.39, dampingFraction: 0.90)
+        case .close: return .spring(response: 0.39, dampingFraction: 0.92)
+        case .toggle: return .spring(response: 0.275, dampingFraction: 0.86)
+        case .segment: return .spring(response: 0.32, dampingFraction: 0.90)
+        case .chip: return .spring(response: 0.31, dampingFraction: 0.82)
+        case .instrument: return .spring(response: 0.46, dampingFraction: 0.92)
         case .settle: return .spring(response: 0.50, dampingFraction: 0.55)
         case .navigation, .sharedElement, .sheetContent:
-            return .spring(response: 0.42, dampingFraction: 0.86)
+            return .spring(response: 0.41, dampingFraction: 0.90)
         case .progress: return .spring(response: ProgressCurve.response, dampingFraction: 1)
         case .success: return .spring(response: 0.34, dampingFraction: 0.78)
         case .failure: return .easeOut(duration: 0.16)

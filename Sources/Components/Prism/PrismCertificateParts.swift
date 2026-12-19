@@ -5,18 +5,20 @@ extension CertificateFace {
     static let sample = CertificateFace(name: "Certificate", kind: "Development", material: .obsidian, state: .valid, days: 212, remaining: 0.58, expires: nil)
 }
 
-/// The certificate as a thumbnail: same slab, same dial, no text.
+/// The certificate as a thumbnail: same slab, same lens, no text.
 struct CertificateChip: View {
     let face: CertificateFace
-    var width: CGFloat = 78
+    var width: CGFloat = 84
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.prismAccent) private var accent
 
     private var unit: CGFloat { width / PrismCertificateCard.design.width }
 
     var body: some View {
-        PrismOptics(material: face.material, darkness: scheme == .dark ? 1 : 0, fraction: face.remaining, accent: face.accent, unit: unit)
+        let dark = scheme == .dark
+        PrismOptics(material: face.material, darkness: dark ? 1 : 0, fraction: face.remaining, accent: face.accent(accent, dark: dark), unit: unit)
             .frame(width: width, height: PrismCertificateCard.design.height * unit)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.6 : 0.28), radius: 2, y: 1.5)
+            .shadow(color: .black.opacity(dark ? 0.6 : 0.22), radius: 2, y: 1.5)
             .accessibilityHidden(true)
     }
 }
@@ -30,7 +32,7 @@ struct CertificateRow<Trailing: View>: View {
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(_ certificate: Certificate, detail: String, tone: PrismTone = .neutral, chipWidth: CGFloat = 78,
+    init(_ certificate: Certificate, detail: String, tone: PrismTone = .neutral, chipWidth: CGFloat = 84,
          @ViewBuilder trailing: () -> Trailing) {
         self.certificate = certificate
         self.detail = detail
@@ -40,104 +42,98 @@ struct CertificateRow<Trailing: View>: View {
     }
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
-                                                  : AnyLayout(HStackLayout(spacing: 14))
+        let isLarge = typeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3)) : AnyLayout(HStackLayout(spacing: 14))
         HStack(spacing: Space.x3) {
             layout {
                 CertificateChip(face: CertificateFace(certificate), width: chipWidth)
-                VStack(alignment: .leading, spacing: Space.hair) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(certificate.displayName)
                         .prismText(.row)
                         .foregroundStyle(Prism.ink)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .lineLimit(isLarge ? 3 : 1)
                     Text(detail)
-                        .prismText(.detail)
+                        .prismText(.rowDetail)
                         .monospacedDigit()
                         .foregroundStyle(tone.color)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .lineLimit(isLarge ? 3 : 1)
                 }
             }
             Spacer(minLength: 0)
             trailing
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 58)
+        .padding(.vertical, 11)
+        .frame(minHeight: 66)
         .contentShape(Rectangle())
     }
 }
 
 extension CertificateRow where Trailing == EmptyView {
-    init(_ certificate: Certificate, detail: String, tone: PrismTone = .neutral, chipWidth: CGFloat = 78) {
+    init(_ certificate: Certificate, detail: String, tone: PrismTone = .neutral, chipWidth: CGFloat = 84) {
         self.init(certificate, detail: detail, tone: tone, chipWidth: chipWidth) { EmptyView() }
     }
 }
 
-/// The place a certificate will sit in: a recess with the card's outline and a smaller one for the
-/// lens. It is empty, so it is drawn, not rendered.
-struct CertificateSlot: View {
+/// The place a certificate will lie in: a recess of its size, with what is missing written in it.
+struct CertificateSlot<Actions: View>: View {
     let title: String
-    let systemImage: String
-    var tone: Color = Prism.ink
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
+    var message: String?
+    var tone: Color
+    private let actions: Actions
 
-    var body: some View {
-        let ratio = PrismCertificateCard.design.width / PrismCertificateCard.design.height
-        GeometryReader { proxy in
-            let unit = proxy.size.width / PrismCertificateCard.design.width
-            let large = typeSize.isAccessibilitySize
-            ZStack(alignment: .topLeading) {
-                recess(RoundedRectangle(cornerRadius: 28 * unit, style: .continuous), depth: 1)
-                recess(Circle(), depth: 0.9)
-                    .frame(width: 148 * unit, height: 148 * unit)
-                    .overlay {
-                        Image(systemName: systemImage)
-                            .font(.system(size: 34 * unit, weight: .light))
-                            .foregroundStyle(tone)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .position(x: 265 * unit, y: 113 * unit)
-                Text(title)
-                    .prismText(.heading)
-                    .foregroundStyle(Prism.ink2)
-                    .contentTransition(.opacity)
-                    .minimumScaleFactor(0.4)
-                    .frame(width: (large ? 150 : 140) * unit, height: 180 * unit, alignment: .leading)
-                    .padding(.leading, 26 * unit)
-                    .padding(.top, 23 * unit)
-            }
-        }
-        .aspectRatio(ratio, contentMode: .fit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+    init(_ title: String, message: String? = nil, tone: Color = Prism.ink, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.message = message
+        self.tone = tone
+        self.actions = actions()
     }
 
-    private func recess<S: InsettableShape>(_ shape: S, depth: Double) -> some View {
-        let dark = scheme == .dark
-        return shape
-            // Opaque: an inner shadow is only as strong as the fill it falls on.
-            .fill((dark ? Prism.rgb(0x1B1A1A) : Prism.rgb(0xE9E5E0))
-                .shadow(.inner(color: dark ? .black.opacity(0.75 * depth) : Prism.rgb(0x362E26).opacity(0.34 * depth), radius: 3, x: 2, y: 3))
-                .shadow(.inner(color: .white.opacity(dark ? 0.10 : 0.95), radius: 1.5, x: -1.5, y: -2)))
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(title).prismText(.row).foregroundStyle(tone).contentTransition(.opacity)
+            if let message { Text(message).prismText(.detail).foregroundStyle(Prism.ink2).contentTransition(.opacity) }
+            actions.padding(.top, Space.x2)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 40)
+        .padding(.vertical, Space.x6)
+        .frame(maxWidth: .infinity, minHeight: 226)
+        .prismRecess(radius: Prism.Radius.slot)
+        .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.slot, style: .continuous))
     }
 }
 
+extension CertificateSlot where Actions == EmptyView {
+    init(_ title: String, message: String? = nil, tone: Color = Prism.ink) { self.init(title, message: message, tone: tone) { EmptyView() } }
+}
+
 extension Certificate {
-    /// "212 days left", "Expired Nov 30, 2026".
+    /// "212 days left", "Expired Nov 30, 2026", "Not in its profile".
     var validityLine: String {
-        switch status() {
-        case .expired: return "Expired \(expirationDate?.shortDate ?? "")".trimmingCharacters(in: .whitespaces)
-        case .unknown: return "No expiry date"
-        case .valid, .expiringSoon: return daysLeft.map { $0 == 1 ? "1 day left" : "\($0) days left" } ?? "No expiry date"
+        switch problem() {
+        case .expired: return "Expired \(record.signingCertificate?.notAfter?.shortDate ?? "")".trimmingCharacters(in: .whitespaces)
+        case .profileExpired: return "Profile expired"
+        case .noProfile: return "Profile can\u{2019}t be read"
+        case .notInProfile: return "Not in its profile"
+        case nil:
+            guard let days = daysLeft else { return "No expiry date" }
+            return days == 0 ? "Expires today" : days == 1 ? "1 day left" : "\(days) days left"
         }
     }
 
-    /// Amber and red only when something has to be done.
-    var validityTone: PrismTone {
-        switch status() {
-        case .expiringSoon: return .warn
-        case .expired: return .bad
-        case .valid, .unknown: return .neutral
+    /// The signal only when something has to be done.
+    var validityTone: PrismTone { !canSign() || status() == .expiringSoon ? .signal : .neutral }
+
+    /// "Personal expired on November 30, 2026", for the place where it was going to sign. `nil`: it can.
+    var problemLine: String? {
+        func on(_ date: Date?) -> String { date.map { " on \($0.longDate)" } ?? "" }
+        switch problem() {
+        case .expired: return "\(displayName) expired\(on(record.signingCertificate?.notAfter))"
+        case .profileExpired: return "\(displayName) has a profile that expired\(on(profile?.expirationDate))"
+        case .noProfile: return "\(displayName) has a profile that can\u{2019}t be read"
+        case .notInProfile: return "\(displayName) isn\u{2019}t in its profile"
+        case nil: return nil
         }
     }
 }

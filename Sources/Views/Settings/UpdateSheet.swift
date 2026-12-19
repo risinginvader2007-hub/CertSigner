@@ -36,36 +36,47 @@ struct UpdateSheet: View {
     @State private var autoCloseTask: Task<Void, Never>?
 
     var body: some View {
-        ScrollView {
-            Group {
-                switch updates.sheetContent {
-                case .update(let update):
-                    switch updates.runState {
-                    case .idle: offer(update)
-                    case .running(let stage, _): running(stage)
-                    case .installing: installing
-                    case .failed(let stage, let message): failed(stage, message)
+        NavigationStack {
+            ScrollView {
+                Group {
+                    switch updates.sheetContent {
+                    case .update(let update):
+                        switch updates.runState {
+                        case .idle: offer(update)
+                        case .running(let stage, _): running(stage, update)
+                        case .installing: installing(update)
+                        case .failed(let stage, let message): failed(stage, message)
+                        }
+                    case .loading(let saved):
+                        VStack(spacing: 0) {
+                            PrismStatement(saved.map { "Build \($0) is out" } ?? "Checking for updates", message: "Getting the details.") { PrismSpinner(size: 24) }
+                        }
+                    case .failed(let message):
+                        PrismStatement("Couldn\u{2019}t check for updates", message: message)
+                    case .upToDate:
+                        VStack(alignment: .leading, spacing: Space.x6) {
+                            PrismReadout(figure: "\(UpdateRules.installedBuild)", title: "You\u{2019}re up to date", detail: "Build \(UpdateRules.installedBuild) \u{00B7} checked just now", height: 64)
+                        }
+                        .onGround()
                     }
-                case .loading(let saved):
-                    VStack(alignment: .leading, spacing: Space.x5) {
-                        PrismStatement(saved.map { "Build \($0) is out" } ?? "Checking for updates", message: "Getting the details.")
-                        PrismWaitingBar()
-                    }
-                case .failed(let message):
-                    PrismStatement("Couldn\u{2019}t check for updates", message: message)
-                case .upToDate:
-                    PrismReadout(figure: "\(UpdateRules.installedBuild)", eyebrow: "Build", title: "You\u{2019}re up to date",
-                                 detail: "Checked just now", size: 108)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.top, Space.x4)
+                .padding(.bottom, Space.x5)
+                .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: stateName)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .prismBottomBar { actions }
+            .navigationTitle("Update")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !updates.isRunning, !updatePhase.isSuccess {
+                    ToolbarItem(placement: .cancellationAction) { Button(stateName == "offer" ? "Later" : "Close", action: close) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.x6)
-            .padding(.top, 34)
-            .padding(.bottom, Space.x5)
-            .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: stateName)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .prismBottomBar { actions }
+        .prismBars()
         .prismSheetSurface()
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: height)
         // The offer needs the room; starting the update gives it back once. After that the height is
@@ -135,69 +146,82 @@ struct UpdateSheet: View {
     // MARK: The offer
 
     private func offer(_ update: AvailableUpdate) -> some View {
-        // A new version number is the news; between builds of one version, the build is.
-        let isNewVersion = update.manifest.version != installedVersion
-        return VStack(alignment: .leading, spacing: Space.x6) {
-            PrismReadout(figure: isNewVersion ? update.manifest.version : "\(update.build)",
-                         eyebrow: isNewVersion ? "Build \(update.build)" : "New build",
-                         title: "You have \(isNewVersion ? "\(installedVersion), " : "")build \(UpdateRules.installedBuild)",
-                         detail: update.manifest.publishedDate?.longDate, size: isNewVersion ? 158 : 108)
+        VStack(alignment: .leading, spacing: 30) {
+            summary(update)
             if !update.manifest.notes.isEmpty { notes(update.manifest.notes) }
             signing(update).disabled(submission.hasSubmitted)
         }
     }
 
+    /// A new version number is the news; between builds of one version, the build is.
+    private func summary(_ update: AvailableUpdate) -> some View {
+        let isNewVersion = update.manifest.version != installedVersion
+        return PrismReadout(figure: "\(update.build)", title: isNewVersion ? "CertSigner \(update.manifest.version)" : "New build",
+                            detail: [update.manifest.ipa.size.byteString, update.manifest.publishedDate?.longDate].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                                + "\nYou have \(isNewVersion ? "\(installedVersion), " : "")build \(UpdateRules.installedBuild)", height: 64)
+            .onGround()
+    }
+
     private func notes(_ notes: [String]) -> some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
-            ForEach(Array((showAllNotes ? notes : Array(notes.prefix(4))).enumerated()), id: \.offset) { _, note in
-                Text(note).prismText(.body).foregroundStyle(Prism.ink).fixedSize(horizontal: false, vertical: true)
-            }
-            if notes.count > 4 {
-                Button(showAllNotes ? "Show less" : "All \(notes.count) changes") {
-                    withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { showAllNotes.toggle() }
+        VStack(alignment: .leading, spacing: 0) {
+            PrismGroupTitle("What\u{2019}s new")
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array((showAllNotes ? notes : Array(notes.prefix(4))).enumerated()), id: \.offset) { _, note in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Capsule().fill(Prism.ink3).frame(width: 8, height: 1.5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }.accessibilityHidden(true)
+                        Text(note).prismText(.body).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .buttonStyle(.app(.text))
+                if notes.count > 4 {
+                    Button(showAllNotes ? "Show less" : "All \(notes.count) changes") {
+                        withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { showAllNotes.toggle() }
+                    }
+                    .buttonStyle(.app(.text, size: .compact))
+                }
             }
+            .padding(Prism.Metrics.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .prismTile()
         }
     }
 
-    @ViewBuilder
     private func signing(_ update: AvailableUpdate) -> some View {
-        PrismGroup(footer: "iOS asks before it installs, then closes CertSigner while it replaces it. Your certificates, apps and settings stay.") {
-            PrismRow("Download", value: update.manifest.ipa.size.byteString)
+        PrismGroup("Signs with", footer: "iOS asks before it installs, then closes CertSigner while it replaces it. Your certificates, apps and settings stay.") {
             if let plan {
                 if certificates.certificates.count > 1 {
-                    Button { showCertificatePicker = true } label: {
-                        PrismRow(signer(plan.certificate), detail: plan.certificate.flatMap(identity), value: plan.certificate == nil ? "Choose" : "", opens: true)
-                    }
-                    .buttonStyle(RowPressStyle())
-                    .accessibilityHint("An update needs the same team as the installed copy")
-                } else if let certificate = plan.certificate {
-                    PrismRow(signer(certificate), detail: identity(certificate))
+                    Button { showCertificatePicker = true } label: { signer(plan.certificate) { PrismValue(text: plan.certificate == nil ? "Choose" : "Change", opens: true) } }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityHint("An update needs the same team as the installed copy")
+                } else {
+                    signer(plan.certificate) { EmptyView() }
                 }
                 PrismRow("Bundle ID") {
-                    Label("Kept", systemImage: "checkmark").prismText(.row).foregroundStyle(Prism.ok)
+                    Label("Kept", systemImage: "checkmark").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ok)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(plan.running.bundleID)
                 checksRow(plan)
                 ForEach(plan.checks.filter { showsChecks || $0.passed != true }) { check in checkLine(check) }
             } else {
-                PrismRow("Signs with") { StageCheck(state: .now).accessibilityLabel("Checking") }
+                PrismRow("Checking your certificates") { PrismSpinner() }
             }
         }
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: showsChecks)
     }
 
-    private func signer(_ certificate: Certificate?) -> String {
-        certificate.map { "Signs with \($0.displayName)" } ?? "Signs with"
+    @ViewBuilder
+    private func signer<Trailing: View>(_ certificate: Certificate?, @ViewBuilder trailing: () -> Trailing) -> some View {
+        if let certificate {
+            CertificateRow(certificate, detail: identity(certificate), tone: certificate.canSign() ? .neutral : .signal, trailing: trailing)
+        } else {
+            PrismRow("No certificate", detail: "Add one to update CertSigner", trailing: trailing)
+        }
     }
 
     /// What has to fit the installed copy: the team, and how long the result lasts.
-    private func identity(_ certificate: Certificate) -> String? {
-        let team = certificate.profile.map { "Team \($0.teamID)" }, until = certificate.expirationDate.map { "until \($0.shortDate)" }
-        let parts = [team, until].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    private func identity(_ certificate: Certificate) -> String {
+        let team = certificate.profile.map { "Team \($0.teamID)" }, until = certificate.canSign() ? certificate.expirationDate.map { "until \($0.shortDate)" } : certificate.validityLine
+        return [team, until].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     private func checksRow(_ plan: UpdatePlan) -> some View {
@@ -209,11 +233,11 @@ struct UpdateSheet: View {
         } label: {
             PrismRow("Checks") {
                 HStack(spacing: 6) {
-                    Text(passed == total ? "All \(total) passed" : "\(passed) of \(total) passed").prismText(.row)
+                    Text(passed == total ? "All \(total) passed" : "\(passed) of \(total) passed").prismText(.detail).fontWeight(.medium)
                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Prism.ink2)
                         .rotationEffect(.degrees(showsChecks ? 180 : 0))
                 }
-                .foregroundStyle(passed == total ? Prism.ok : (blocked ? Prism.bad : Prism.warn))
+                .foregroundStyle(passed == total ? Prism.ok : blocked ? Prism.signal : Prism.ink2)
             }
         }
         .buttonStyle(RowPressStyle())
@@ -222,7 +246,7 @@ struct UpdateSheet: View {
 
     private func checkLine(_ check: UpdatePlan.Check) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
-            PrismCheck(state: check.passed == true ? .ok : (check.passed == false ? .bad : .warn), size: 18)
+            PrismCheck(state: check.passed == true ? .ok : check.passed == false ? .bad : .wait, size: 18)
             VStack(alignment: .leading, spacing: Space.hair) {
                 Text(check.title).prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink)
                 Text(check.detail).prismText(.rowDetail).foregroundStyle(Prism.ink2)
@@ -237,49 +261,40 @@ struct UpdateSheet: View {
 
     // MARK: Running
 
-    private func running(_ stage: UpdateService.Stage) -> some View {
+    private static let steps = UpdateService.Stage.allCases.map(\.title)
+    private var isCopying: Bool { if case .downloading = updatePhase { true } else { false } }
+
+    private func running(_ stage: UpdateService.Stage, _ update: AvailableUpdate) -> some View {
         let measured = stage != .verify && !updates.stageProgress.indeterminate
-        let percent = updates.stageProgress.curve.target.formatted(.percent.precision(.fractionLength(0)))
-        return VStack(alignment: .leading, spacing: Space.x5) {
-            PrismReadout(figure: "\(stage.rawValue + 1)", eyebrow: "of \(UpdateService.Stage.allCases.count)",
-                         title: measured ? "\(stage.title), \(percent)" : stage.title,
-                         detail: "Build \(UpdateRules.installedBuild) keeps working until iOS replaces it.", size: 108)
-                .accessibilityAddTraits(.updatesFrequently)
-            if measured {
-                PrismProgressFrames(curve: updates.stageProgress.curve) { fraction, _ in ProgressBar(progress: fraction, interpolated: true) }
-                    .id(updates.runAttempt)
-            } else {
-                PrismWaitingBar()
-            }
+        var steps = Self.steps
+        if measured { steps[stage.rawValue] += ", \(updates.stageProgress.curve.target.formatted(.percent.precision(.fractionLength(0))))" }
+        return VStack(alignment: .leading, spacing: Space.x6) {
+            summary(update)
+            PrismSteps(steps: steps, current: stage.rawValue, curve: measured ? updates.stageProgress.curve : nil).id(updates.runAttempt)
+            Text("Build \(UpdateRules.installedBuild) keeps working until iOS replaces it.").prismText(.detail).foregroundStyle(Prism.ink2).onGround()
         }
     }
 
     @ViewBuilder
-    private var installing: some View {
+    private func installing(_ update: AvailableUpdate) -> some View {
         if case .failed(let message) = updatePhase {
             PrismStatement("iOS didn\u{2019}t install the update", message: "\(message) Build \(UpdateRules.installedBuild) is untouched and keeps working.")
         } else {
-            let last = UpdateService.Stage.allCases.count
-            VStack(alignment: .leading, spacing: Space.x5) {
-                PrismReadout(figure: "\(last)", eyebrow: "of \(last)", title: installHeadline, detail: installDetail, size: 108)
-                if case .downloading = updatePhase {
-                    PrismProgressFrames(curve: install.motion.curve) { fraction, _ in ProgressBar(progress: fraction, interpolated: true) }
-                } else if updatePhase.isSuccess {
-                    ProgressBar(progress: 1)
-                } else {
-                    PrismWaitingBar()
-                }
+            VStack(alignment: .leading, spacing: Space.x6) {
+                summary(update)
+                PrismSteps(steps: Self.steps.dropLast() + [installHeadline], current: Self.steps.count - 1, curve: isCopying ? install.motion.curve : nil)
+                Text(installDetail).prismText(.detail).foregroundStyle(Prism.ink2).onGround()
             }
         }
     }
 
     private var installHeadline: String {
         switch updatePhase {
-        case .idle, .preparing: return "Getting ready"
+        case .idle, .preparing: return "Starting the install server"
         case .waitingForPrompt, .manifestSent: return "Tap Install when iOS asks"
         case .stalled(.noManifest): return "iOS hasn\u{2019}t asked yet"
         case .stalled(.noPayload): return "Waiting for iOS"
-        case .downloading(let fraction): return "Copying, \(fraction.formatted(.percent.precision(.fractionLength(0))))"
+        case .downloading(let fraction): return "Sending the app, \(fraction.formatted(.percent.precision(.fractionLength(0))))"
         case .installing, .installed: return "iOS is installing it"
         case .failed: return "Not installed"
         }
@@ -294,13 +309,8 @@ struct UpdateSheet: View {
     }
 
     private func failed(_ stage: UpdateService.Stage, _ message: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.x4) {
-            PrismStatement(stage == .sign ? "The update couldn\u{2019}t be signed" : "The update didn\u{2019}t finish",
-                           message: message, large: true)
-            Text("Build \(UpdateRules.installedBuild) is untouched and keeps working, with your certificates and apps.")
-                .prismText(.detail)
-                .foregroundStyle(Prism.ink2)
-        }
+        PrismStatement(stage == .sign ? "The update couldn\u{2019}t be signed" : "The update didn\u{2019}t finish",
+                       message: "\(message)\n\nBuild \(UpdateRules.installedBuild) is untouched and keeps working, with your certificates and apps.")
     }
 
     // MARK: Keys
@@ -316,46 +326,38 @@ struct UpdateSheet: View {
                     start(update, request: request)
                 }
                 .disabled(!(plan?.canUpdate ?? false))
-                HStack {
-                    if updates.skippedBuild != update.build {
-                        Button("Skip This Build") {
-                            updates.skip(update)
-                            dismiss()
-                        }
-                        .buttonStyle(.app(.text))
+                if updates.skippedBuild != update.build {
+                    Button("Skip This Build") {
+                        updates.skip(update)
+                        dismiss()
                     }
-                    Spacer(minLength: Space.x4)
-                    Button("Later", action: close).buttonStyle(.app(.text))
+                    .buttonStyle(.app(.quiet))
+                    .disabled(submission.hasSubmitted)
                 }
-                .padding(.horizontal, Space.x1)
-                .disabled(submission.hasSubmitted)
             case .running:
                 Button("Cancel") { updates.cancel() }.buttonStyle(.app(.secondary))
             case .installing:
                 if case .stalled = updatePhase {
-                    Button("Open Prompt Again") { install.reopenPrompt() }.buttonStyle(.app(.primary))
+                    Button { install.reopenPrompt() } label: { Label("Open Prompt Again", systemImage: "arrow.clockwise") }.buttonStyle(.app(.primary))
                 } else if case .failed = updatePhase {
                     retryKeys(update, request: request)
                 }
-                if !updatePhase.isSuccess { Button("Close", action: close).buttonStyle(.app(.text)) }
             case .failed:
                 retryKeys(update, request: request)
             }
         case .failed:
-            KeyPair {
-                Button("Try Again") {
-                    Task {
-                        await updates.check()
-                        appLogURL = AppLog.exportCopy()
-                    }
+            Button {
+                Task {
+                    await updates.check()
+                    appLogURL = AppLog.exportCopy()
                 }
-                .buttonStyle(.app(.primary))
-            } other: {
-                Button("Close", action: close).buttonStyle(.app(.secondary))
+            } label: {
+                Label("Try Again", systemImage: "arrow.clockwise")
             }
-            if let appLogURL { ShareLink(item: appLogURL) { Text("Share Log") }.buttonStyle(.app(.text)) }
-        case .loading, .upToDate:
-            Button("Close", action: close).buttonStyle(.app(.secondary))
+            .buttonStyle(.app(.primary))
+            if let appLogURL { ShareLink(item: appLogURL) { Text("Share Log") }.buttonStyle(.app(.quiet)) }
+        case .loading: EmptyView()
+        case .upToDate: Button("Done", action: close).buttonStyle(.app(.primary))
         }
     }
 
@@ -368,7 +370,7 @@ struct UpdateSheet: View {
         } other: {
             Button("Later", action: close).buttonStyle(.app(.secondary))
         }
-        if let url = updates.logFileURL { ShareLink(item: url) { Text("Share Log") }.buttonStyle(.app(.text)) }
+        if let url = updates.logFileURL { ShareLink(item: url) { Text("Share Log") }.buttonStyle(.app(.quiet)) }
     }
 
     private func close() {

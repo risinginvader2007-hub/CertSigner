@@ -118,9 +118,9 @@ final class AppearanceSwitchTests: XCTestCase {
         case .page, .sheet:
             window.rootViewController = UIHostingController(rootView: rows)
         case .signing:
-            let state = SigningArcState(step: .signing, progress: 0.5, isEstimated: false, failed: false, isCommitted: false)
-            window.rootViewController = UIHostingController(rootView: SigningInstrument(state: state, share: 0.5, icon: nil, name: "Tidepool")
-                .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround(tone: .work)))
+            let state = InstrumentState(phase: .running, share: 0.5)
+            window.rootViewController = UIHostingController(rootView: SigningInstrument(state: state, icon: nil, name: "Tidepool", size: 316)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround()))
         case .navigating:
             let made = UINavigationController(rootViewController: UIHostingController(rootView: rows))
             window.rootViewController = made

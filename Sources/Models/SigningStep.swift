@@ -22,6 +22,9 @@ enum SigningStep: Int, CaseIterable, Identifiable {
     /// The whole run's progress when `share` (0…1) of this step is done.
     func progress(_ share: Double) -> Double { range.lowerBound + (range.upperBound - range.lowerBound) * min(1, max(0, share)) }
 
+    /// How much of this step is done when the whole run is at `progress`.
+    func share(of progress: Double) -> Double { min(1, max(0, (progress - range.lowerBound) / (range.upperBound - range.lowerBound))) }
+
     var title: String {
         switch self {
         case .unpacking: return "Unpacking"

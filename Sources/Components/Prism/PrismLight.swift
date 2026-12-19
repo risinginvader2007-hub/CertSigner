@@ -9,7 +9,7 @@ import SwiftUI
 @Observable
 final class PrismLight {
     /// The approved still position.
-    nonisolated static let rest = CGPoint(x: 0.34, y: 0.52)
+    nonisolated static let rest = CGPoint(x: -0.30, y: 0.50)
     /// How far the light may leave its rest position; keeps the engraved text readable.
     nonisolated static let travel: CGFloat = 0.24
     /// A light at rest stays a still image until it has this far to go. Once it moves, it moves
@@ -104,7 +104,8 @@ protocol TiltSensor: AnyObject {
 final class TiltSource {
     static let shared = TiltSource(sensor: DeviceTilt())
 
-    static let fast: TimeInterval = 1 / 60
+    /// As often as the phone has a new pose (about 100 times a second), so a 120 Hz screen isn't held to 60.
+    static let fast: TimeInterval = 1 / 120
     /// Often enough that the first movement is picked up within a few frames.
     static let slow: TimeInterval = 1 / 15
     /// Radians. Less than this around one pose is a hand, not a tilt.

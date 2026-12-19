@@ -1,45 +1,52 @@
 import SwiftUI
 
-/// How the app looks: light or dark, the accent, how the materials take the light, the icon.
+/// How the app looks: light or dark, the accent, how the certificate takes the light, the icon.
 struct AppearanceView: View {
     @AppStorage(SettingsKeys.appearance) private var appearance: AppearanceOption = .system
     @AppStorage(SettingsKeys.accent) private var accent = Accent.defaultID
     @AppStorage(SettingsKeys.backgroundAnimation) private var lightMoves = true
     @AppStorage(SettingsKeys.glowIntensityLight) private var lightLevel: GlowLevel = .normal
     @AppStorage(SettingsKeys.glowIntensityDark) private var darkLevel: GlowLevel = .normal
+    @EnvironmentObject private var certificates: CertificateStore
     @ObservedObject private var icons = AppIconStore.shared
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         PrismScreen("Appearance", style: .inline) {
             VStack(alignment: .leading, spacing: 30) {
-                AppearancePicker(selection: $appearance)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Accent").prismText(.group).foregroundStyle(Prism.ink2).accessibilityAddTraits(.isHeader)
-                    AccentPicker(selection: $accent)
+                LightStage(certificate: certificates.active ?? certificates.certificates.first)
+                VStack(alignment: .leading, spacing: 0) {
+                    PrismGroupTitle("Theme", note: appearance.title)
+                    SlidingSegmentedControl(selection: $appearance, options: AppearanceOption.allCases.map { .init(value: $0, title: $0.title) },
+                                            accessibilityTitle: "Theme", height: 112) { AnyView(AppearanceMiniature(option: $0)) }
                 }
-                PrismGroup("Material") {
+                AccentPicker(selection: $accent)
+                PrismGroup("Lighting") {
                     Toggle(isOn: $lightMoves) {
-                        SettingLabel("Motion-responsive lighting", "Reflections on the certificate follow the movement of your iPhone")
+                        SettingLabel("Follows iPhone movement", "Off with Reduce Motion, in Low Power Mode and when the iPhone is warm")
                     }
-                    .frame(minHeight: 58)
+                    .frame(minHeight: 66)
                     // Stored per appearance: this edits the one on screen.
-                    AdaptiveRow(spacing: Space.x3, alignment: .center) {
-                        SettingLabel("Light", scheme == .dark ? "While the app is dark" : "While the app is light")
-                        Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Strength").prismText(.row).foregroundStyle(Prism.ink)
+                            Spacer(minLength: Space.x3)
+                            Text(scheme == .dark ? "Saved for Dark" : "Saved for Light").prismText(.caption).foregroundStyle(Prism.ink2)
+                        }
                         SlidingSegmentedControl(selection: scheme == .dark ? $darkLevel : $lightLevel,
                                                 options: GlowLevel.allCases.map { .init(value: $0, title: $0.title) },
-                                                accessibilityTitle: "How strong the light is")
-                            .frame(maxWidth: 206, alignment: .leading)
+                                                accessibilityTitle: "Lighting strength")
                     }
-                    .frame(minHeight: 58)
+                    .padding(.vertical, 14)
+                }
+                PrismGroup {
                     NavigationLink { AppIconView.Picker() } label: {
-                        PrismRow("App icon", value: AppIconView.Picker.title(for: icons.selected), opens: true)
+                        PrismRow("App Icon", value: AppIconView.Picker.title(for: icons.selected), opens: true)
                     }
                     .buttonStyle(RowPressStyle())
                 }
             }
-            .padding(.top, Space.x5)
+            .padding(.top, Space.x2)
         }
         .onAppear { icons.sync() }
     }
@@ -56,8 +63,8 @@ struct SettingLabel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.hair) {
-            Text(title).prismText(.body).foregroundStyle(Prism.ink)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).prismText(.row).foregroundStyle(Prism.ink)
             if let detail {
                 Text(detail).prismText(.rowDetail).foregroundStyle(Prism.ink2)
             }
@@ -67,104 +74,186 @@ struct SettingLabel: View {
     }
 }
 
-// MARK: - Light, dark, system
+// MARK: - The light
 
-/// Three small pages in the real materials. The choice is the picture, not a word for it.
-private struct AppearancePicker: View {
-    @Binding var selection: AppearanceOption
-    @Environment(\.prismAccent) private var accent
+/// The certificate under a lamp that can be moved around it. Let go, and the lamp swings back to where the
+/// light really stands.
+private struct LightStage: View {
+    let certificate: Certificate?
+    @State private var angle = Self.rest
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @State private var width: CGFloat = 350
+
+    static let rest = -115.0
+    private static let height: CGFloat = 330
+
+    private var track: CGSize { CGSize(width: min(372, width - 56), height: 256) }
 
     var body: some View {
-        HStack(spacing: Space.x3) {
-            ForEach(AppearanceOption.allCases) { option in
-                let selected = selection == option
-                let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-                Button {
-                    guard !selected else { return }
-                    Haptics.selection()
-                    selection = option
-                } label: {
-                    VStack(spacing: 10) {
-                        preview(option)
-                            .frame(height: 194)
-                            .clipShape(shape)
-                            .overlay(shape.strokeBorder(Prism.line, lineWidth: 0.5))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 25.5, style: .continuous)
-                                    .strokeBorder(accent.fill, lineWidth: 2.5)
-                                    .padding(-5.5)
-                                    .opacity(selected ? 1 : 0)
-                                    .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: selected)
-                            }
-                        Text(option.title)
-                            .prismText(.detail)
-                            .fontWeight(selected ? .semibold : .regular)
-                            .foregroundStyle(selected ? Prism.ink : Prism.ink2)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+        let cardWidth = max(0, min(280, width - 60)), shape = RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous)
+        LampFrames(angle: angle) { angle in
+            let spot = Self.place(angle, on: track)
+            ZStack {
+                Ellipse().strokeBorder(Prism.line, lineWidth: 1).frame(width: track.width, height: track.height)
+                PrismCertificateCard(face: certificate.map(CertificateFace.init) ?? .sample, light: Self.light(angle))
+                    .frame(width: cardWidth)
+                    .dynamicTypeSize(.large)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                lamp.offset(x: spot.x, y: spot.y)
+            }
+            .offset(y: -5)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+        }
+        .overlay(alignment: .bottom) {
+            Text(certificate == nil ? "An example card. Yours appears here once you add one" : "Drag the light to preview the reflections")
+                .prismText(.caption).foregroundStyle(Prism.ink2).multilineTextAlignment(.center).padding(.horizontal, Space.x4).padding(.bottom, 12)
+        }
+        .clipShape(shape)
+        .prismTile(fill: scheme == .dark ? Prism.recess : Prism.ground)
+        .coordinateSpace(.named("stage"))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var lamp: some View {
+        Circle()
+            .fill(RadialGradient(stops: [.init(color: .white, location: 0.33), .init(color: Prism.rgb(0xFFF6DF), location: 0.42), .init(color: Prism.rgb(0xF2E3BE), location: 1)],
+                                 center: .center, startRadius: 0, endRadius: 12))
+            .overlay(Circle().strokeBorder(scheme == .dark ? Color.white.opacity(0.5) : Prism.ink, lineWidth: 1.5).padding(-1.5))
+            .shadow(color: scheme == .dark ? Prism.rgb(0xFFF8E1).opacity(0.45) : .black.opacity(0.25), radius: scheme == .dark ? 11 : 3, y: scheme == .dark ? 0 : 2)
+            .frame(width: 24, height: 24)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("stage"))
+                    .onChanged { value in
+                        let dx = (value.location.x - width / 2) / max(1, track.width / 2), dy = (value.location.y - Self.height / 2 + 5) / (track.height / 2)
+                        guard hypot(dx, dy) > 0.1 else { return }
+                        angle = Self.nearest(atan2(dy, dx) * 180 / .pi, to: angle)
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.97))
-                .accessibilityLabel(option.title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                    .onEnded { _ in back() }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Light position")
+            .accessibilityValue(Self.name(angle))
+            .accessibilityAdjustableAction { direction in
+                withAnimation(PrismMotion.animation(.elevation, reduceMotion: reduceMotion)) { angle += direction == .increment ? 45 : -45 }
             }
-        }
     }
 
-    @ViewBuilder
-    private func preview(_ option: AppearanceOption) -> some View {
-        switch option {
-        case .light: AppearanceMiniature().environment(\.colorScheme, .light)
-        case .dark: AppearanceMiniature().environment(\.colorScheme, .dark)
-        case .system:
-            AppearanceMiniature().environment(\.colorScheme, .light)
-                .overlay { AppearanceMiniature().environment(\.colorScheme, .dark).clipShape(LowerRight()) }
-        }
+    private func back() {
+        Haptics.impact(.light)
+        // The short way round.
+        let end = Self.nearest(Self.rest, to: angle)
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .interpolatingSpring(stiffness: 110, damping: 17.2)) { angle = end }
     }
 
-    private struct LowerRight: Shape {
-        func path(in rect: CGRect) -> Path {
-            Path { path in
-                path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-                path.closeSubpath()
-            }
-        }
+    static func place(_ angle: Double, on track: CGSize) -> CGPoint {
+        let a = angle * .pi / 180
+        return CGPoint(x: track.width / 2 * cos(a), y: track.height / 2 * sin(a))
+    }
+
+    static func light(_ angle: Double) -> CGPoint {
+        let a = angle * .pi / 180
+        return CGPoint(x: cos(a) * 0.8, y: -sin(a) * 0.8)
+    }
+
+    /// The same direction, as few turns away as it can be.
+    static func nearest(_ angle: Double, to other: Double) -> Double { angle + ((other - angle) / 360).rounded() * 360 }
+
+    static func name(_ angle: Double) -> String {
+        let names = ["Right", "Lower right", "Below", "Lower left", "Left", "Upper left", "Above", "Upper right"]
+        let turn = (angle / 45).rounded().truncatingRemainder(dividingBy: 8)
+        return names[Int(turn < 0 ? turn + 8 : turn) % 8]
     }
 }
 
-/// The app's first page, the size of a stamp: its ground, a certificate, one key and two rows.
+/// Draws its content at every angle on the way, so the lamp and what it lights stay together.
+private struct LampFrames<Content: View>: View, Animatable {
+    var angle: Double
+    @ViewBuilder let content: (Double) -> Content
+
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    var body: some View { content(angle) }
+}
+
+// MARK: - Light, dark, system
+
+/// The app the size of a stamp: its ground, a certificate and one line in the accent.
 private struct AppearanceMiniature: View {
+    let option: AppearanceOption
+    @Environment(\.prismAccent) private var accent
+
     var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width - 20
-            VStack(alignment: .leading, spacing: 9) {
-                CertificateChip(face: .sample, width: width)
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(LinearGradient(colors: [Prism.keyTop, Prism.keyBottom], startPoint: .top, endPoint: .bottom))
-                    .frame(height: 17)
-                Capsule().fill(Prism.ink.opacity(0.22)).frame(width: width * 0.8, height: 5).padding(.top, 3)
-                Capsule().fill(Prism.ink.opacity(0.22)).frame(width: width * 0.55, height: 5)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        HStack(spacing: 0) {
+            switch option {
+            case .light: Prism.rgb(0xECECE8)
+            case .dark: Prism.rgb(0x08090A)
+            case .system: Prism.rgb(0xECECE8); Prism.rgb(0x08090A)
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 26)
         }
-        .background(PrismGround())
+        .overlay(alignment: .top) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Prism.rgb(option == .dark ? 0x232529 : 0x17181A))
+                .overlay(alignment: .trailing) {
+                    Circle().fill(Prism.rgb(option == .dark ? 0xA7ABB0 : 0x8D9196)).frame(width: 10, height: 10)
+                        .overlay(Circle().strokeBorder(Prism.rgb(option == .dark ? 0x5C6065 : 0x4C5055), lineWidth: 1.5).padding(-2))
+                        .padding(.trailing, 8)
+                }
+                .frame(height: 25)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 2)
+                .padding(.horizontal, 9)
+                .padding(.top, 9)
+        }
+        .overlay(alignment: .bottomLeading) { Capsule().fill(accent.fill).frame(width: 30, height: 3).padding(9) }
+        .frame(width: 72, height: 54)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.gray.opacity(0.4), lineWidth: 0.75))
         .accessibilityHidden(true)
     }
 }
 
 // MARK: - Accent
 
-/// Swatches, Solid or Blended. Blended ends with the user's own blends and "+".
+/// One accent, as it was mixed: a blend shows its colours beside each other, not run together.
+struct AccentChip: View {
+    let accent: Accent
+    let isOn: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func stops(_ accent: Accent) -> [Gradient.Stop] {
+        let count = Double(max(1, accent.colors.count))
+        return accent.colors.enumerated().flatMap { index, color in
+            [Gradient.Stop(color: color, location: Double(index) / count), Gradient.Stop(color: color, location: Double(index + 1) / count)]
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        shape
+            .fill(LinearGradient(stops: Self.stops(accent), startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay { shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.34), location: 0), .init(color: .white.opacity(0), location: 0.42), .init(color: .black.opacity(0.2), location: 1)], startPoint: .top, endPoint: .bottom)) }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .black.opacity(0.25)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+            .shadow(color: .black.opacity(isOn ? 0.3 : 0.2), radius: isOn ? 5 : 1, y: isOn ? 4 : 1)
+            .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Prism.ink, lineWidth: 1.75).padding(-4).opacity(isOn ? 1 : 0) }
+            .frame(height: 44)
+            .offset(y: isOn && !reduceMotion ? -3 : 0)
+            .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: isOn)
+    }
+}
+
+/// Every accent at once, Solid or Blended. Blended ends with the user's own blends and "+".
 struct AccentPicker: View {
     @Binding var selection: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.prismAccent) private var accent
     @ObservedObject private var library = AccentLibrary.shared
     @State private var group: Accent.Group
     @State private var showCustom = false
@@ -178,32 +267,39 @@ struct AccentPicker: View {
     private var visible: [Accent] { group == .solid ? Accent.solids : Accent.blends + library.customs }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
-            SlidingSegmentedControl(selection: $group, options: Accent.Group.allCases.map { .init(value: $0, title: $0.title) },
-                                    accessibilityTitle: "Accent type")
-                .prismEdge()
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(visible) { swatch($0) }
+        PrismGroup("Accent", note: current.name, footer: library.customs.isEmpty || group == .solid ? nil : "Hold one of your own to delete it.") {
+            VStack(alignment: .leading, spacing: 18) {
+                SlidingSegmentedControl(selection: $group, options: [.init(value: .solid, title: "Solid"), .init(value: .blended, title: "Blended", count: Accent.blends.count + library.customs.count)],
+                                        accessibilityTitle: "Accent type")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: group == .solid ? 5 : 4), spacing: Space.x3) {
+                    ForEach(visible) { chip($0) }
                     if group == .blended { addButton }
                 }
+                .id(group)
+                .transition(.opacity)
+                preview
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .contentMargins(.horizontal, Prism.Metrics.margin - 6, for: .scrollContent)
-            .padding(.horizontal, -Prism.Metrics.margin)
-            .id(group)
-            .transition(.opacity)
-            Text(current.isCustom ? "\(current.name). Hold its swatch to delete it." : "\(current.name). Marks progress and what\u{2019}s selected.")
-                .prismText(.detail)
-                .foregroundStyle(Prism.ink2)
-                .contentTransition(.opacity)
+            .padding(.vertical, Space.x4)
         }
         .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: group)
-        .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: selection)
         .sheet(isPresented: $showCustom) {
             CustomBlendSheet { name, hex in select(library.add(name: name, hex: hex).id) }.sheetChrome()
         }
+    }
+
+    /// What it does in the app, in the colours the app really uses.
+    private var preview: some View {
+        HStack(spacing: 14) {
+            Text(current.group == .blended ? "Lights use one colour between these, adjusted to stay readable" : "Marks today and what is on")
+                .prismText(.caption).foregroundStyle(Prism.ink2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Today").prismText(.caption).fontWeight(.semibold).foregroundStyle(current.text)
+            Toggle("", isOn: .constant(true)).labelsHidden().allowsHitTesting(false)
+        }
+        .padding(.top, Space.x3)
+        .overlay(alignment: .top) { PrismHairline() }
+        .environment(\.prismAccent, current)
+        .accessibilityHidden(true)
     }
 
     private func select(_ id: String) {
@@ -213,26 +309,12 @@ struct AccentPicker: View {
     }
 
     @ViewBuilder
-    private func swatch(_ option: Accent) -> some View {
+    private func chip(_ option: Accent) -> some View {
         let selected = selection == option.id
-        let button = Button {
-            select(option.id)
-        } label: {
-            Circle()
-                .fill(LinearGradient(colors: option.gradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 30, height: 30)
-                .overlay {
-                    Circle()
-                        .strokeBorder(option.fill, lineWidth: 2.5)
-                        .padding(-5.5)
-                        .opacity(selected ? 1 : 0)
-                        .scaleEffect(selected || reduceMotion ? 1 : 0.85)
-                }
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
+        let button = Button { select(option.id) } label: {
+            AccentChip(accent: option, isOn: selected).contentShape(Rectangle())
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.88))
+        .buttonStyle(PressableButtonStyle(scale: 0.94))
         .accessibilityLabel(option.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
 
@@ -257,12 +339,12 @@ struct AccentPicker: View {
             Image(systemName: "plus")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Prism.ink)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Prism.fill))
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .prismRecess(radius: 11)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(PressableButtonStyle(scale: 0.88))
+        .buttonStyle(PressableButtonStyle(scale: 0.94))
         .accessibilityLabel("Make your own blend")
     }
 }
@@ -287,21 +369,27 @@ struct CustomBlendSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.x6) {
-                    VStack(alignment: .leading, spacing: Space.x3) {
-                        ProgressBar(progress: 0.64)
-                        Text("Progress, and text that can be tapped").prismText(.detail).fontWeight(.medium).foregroundStyle(accent.text)
+                    HStack(spacing: Space.x4) {
+                        AccentChip(accent: accent, isOn: false).frame(width: 72)
+                        VStack(alignment: .leading, spacing: 10) {
+                            ProgressBar(progress: 0.64, color: accent.fill)
+                            Text("What can be tapped, and what is on").prismText(.detail).fontWeight(.medium).foregroundStyle(accent.text)
+                        }
+                        Toggle("", isOn: .constant(true)).labelsHidden().allowsHitTesting(false)
                     }
+                    .padding(Prism.Metrics.inset)
+                    .prismTile()
                     .environment(\.prismAccent, accent)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Preview")
                     PrismGroup {
-                        ColorPicker(selection: $first, supportsOpacity: false) { SettingLabel("From") }.frame(minHeight: 50)
-                        ColorPicker(selection: $second, supportsOpacity: false) { SettingLabel("To") }.frame(minHeight: 50)
+                        ColorPicker(selection: $first, supportsOpacity: false) { SettingLabel("From") }.frame(minHeight: 56)
+                        ColorPicker(selection: $second, supportsOpacity: false) { SettingLabel("To") }.frame(minHeight: 56)
                     }
-                    PrismTextField(placeholder: "Name", text: $name).prismEdge()
+                    PrismFieldBlock("Name") { PrismTextField(placeholder: "My Blend", text: $name) }
                 }
-                .padding(.horizontal, Space.x6)
-                .padding(.vertical, Space.x5)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x3)
             }
             .scrollDismissesKeyboard(.interactively)
             .prismBottomBar {
@@ -311,11 +399,11 @@ struct CustomBlendSheet: View {
                 }
                 .buttonStyle(.app(.primary))
             }
-            .navigationTitle("Your own blend")
+            .navigationTitle("Your Own Blend")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
@@ -348,13 +436,12 @@ extension AppIconView {
         static func title(for iconName: String?) -> String { (options.first { $0.iconName == iconName } ?? options[0]).title }
 
         @EnvironmentObject private var toasts: ToastCenter
-        @Environment(\.prismAccent) private var accent
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @ObservedObject private var icons = AppIconStore.shared
         private let side: CGFloat = 112
 
         var body: some View {
-            PrismScreen("App icon", style: .inline) {
+            PrismScreen("App Icon", style: .inline) {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 30) {
                     ForEach(Self.options) { option in
                         let selected = icons.selected == option.iconName
@@ -370,7 +457,7 @@ extension AppIconView {
                                     .shadow(color: .black.opacity(0.22), radius: 7, y: 5)
                                     .overlay {
                                         RoundedRectangle(cornerRadius: side * 0.225 + 6, style: .continuous)
-                                            .strokeBorder(accent.fill, lineWidth: 2.5)
+                                            .strokeBorder(Prism.ink, lineWidth: 1.75)
                                             .padding(-6)
                                             .opacity(selected ? 1 : 0)
                                     }

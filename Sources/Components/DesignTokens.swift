@@ -1,8 +1,12 @@
 import SwiftUI
 import UIKit
 
-// CertSigner design tokens: spacing, type, colour. Screens and components use these, never raw
-// numbers. Motion lives in `PrismMotion`. Documented in DESIGN.md.
+// CertSigner's visual language is called Line. Its grammar:
+//   lines carry information (the fingerprint, large numerals, the timeline, the instrument's marks);
+//   solids act (keys, knobs, thumbs); recesses hold (tracks, wells, fields);
+//   crystal sees (the certificate's lens, the instrument); one light points (the accent).
+// Screens and components use these tokens, never raw numbers. Motion lives in `PrismMotion`.
+// Documented in DESIGN.md.
 
 // MARK: - Spacing
 
@@ -20,74 +24,70 @@ enum Space {
     static let x8: CGFloat = 32
 }
 
-// MARK: - Prism
+// MARK: - Colour and shape
 
-/// Quiet lit ground, solid keys, flat rows, and one precious object: the certificate. Colour has a
-/// job. The user's accent marks what can be tapped, is on, is selected or is working; amber, red and
-/// green are status; everything else comes from the apps' own icons.
 enum Prism {
-    static let ink = dynamic(light: 0x1A1918, dark: 0xF2F0EC)
-    static let ink2 = dynamic(light: 0x595551, dark: 0xA9A6A1, strongLight: 0x33302D, strongDark: 0xD8D5D0)
+    // Ink
+    static let ink = dynamic(light: 0x0F1012, dark: 0xEDEDEA)
+    static let ink2 = dynamic(light: 0x55575C, dark: 0xA2A3A7, strongLight: 0x2E3034, strongDark: 0xD4D5D8)
+    static let ink3 = dynamic(light: 0x626469, dark: 0x8E9095, strongLight: 0x3A3C40, strongDark: 0xC2C3C7)
+    static let inkDisabled = ink3
 
-    /// Status. Always paired with a word.
-    static let ok = dynamic(light: 0x1B5E3C, dark: 0x7FD6A4)
-    static let warn = dynamic(light: 0x8F3D05, dark: 0xFFB25E)
-    static let bad = dynamic(light: 0xA01C1C, dark: 0xFF9089)
-    /// Status as light rather than text: the signing arc and progress.
-    static let done = dynamic(light: 0x2E8B5B, dark: 0x7FD6A4)
-    static let stopped = dynamic(light: 0xC23A32, dark: 0xFF8077)
+    // Layers: the ground, a tile on it, what is raised on a tile, and a recess in any of them.
+    static let ground = layered(light: 0xEDEDEA, dark: 0x050506, sheetDark: 0x0C0D0E)
+    static let tile = layered(light: 0xF9F9F7, dark: 0x111214, sheetDark: 0x151618)
+    static let raised = dynamic(light: 0xFFFFFF, dark: 0x191A1D)
+    static let recess = dynamic(light: 0xE3E3DF, dark: 0x08090A)
+    /// The face of a key.
+    static let keyFace = dynamic(light: 0xFFFFFF, dark: 0x222327)
+    /// What slides in a segmented control.
+    static let thumb = dynamic(light: 0xFFFFFF, dark: 0x2A2B2F)
+    /// Solid ink, and what is written on it.
+    static let solid = ink
+    static let onSolid = dynamic(light: 0xF9F9F7, dark: 0x0B0C0D)
+    static let sheet = ground
 
-    /// Hairline between rows.
-    static let line = Color(uiColor: UIColor { traits in
-        let dark = traits.userInterfaceStyle == .dark, strong = traits.accessibilityContrast == .high
-        return dark ? UIColor(red: 1, green: 252 / 255, blue: 246 / 255, alpha: strong ? 0.42 : 0.13)
-                    : UIColor(red: 34 / 255, green: 30 / 255, blue: 26 / 255, alpha: strong ? 0.5 : 0.15)
-    })
-    /// Second actions, quiet controls and wells.
-    static let fill = dynamic(light: 0x2A241E, dark: 0xFFFCF6, lightAlpha: 0.085, darkAlpha: 0.115)
-    static let fillPressed = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.17, darkAlpha: 0.17)
-    static let fillDisabled = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.06, darkAlpha: 0.06)
-    static let inkDisabled = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.42, darkAlpha: 0.42)
-    /// Empty part of a progress bar.
-    static let track = dynamic(light: 0x1A1918, dark: 0xF2F0EC, lightAlpha: 0.14, darkAlpha: 0.14)
+    // Lines
+    static let line = alpha(light: 0.09, dark: 0.08, strongLight: 0.22, strongDark: 0.24)
+    static let outline = alpha(light: 0.16, dark: 0.15, strongLight: 0.34, strongDark: 0.36)
+    /// A mark that isn't lit: the rest of a line that measures something.
+    static let unlit = alpha(light: 0.16, dark: 0.18, strongLight: 0.34, strongDark: 0.36)
+    /// The edge of a switch that is off: 3:1 against a tile.
+    static let switchEdge = alpha(light: 0.46, dark: 0.36, strongLight: 0.66, strongDark: 0.6)
+    static let pressed = alpha(light: 0.06, dark: 0.07, strongLight: 0.12, strongDark: 0.14)
 
-    /// The one solid key.
-    static let keyTop = dynamic(light: 0x2A2928, dark: 0xF5F3EF)
-    static let keyBottom = dynamic(light: 0x1A1919, dark: 0xE2DFD9)
-    static let onKey = dynamic(light: 0xFAF8F5, dark: 0x171616)
+    // Status. Always paired with a word. One signal says that something needs doing.
+    static let signal = dynamic(light: 0xBE3812, dark: 0xFF6A3D, strongLight: 0x9A2606, strongDark: 0xFF9270)
+    static let ok = dynamic(light: 0x1E7A4C, dark: 0x3FCB84, strongLight: 0x0F5C35, strongDark: 0x7FE3AF)
+    static let signalWash = dynamic(light: 0xBE3812, dark: 0xFF6A3D, lightAlpha: 0.08, darkAlpha: 0.10)
 
-    /// Ink on a cover. The cover itself guarantees the contrast.
-    static let coverInk = rgb(0xFFFAF2)
-    static let coverInk2 = rgb(0xF0ECE6)
-    static let coverKey = rgb(0xFAF7F2)
-
-    static let field = dynamic(light: 0xFDFCFA, dark: 0x161617)
-    static let fieldLine = dynamic(light: 0x362E26, dark: 0xFFFFFF, lightAlpha: 0.34, darkAlpha: 0.16)
-    static let sheet = dynamic(light: 0xF5F3F0, dark: 0x2A2A2C)
-    /// The ground as one colour: Reduce Transparency, and behind a sticky action.
-    static let groundSolid = dynamic(light: 0xECE8E5, dark: 0x242424)
-    /// The ground at the foot of the screen, behind keys pinned there.
-    static let groundFoot = dynamic(light: 0xE1DDDB, dark: 0x1D1D1D)
+    /// Ink on a picture.
+    static let coverInk = rgb(0xF2F1EC)
 
     enum Radius {
-        static let key: CGFloat = 14
-        static let field: CGFloat = 14
-        static let keyMedium: CGFloat = 12
-        static let keySmall: CGFloat = 10
+        static let tile: CGFloat = 24
+        static let slot: CGFloat = 28
+        static let field: CGFloat = 16
+        static let well: CGFloat = 18
+        static let small: CGFloat = 12
     }
 
     enum Metrics {
-        /// Text sits 20 pt in; keys, fields and the certificate 16 pt.
+        /// Tiles, keys and the certificate.
         static let margin: CGFloat = 20
-        static let edge: CGFloat = 16
-        static let rowHeight: CGFloat = 50
+        /// Text that stands on the ground.
+        static let text: CGFloat = 24
+        /// Content inside a tile.
+        static let inset: CGFloat = 16
         static let minTarget: CGFloat = 44
+        static let key: CGFloat = 56
+        static let icon: CGFloat = 48
     }
 
-    /// Names and titles are a little wider than SF Pro, figures a lot narrower.
+    /// Names and titles stand wide.
     enum Typeface {
-        static let wide = Font.Width(0.1)
-        static let figure = Font.Width.compressed
+        static let title = Font.Width(0.15)
+        static let heading = Font.Width(0.1)
     }
 
     static func rgb(_ hex: Int) -> Color {
@@ -97,14 +97,29 @@ enum Prism {
     /// `strong` values are used with Increase Contrast.
     static func dynamic(light: Int, dark: Int, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1,
                         strongLight: Int? = nil, strongDark: Int? = nil) -> Color {
-        func ui(_ hex: Int, _ alpha: CGFloat) -> UIColor {
-            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                    blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-        }
-        return Color(uiColor: UIColor { traits in
+        Color(uiColor: UIColor { traits in
             let strong = traits.accessibilityContrast == .high
             return traits.userInterfaceStyle == .dark ? ui(strong ? strongDark ?? dark : dark, darkAlpha)
                                                       : ui(strong ? strongLight ?? light : light, lightAlpha)
+        })
+    }
+
+    private static func ui(_ hex: Int, _ alpha: CGFloat) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+
+    /// In the dark a sheet stands a little closer to the light than the page under it.
+    private static func layered(light: Int, dark: Int, sheetDark: Int) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? ui(traits.userInterfaceLevel == .elevated ? sheetDark : dark, 1) : ui(light, 1)
+        })
+    }
+
+    /// Ink at a share of its strength.
+    private static func alpha(light: CGFloat, dark: CGFloat, strongLight: CGFloat, strongDark: CGFloat) -> Color {
+        Color(uiColor: UIColor { traits in
+            let strong = traits.accessibilityContrast == .high
+            return traits.userInterfaceStyle == .dark ? ui(0xEDEDEA, strong ? strongDark : dark) : ui(0x0F1012, strong ? strongLight : light)
         })
     }
 }
@@ -115,52 +130,50 @@ enum Prism {
 enum PrismText {
     /// A screen's own title.
     case title
-    /// A name on a cover or in a sheet.
+    /// The name of what a page is about.
     case name
-    /// The name of the one app a block is about.
-    case appName
+    /// What a block is about, or a section.
     case heading
     /// A sentence that says what is going on.
     case say
-    case section
-    case group
-    case body
+    /// A group's title, a row's title.
     case row
+    case body
+    case button
     case detail
     case rowDetail
     case caption
-    case button
+    case keyMedium
     case keySmall
     case identifier
 
     fileprivate var spec: (size: CGFloat, weight: Font.Weight, tracking: CGFloat, style: Font.TextStyle) {
         switch self {
-        case .title: return (33, .semibold, -1.0, .largeTitle)
-        case .name: return (27, .semibold, -0.8, .title)
-        case .appName: return (23, .semibold, -0.6, .title2)
-        case .heading: return (20, .semibold, -0.4, .title3)
-        case .say: return (21, .medium, -0.5, .title3)
-        case .section: return (17, .semibold, -0.35, .headline)
-        case .group: return (14, .semibold, -0.1, .subheadline)
-        case .body: return (17, .regular, -0.28, .body)
-        case .row: return (17, .medium, -0.35, .body)
-        case .detail: return (15, .regular, -0.12, .subheadline)
-        case .rowDetail: return (14.5, .regular, -0.12, .subheadline)
-        case .caption: return (13, .regular, 0, .footnote)
+        case .title: return (34, .semibold, -0.8, .largeTitle)
+        case .name: return (26, .semibold, -0.5, .title)
+        case .heading: return (22, .semibold, -0.35, .title2)
+        case .say: return (21, .semibold, -0.2, .title3)
+        case .row: return (17, .semibold, -0.3, .body)
+        case .body: return (17, .regular, -0.3, .body)
         case .button: return (17, .semibold, -0.3, .body)
+        case .detail: return (15, .regular, -0.15, .subheadline)
+        case .rowDetail: return (14, .regular, -0.1, .subheadline)
+        case .caption: return (13, .medium, 0, .footnote)
+        case .keyMedium: return (16, .semibold, -0.25, .callout)
         case .keySmall: return (15, .semibold, -0.2, .subheadline)
-        case .identifier: return (14.5, .medium, -0.4, .subheadline)
+        case .identifier: return (13.5, .medium, -0.2, .footnote)
         }
     }
 
     fileprivate var width: Font.Width {
         switch self {
-        case .title, .name, .appName, .heading: return Prism.Typeface.wide
+        case .title: return Prism.Typeface.title
+        case .name, .heading: return Prism.Typeface.heading
         default: return .standard
         }
     }
 
-    fileprivate var lineSpacing: CGFloat { self == .detail || self == .body ? 2.5 : 0 }
+    fileprivate var lineSpacing: CGFloat { self == .detail || self == .body ? 2 : 0 }
 }
 
 private struct PrismTextStyle: ViewModifier {
@@ -181,28 +194,62 @@ private struct PrismTextStyle: ViewModifier {
     }
 }
 
-/// A readout: narrow, tabular, as tall as it is asked to be. Large figures grow less than text with
-/// Dynamic Type, because they are already the biggest thing on screen.
-private struct PrismFigureStyle: ViewModifier {
-    @ScaledMetric private var size: CGFloat
-    private let limit: CGFloat
+extension View {
+    func prismText(_ role: PrismText) -> some View { modifier(PrismTextStyle(role: role)) }
 
-    init(size: CGFloat) {
-        _size = ScaledMetric(wrappedValue: size, relativeTo: size > 60 ? .largeTitle : .title3)
-        limit = size > 60 ? size * 1.25 : size * 2
-    }
+    /// Rolling digits.
+    func numericTransition() -> some View { contentTransition(.numericText()) }
+}
+
+// MARK: - Surfaces
+
+private struct PrismTile<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let fill: Color
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        content
-            .font(.system(size: min(size, limit), weight: .regular).width(Prism.Typeface.figure).monospacedDigit())
-            .lineLimit(1)
+        let dark = scheme == .dark
+        content.background {
+            shape.fill(fill)
+                .overlay { shape.strokeBorder(dark ? Color.white.opacity(0.055) : Color.black.opacity(0.07), lineWidth: 0.5) }
+                .overlay(alignment: .top) {
+                    // The lit upper edge.
+                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark ? 0.06 : 1), location: 0), .init(color: .white.opacity(0), location: 0.12)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(dark ? 0 : 0.05), radius: 1, y: 1)
+                .shadow(color: .black.opacity(dark ? 0 : 0.07), radius: 7, y: 7)
+        }
+    }
+}
+
+private struct PrismRecess<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        content.background {
+            shape.fill(Prism.recess.shadow(.inner(color: .black.opacity(dark ? 0.7 : 0.12), radius: 1, y: 1)))
+                .overlay { shape.strokeBorder(dark ? Color.white.opacity(0.06) : Color.black.opacity(0.06), lineWidth: 0.5) }
+        }
     }
 }
 
 extension View {
-    func prismText(_ role: PrismText) -> some View { modifier(PrismTextStyle(role: role)) }
-    func prismFigure(_ size: CGFloat) -> some View { modifier(PrismFigureStyle(size: size)) }
+    /// Something lying on the ground.
+    func prismTile(radius: CGFloat = Prism.Radius.tile, fill: Color = Prism.tile) -> some View {
+        modifier(PrismTile(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), fill: fill))
+    }
 
-    /// Rolling digits.
-    func numericTransition() -> some View { contentTransition(.numericText()) }
+    /// A key: what is raised on a tile or on the ground.
+    func prismRaised<S: InsettableShape>(_ shape: S) -> some View { modifier(PrismTile(shape: shape, fill: Prism.keyFace)) }
+
+    /// Something let into the surface: a track, a well, a field.
+    func prismRecess<S: InsettableShape>(_ shape: S) -> some View { modifier(PrismRecess(shape: shape)) }
+    func prismRecess(radius: CGFloat = Prism.Radius.well) -> some View {
+        prismRecess(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
 }

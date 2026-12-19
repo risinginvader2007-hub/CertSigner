@@ -1,25 +1,26 @@
 import SwiftUI
 
-/// The button family. One solid key per screen; everything else steps back into the page.
+/// The key family. Solids act: one raised key per screen carries its symbol on a solid disc; everything
+/// else steps back to an outline or to words.
 struct AppButtonStyle: ButtonStyle {
     enum Kind {
-        /// The main action: solid ink, one per screen.
+        /// The main action: raised, its symbol on a disc of solid ink.
         case primary
-        /// A flat tonal fill.
+        /// Outlined.
         case secondary
-        /// The same flat fill with a red label.
+        /// Removes or stops something.
         case destructive
-        /// On a cover: a pale key that reads on any picture.
-        case cover
-        /// Text that can be tapped: accent, underlined.
+        /// Words that can be tapped, in the accent.
         case text
+        /// The same words, said quietly.
+        case quiet
         case destructiveText
     }
 
     enum Size {
-        /// 50 pt, as wide as it is given.
+        /// 56 pt, as wide as it is given.
         case regular
-        /// 42 pt, for a pair inside a list.
+        /// 44 pt, as wide as it is given.
         case medium
         /// 34 pt, hugs its label (44 pt to touch): the action of one row.
         case compact
@@ -28,9 +29,11 @@ struct AppButtonStyle: ButtonStyle {
     var kind: Kind = .primary
     var size: Size = .regular
     var isLoading = false
+    /// Where its words stand. Keys of one pair line their discs up at the leading edge.
+    var alignment: Alignment = .center
 
     func makeBody(configuration: Configuration) -> some View {
-        AppButtonBody(configuration: configuration, kind: kind, size: size, isLoading: isLoading)
+        AppButtonBody(configuration: configuration, kind: kind, size: size, isLoading: isLoading, alignment: alignment)
     }
 }
 
@@ -39,18 +42,19 @@ private struct AppButtonBody: View {
     let kind: AppButtonStyle.Kind
     let size: AppButtonStyle.Size
     let isLoading: Bool
+    let alignment: Alignment
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.prismAccent) private var accent
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityShowButtonShapes) private var showsShapes
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.prismKeyBacking) private var backing
 
-    private var isText: Bool { kind == .text || kind == .destructiveText }
+    private var isText: Bool { kind == .text || kind == .quiet || kind == .destructiveText }
     private var active: Bool { isEnabled || isLoading }
+    private var isLarge: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         // Engagement and compression resolve from the real isPressed, so a quick tap or a cancelled
@@ -58,118 +62,215 @@ private struct AppButtonBody: View {
         let context = MotionContext(isVisible: true, isSceneActive: scenePhase == .active, reduceMotion: reduceMotion)
         let pose = PressPose(isPressed: configuration.isPressed, isEnabled: isEnabled, isLoading: isLoading, context: context)
         Group {
-            if isText { textLabel(pressed: pose.isEngaged) } else { key(pressed: pose.isEngaged) }
+            if isText { words(pressed: pose.isEngaged) } else { key(pressed: pose.isEngaged) }
         }
+        .environment(\.prismKeyIsPressed, pose.allowsCompression)
         .scaleEffect(pose.allowsCompression && !isText ? 0.965 : 1)
         .animation(PrismMotion.animation(pose.isEngaged ? .press : .release, reduceMotion: reduceMotion), value: pose)
         .frame(minHeight: Prism.Metrics.minTarget)
         .contentShape(Rectangle())
     }
 
-    private func textLabel(pressed: Bool) -> some View {
-        let color = !active ? Prism.inkDisabled : (kind == .destructiveText ? Prism.bad : accent.text)
-        return configuration.label
-            .labelStyle(KeyLabelStyle())
-            .prismText(.button)
-            .multilineTextAlignment(.leading)
-            .underline(active, color: color.opacity(0.36))
-            .foregroundStyle(color)
-            .opacity(pressed ? 0.55 : 1)
-    }
-
-    private func key(pressed: Bool) -> some View {
-        let large = typeSize.isAccessibilitySize
-        let shape = RoundedRectangle(cornerRadius: radius(large), style: .continuous)
-        return configuration.label
-            .labelStyle(KeyLabelStyle())
-            .prismText(size == .regular ? .button : .keySmall)
-            .lineLimit(large ? 2 : 1)
-            .minimumScaleFactor(0.75)
-            .foregroundStyle(ink)
-            .padding(.horizontal, size == .regular ? 16 : 13)
-            .padding(.vertical, large ? 8 : 0)
-            .frame(maxWidth: size == .compact ? nil : .infinity, minHeight: height(large))
-            .background {
-                surface(shape, pressed: pressed)
-                    .background { if let backing { shape.fill(backing) } }
-            }
-            .overlay {
-                if contrast == .increased && active && kind != .primary && kind != .cover {
-                    shape.strokeBorder(ink.opacity(0.6), lineWidth: 1)
-                }
-            }
-            .contentShape(shape)
-            .contentShape(.hoverEffect, shape)
-            .hoverEffect(.highlight)
-    }
-
-    private func height(_ large: Bool) -> CGFloat {
-        switch size {
-        case .regular: return large ? 60 : 50
-        case .medium: return large ? 56 : 42
-        case .compact: return large ? 50 : 34
+    private var wordInk: Color {
+        guard active else { return Prism.inkDisabled }
+        switch kind {
+        case .destructiveText: return Prism.signal
+        case .quiet: return Prism.ink2
+        default: return accent.text
         }
     }
 
-    private func radius(_ large: Bool) -> CGFloat {
+    private func words(pressed: Bool) -> some View {
+        configuration.label
+            .labelStyle(KeyLabelStyle(disc: nil, symbol: 17, gap: Space.x2))
+            .prismText(size == .regular ? .button : .keySmall)
+            .fontWeight(.medium)
+            .multilineTextAlignment(.leading)
+            .underline(showsShapes && active)
+            .foregroundStyle(wordInk)
+            .opacity(pressed ? 0.5 : 1)
+    }
+
+    private func key(pressed: Bool) -> some View {
+        configuration.label
+            .labelStyle(KeyLabelStyle(disc: disc, symbol: size == .regular ? 18 : size == .medium ? 16 : 14, gap: size == .regular ? 12 : 8, isActive: active))
+            .prismText(size == .regular ? .button : size == .medium ? .keyMedium : .keySmall)
+            .lineLimit(isLarge ? 3 : 1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(ink)
+            .padding(.horizontal, sides)
+            .padding(.vertical, isLarge ? 9 : 0)
+            .frame(maxWidth: size == .compact ? nil : .infinity, minHeight: height, alignment: alignment)
+            .background { surface(pressed: pressed) }
+            .contentShape(Capsule())
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
+    }
+
+    /// The side of the disc the symbol of a raised key stands on.
+    private var disc: CGFloat? {
+        guard kind == .primary, size != .compact else { return nil }
+        return size == .regular ? 40 : 32
+    }
+
+    private var sides: CGFloat {
         switch size {
-        case .regular: return large ? 17 : Prism.Radius.key
-        case .medium: return large ? 16 : Prism.Radius.keyMedium
-        case .compact: return large ? 14 : Prism.Radius.keySmall
+        case .regular: return 20
+        case .medium: return 16
+        case .compact: return 14
+        }
+    }
+
+    private var height: CGFloat {
+        switch size {
+        case .regular: return isLarge ? 64 : Prism.Metrics.key
+        case .medium: return isLarge ? 56 : 44
+        case .compact: return isLarge ? 48 : 34
         }
     }
 
     private var ink: Color {
         guard active else { return Prism.inkDisabled }
-        switch kind {
-        case .primary: return Prism.onKey
-        case .destructive: return Prism.bad
-        case .cover: return Prism.rgb(0x171616)
-        default: return Prism.ink
-        }
+        return kind == .destructive ? Prism.signal : Prism.ink
     }
 
     @ViewBuilder
-    private func surface(_ shape: RoundedRectangle, pressed: Bool) -> some View {
-        let dark = scheme == .dark
-        if !active {
-            shape.fill(Prism.fillDisabled)
-        } else if kind == .primary || kind == .cover {
-            shape
-                .fill(kind == .cover ? AnyShapeStyle(Prism.coverKey)
-                                     : AnyShapeStyle(LinearGradient(colors: [Prism.keyTop, Prism.keyBottom], startPoint: .top, endPoint: .bottom)))
-                .overlay {
-                    // The lit top edge; gone while the key is down.
-                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark || kind == .cover ? 1 : 0.22), location: 0),
-                                                              .init(color: .white.opacity(0), location: 0.22)],
-                                                      startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
-                        .opacity(pressed ? 0 : 1)
+    private func surface(pressed: Bool) -> some View {
+        ZStack {
+            if let backing { Capsule().fill(backing) }
+            if !active {
+                Capsule().strokeBorder(Prism.outline, lineWidth: 1)
+            } else {
+                switch kind {
+                case .primary: Color.clear.prismRaised(Capsule())
+                case .destructive: Capsule().fill(Prism.signalWash)
+                default: Capsule().strokeBorder(Prism.outline, lineWidth: 1)
                 }
-                .overlay { shape.fill(.black.opacity(pressed ? (dark || kind == .cover ? 0.11 : 0.3) : 0)) }
-                .shadow(color: dark ? .black.opacity(0.5) : Prism.rgb(0x362E26).opacity(0.30), radius: pressed ? 0 : 1, y: pressed ? 0 : 1)
-        } else {
-            shape.fill(pressed ? Prism.fillPressed : Prism.fill)
+                Capsule().fill(Prism.pressed).opacity(pressed ? 1 : 0)
+            }
         }
     }
 }
 
-/// Icon and title, 8 pt apart.
+/// Symbol and title. On a raised key the symbol has its own disc, 8 pt from the key's edge.
 private struct KeyLabelStyle: LabelStyle {
+    var disc: CGFloat?
+    let symbol: CGFloat
+    let gap: CGFloat
+    var isActive = true
+
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: Space.x2) {
-            configuration.icon.imageScale(.medium)
+        HStack(spacing: gap) {
+            if let disc {
+                configuration.icon
+                    .font(.system(size: symbol, weight: .semibold))
+                    .foregroundStyle(isActive ? Prism.onSolid : Prism.ink3)
+                    .frame(width: disc, height: disc)
+                    .background { KeyDisc(isActive: isActive) }
+                    .padding(.leading, -12)
+            } else {
+                configuration.icon.font(.system(size: symbol, weight: .semibold))
+            }
             configuration.title
         }
     }
 }
 
-extension ButtonStyle where Self == AppButtonStyle {
-    static func app(_ kind: AppButtonStyle.Kind = .primary, size: AppButtonStyle.Size = .regular) -> AppButtonStyle {
-        AppButtonStyle(kind: kind, size: size)
+/// The small solid disc on a raised key.
+struct KeyDisc: View {
+    var isActive = true
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if isActive {
+            Circle().fill(Prism.solid)
+                .overlay { Circle().strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(scheme == .dark ? 0.6 : 0.2), location: 0), .init(color: .clear, location: 0.2)],
+                                                                startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+                .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.28), radius: 1.5, y: 1)
+                .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.18), radius: 4, y: 3)
+        } else {
+            Color.clear.prismRecess(Circle())
+        }
     }
 }
 
-/// Press feedback for a whole row: a faint wash that reaches a little past the text. No scale, so
+extension ButtonStyle where Self == AppButtonStyle {
+    static func app(_ kind: AppButtonStyle.Kind = .primary, size: AppButtonStyle.Size = .regular, alignment: Alignment = .center) -> AppButtonStyle {
+        AppButtonStyle(kind: kind, size: size, alignment: alignment)
+    }
+}
+
+extension EnvironmentValues {
+    /// The key a symbol stands on is down.
+    @Entry var prismKeyIsPressed = false
+}
+
+/// The two symbols of Home's pair, drawn on one 24 pt grid so they weigh the same. Each answers the press
+/// and nothing runs by itself.
+enum KeySymbol {
+    /// One bolt, one cut: two equal halves that close up under the finger.
+    struct QuickSign: View {
+        @Environment(\.prismKeyIsPressed) private var isPressed
+
+        var body: some View {
+            ZStack {
+                Polygon([(14.2, 2.2), (4.8, 13.6), (9.5, 13.6), (13, 9.4)]).fill().offset(x: isPressed ? 0.4 : 0, y: isPressed ? 0.33 : 0)
+                Polygon([(9.2, 21.8), (19.2, 9.6), (14.5, 9.6), (11, 13.8)]).fill().offset(x: isPressed ? -0.4 : 0, y: isPressed ? -0.33 : 0)
+            }
+            .frame(width: 19, height: 19)
+        }
+    }
+
+    /// An arrow that meets its tray.
+    struct Import: View {
+        @Environment(\.prismKeyIsPressed) private var isPressed
+
+        var body: some View {
+            let line = StrokeStyle(lineWidth: 2.1 * 19 / 24, lineCap: .butt, lineJoin: .miter)
+            ZStack {
+                ZStack {
+                    Polygon([(12, 4), (12, 15)], isClosed: false).stroke(style: line)
+                    Polygon([(7.5, 10.5), (12, 15), (16.5, 10.5)], isClosed: false).stroke(style: line)
+                }
+                .offset(y: isPressed ? 1.35 : 0)
+                Polygon([(5, 20), (19, 20)], isClosed: false).stroke(style: line)
+            }
+            .frame(width: 19, height: 19)
+        }
+    }
+
+    /// Points on the 24 pt grid.
+    private struct Polygon: Shape {
+        let points: [(CGFloat, CGFloat)]
+        var isClosed = true
+
+        init(_ points: [(CGFloat, CGFloat)], isClosed: Bool = true) {
+            self.points = points
+            self.isClosed = isClosed
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let unit = min(rect.width, rect.height) / 24
+            return Path { path in
+                path.addLines(points.map { CGPoint(x: rect.minX + $0.0 * unit, y: rect.minY + $0.1 * unit) })
+                if isClosed { path.closeSubpath() }
+            }
+        }
+    }
+}
+
+/// A certificate that is pressed: it gives way a little and nothing is laid over it.
+struct CardPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(PrismMotion.animation(configuration.isPressed ? .press : .release, reduceMotion: reduceMotion), value: configuration.isPressed)
+    }
+}
+
+/// Press feedback for a whole row: a faint wash over it, cut by the tile it lies on. No scale, so
 /// nothing in a list shifts.
 struct RowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -177,9 +278,7 @@ struct RowPressStyle: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Prism.ink.opacity(pose.isEngaged ? 0.07 : 0))
-                        .padding(.horizontal, -10)
+                    Rectangle().fill(Prism.pressed).opacity(pose.isEngaged ? 1 : 0).padding(.horizontal, -Prism.Metrics.inset)
                 }
         }
         .makeBody(configuration: configuration)
@@ -201,6 +300,7 @@ struct PrimaryButton: View {
     let title: String
     var systemImage: String? = nil
     var kind: AppButtonStyle.Kind = .primary
+    var size: AppButtonStyle.Size = .regular
     var isLoading = false
     /// Off when the action itself ends in a haptic.
     var playsActivationHaptic = true
@@ -213,36 +313,62 @@ struct PrimaryButton: View {
             if playsActivationHaptic { Haptics.impact(.medium) }
             action()
         } label: {
-            HStack(spacing: Space.x2) {
-                if isLoading {
-                    ProgressView().tint(kind == .primary ? Prism.onKey : Prism.ink)
-                } else if let systemImage {
-                    Image(systemName: systemImage)
-                }
+            if isLoading {
+                Label { Text(title) } icon: { ProgressView().controlSize(.small).tint(kind == .primary ? Prism.onSolid : Prism.ink) }
+            } else if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
                 Text(title)
             }
         }
-        .buttonStyle(AppButtonStyle(kind: kind, isLoading: isLoading))
+        .buttonStyle(AppButtonStyle(kind: kind, size: size, isLoading: isLoading))
         .disabled(isLoading)
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: isLoading)
         .accessibilityLabel(title)
     }
 }
 
-/// Two keys side by side, the first one wider. They stack at accessibility text sizes.
+/// A round glass control that stands on the page, where the system has no bar for it.
+struct RoundGlassButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Prism.ink)
+                .frame(width: 48, height: 48)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .prismGlass(in: Circle(), interactive: true)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Two keys side by side. They stack where both don't fit at full size: narrow screens, large text.
 struct KeyPair<Lead: View, Other: View>: View {
-    var weights: (CGFloat, CGFloat) = (1.5, 1)
+    var weights: (CGFloat, CGFloat) = (1, 1)
     @ViewBuilder var lead: Lead
     @ViewBuilder var other: Other
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if typeSize.isAccessibilitySize {
-            // Full height even where a list offers less, or the keys would touch.
-            VStack(spacing: 10) { lead; other }.fixedSize(horizontal: false, vertical: true)
+            stacked
         } else {
-            WeightedRow(weights: [weights.0, weights.1], spacing: Space.x2) { lead; other }
+            ViewThatFits(in: .horizontal) {
+                WeightedRow(weights: [weights.0, weights.1], spacing: Space.x3) { lead; other }
+                stacked
+            }
         }
+    }
+
+    // Full height even where a list offers less, or the keys would touch.
+    private var stacked: some View {
+        VStack(spacing: Space.x3) { lead; other }.fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -259,7 +385,9 @@ private struct WeightedRow: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let total = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 50)).width
+        // Asked for its own width, it is the one at which no key has to shrink its words.
+        let sum = weights.prefix(subviews.count).reduce(0, +)
+        let total = proposal.width ?? zip(subviews, weights).map { $0.sizeThatFits(.unspecified).width * sum / $1 }.max().map { $0 + spacing * CGFloat(subviews.count - 1) } ?? 0
         let w = widths(subviews.count, total: total)
         let height = zip(subviews, w).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }.max() ?? 0
         return CGSize(width: total, height: height)

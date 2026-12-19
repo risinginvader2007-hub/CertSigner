@@ -15,10 +15,15 @@ struct CertificateFace: Equatable {
     /// Share of its life that is left, 0…1.
     var remaining: Double
     var expires: Date?
+    /// SHA-1 as hexadecimal; nil where it isn't known, and then nothing is engraved.
+    var fingerprint: String?
+    var serial: String?
 
-    init(name: String, kind: String, material: PrismMaterial, state: State, days: Int?, remaining: Double, expires: Date?) {
+    init(name: String, kind: String, material: PrismMaterial, state: State, days: Int?, remaining: Double, expires: Date?,
+         fingerprint: String? = nil, serial: String? = nil) {
         self.name = name; self.kind = kind; self.material = material; self.state = state
         self.days = days; self.remaining = min(1, max(0, remaining)); self.expires = expires
+        self.fingerprint = fingerprint; self.serial = serial
     }
 
     init(_ certificate: Certificate, now: Date = Date()) {
@@ -29,58 +34,94 @@ struct CertificateFace: Equatable {
         case .expired: state = .expired
         case .unknown: state = .unknown
         }
-        let development = certificate.profile?.type == .development
+        let development = certificate.profile?.type == .development, summary = certificate.record.signingCertificate
         self.init(name: certificate.displayName, kind: certificate.profile?.type.rawValue ?? "Certificate",
                   material: state == .expired ? .crystal : (development ? .obsidian : .titanium),
                   state: state, days: certificate.daysLeft,
-                  remaining: state == .expired ? 0 : certificate.lifetimeRemaining ?? 0, expires: certificate.expirationDate)
+                  remaining: state == .expired ? 0 : certificate.lifetimeRemaining ?? 0, expires: certificate.expirationDate,
+                  fingerprint: summary?.fingerprint, serial: summary?.serial)
     }
 
-    var accent: SIMD3<Float> {
+    func accent(_ user: Accent, dark: Bool) -> SIMD3<Float> {
         switch state {
-        case .valid: return PrismOptics.valid
+        case .valid: return user.emitted(dark: dark)
         case .expiring: return PrismOptics.expiring
         case .expired, .unknown: return PrismOptics.expired
         }
     }
 
+    /// Over the date.
     var caption: String {
         switch state {
-        case .valid: return "Valid until"
-        case .expiring: return "Expires soon"
+        case .valid, .expiring: return "Valid until"
         case .expired: return "Expired"
-        case .unknown: return "No date"
+        case .unknown: return "No expiry date"
         }
     }
 
     var daysLine: String {
         guard state != .expired else { return "Expired" }
-        return days.map { $0 == 1 ? "1 day left" : "\($0) days left" } ?? "No expiry date"
+        return days.map { $0 == 1 ? "1 day" : "\($0) days" } ?? ""
     }
 
     var spoken: String {
         var parts = [name, kind]
-        if state == .expired { parts.append("Expired") }
+        if state == .expired { parts.append("Expired \(expires?.formatted(date: .long, time: .omitted) ?? "")".trimmingCharacters(in: .whitespaces)) }
         else if let days { parts.append("\(days) \(days == 1 ? "day" : "days") left") }
-        if let expires { parts.append("\(caption) \(expires.formatted(date: .long, time: .omitted))") }
+        if state != .expired, let expires { parts.append("Valid until \(expires.formatted(date: .long, time: .omitted))") }
         return parts.joined(separator: ", ")
     }
 }
 
-/// The certificate. A slab in the ID-1 card ratio with a crystal lens set into it; the lens holds
-/// the validity dial. Text is native and sits over the Metal slab.
+/// The fingerprint of a certificate: forty lines, one for each digit of its SHA-1, as tall as the digit.
+/// The same one is engraved on the card and stands beside the words on its page.
+struct FingerprintLines: View {
+    let hex: String
+    /// Cut into a surface: a groove with a lit lower lip.
+    var engraved = false
+    /// Lines grow from the middle instead of standing on the base.
+    var centred = false
+    var color: Color = Prism.ink
+
+    /// 0…15 for each digit.
+    static func values(_ hex: String) -> [Int] { hex.compactMap { $0.hexDigitValue } }
+
+    var body: some View {
+        let values = Self.values(hex)
+        Canvas { context, size in
+            guard !values.isEmpty else { return }
+            let step = size.width / CGFloat(values.count), width = max(0.9, step * 0.44)
+            var path = Path()
+            for (index, value) in values.enumerated() {
+                let height = size.height * (0.18 + 0.82 * CGFloat(value) / 15)
+                path.addRect(CGRect(x: CGFloat(index) * step + (step - width) / 2, y: centred ? (size.height - height) / 2 : size.height - height, width: width, height: height))
+            }
+            if engraved {
+                context.fill(path.offsetBy(dx: 0, dy: 0.8), with: .color(.white.opacity(0.20)))
+                context.fill(path, with: .color(.black.opacity(0.55)))
+                context.fill(path.offsetBy(dx: 0, dy: 0.35), with: .color(color))
+            } else {
+                context.fill(path, with: .color(color))
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Fingerprint \(hex.prefix(4).uppercased()) to \(hex.suffix(4).uppercased())")
+    }
+}
+
+/// The certificate. A slab in the ID-1 card ratio with a crystal set into it; the validity is printed
+/// on the dial under the crystal, so it bends and dims with the glass. The words are native text.
 struct PrismCertificateCard: View {
-    /// Review & Sign puts the app into the lens and says what the certificate is for.
+    /// Review & Sign puts the app under the crystal.
     struct Signing: Equatable {
         var icon: UIImage?
         var name: String
-        var canChange: Bool
     }
 
     let face: CertificateFace
     var signing: Signing?
     var light: CGPoint = PrismLight.rest
-    /// Under other cards in a stack: the name stands on the one line that shows.
+    /// Under other cards in a stack: its name and its days stand on the one line that shows.
     var isTucked = false
 
     init(face: CertificateFace, signing: Signing? = nil, light: CGPoint = PrismLight.rest, isTucked: Bool = false) {
@@ -91,25 +132,31 @@ struct PrismCertificateCard: View {
     }
 
     static let design = CGSize(width: 358, height: 226)
+    static let radius: CGFloat = 28
+    /// Below this size the figures under the crystal would be too small to read, so there are none.
+    static let readable: CGFloat = 0.56
+    /// The crystal's centre from the card's corner.
+    static let lens = CGPoint(x: 265, y: 113)
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.prismAccent) private var accent
     @State private var width: CGFloat = PrismCertificateCard.design.width
     @ScaledMetric(relativeTo: .title3) private var textScale: CGFloat = 1
 
     private var dark: Bool { scheme == .dark }
-    private var lit: Bool { face.material.litFace(dark: dark) }
-    private var ink: Color { lit ? Prism.rgb(0xF4F3EF) : Prism.rgb(0x17181C) }
-    private var ink2: Color { ink.opacity(contrast == .increased ? 1 : (face.material == .titanium && lit ? 0.9 : 0.74)) }
-    private var captionInk: Color {
-        guard face.state == .expiring else { return ink2 }
-        return lit ? Prism.rgb(0xFFC164) : Prism.rgb(0x7A3F00)
-    }
+    /// Clouded crystal in a light room is pale; everything else is dark enough for light ink.
+    private var isPale: Bool { !face.material.litFace(dark: dark) }
+    private var ink: Color { isPale ? Prism.rgb(0x16171A) : Prism.rgb(0xF2F1EC) }
+    private var ink2: Color { ink.opacity(contrast == .increased ? 1 : isPale ? 0.72 : 0.74) }
+    private var ink3: Color { ink.opacity(contrast == .increased ? 1 : isPale ? 0.62 : 0.56) }
+    private static let soon = Prism.rgb(0xFFB08F)
     /// Points on screen per point of the approved drawing.
     private var unit: CGFloat { width / Self.design.width }
     /// At accessibility sizes the text moves under the lens and the card grows.
     private var stacked: Bool { typeSize.isAccessibilitySize }
+    private var figures: Int? { signing == nil && face.state != .expired && unit > Self.readable ? face.days.map { max(0, $0) } : nil }
 
     var body: some View {
         Group { if stacked { stackedText } else { text } }
@@ -127,22 +174,27 @@ struct PrismCertificateCard: View {
     private var slab: some View {
         GeometryReader { proxy in
             let height = proxy.size.height / unit
-            PrismOptics(material: face.material, darkness: dark ? 1 : 0, fraction: face.remaining, accent: face.accent,
-                        light: light, lensCenter: stacked ? CGPoint(x: 0, y: height / 2 - 112) : CGPoint(x: 86, y: 0),
-                        unit: unit)
+            PrismOptics(material: face.material, darkness: dark ? 1 : 0, fraction: face.remaining, accent: face.accent(accent, dark: dark), days: figures,
+                        light: light, lensCenter: stacked ? CGPoint(x: 0, y: height / 2 - 112) : CGPoint(x: 86, y: 0), unit: unit)
+                .overlay {
+                    // Behind others, a little less light reaches it.
+                    outline.fill(LinearGradient(stops: [.init(color: .black.opacity(dark ? 0.20 : 0.04), location: 0), .init(color: .black.opacity(dark ? 0.34 : 0.12), location: 0.3)],
+                                                startPoint: .top, endPoint: .bottom))
+                        .opacity(isTucked ? 1 : 0)
+                }
         }
         .overlay {
             if contrast == .increased { outline.strokeBorder(ink.opacity(0.8), lineWidth: 1) }
         }
     }
 
-    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: 28 * unit, style: .continuous) }
+    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius * unit, style: .continuous) }
 
     /// Only the shadow, cut out under the slab, so clouded crystal stays translucent.
     private var shadow: some View {
-        let tone = dark ? Color.black.opacity(0.8) : Prism.rgb(0x281C12).opacity(0.42)
-        return outline.fill(.black)
-            .shadow(color: tone, radius: dark ? 3 : 2.5, x: dark ? 0 : -1, y: dark ? 2 : 2.5)
+        outline.fill(.black)
+            .shadow(color: .black.opacity(dark ? 0.85 : 0.35), radius: (dark ? 3 : 0.5) * unit, y: (dark ? 2 : 1) * unit)
+            .shadow(color: .black.opacity(dark ? 0 : 0.20), radius: 8 * unit, y: 10 * unit)
             .overlay { outline.inset(by: 0.5).fill(.black).blendMode(.destinationOut) }
             .compositingGroup()
             .allowsHitTesting(false)
@@ -160,30 +212,62 @@ struct PrismCertificateCard: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     kind
-                    name(lines: 3).opacity(isTucked ? 0 : 1)
-                        .overlay(alignment: .topLeading) {
-                            // Beside the lens there is more room at the top of the card than lower down.
-                            name(lines: 1).frame(width: 182 * unit, alignment: .leading).opacity(isTucked ? 1 : 0)
-                        }
-                        .padding(.top, 4 * unit)
-                    Spacer(minLength: 2 * unit)
+                    name(lines: 2).padding(.top, 7 * unit)
+                }
+                .frame(width: 168 * unit, alignment: .leading)
+                .padding(.leading, 22 * unit)
+                .padding(.top, 21 * unit)
+                .opacity(isTucked ? 0 : 1)
+            }
+            .overlay(alignment: .topLeading) {
+                HStack(alignment: .firstTextBaseline, spacing: 12 * unit) {
+                    Text(face.name).font(wide(18)).tracking(-0.3 * unit).foregroundStyle(ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(face.daysLine).font(size(14, .medium)).monospacedDigit().foregroundStyle(face.state == .expiring && !isPale ? Self.soon : ink2)
+                        .fixedSize()
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 22 * unit)
+                .padding(.top, 12 * unit)
+                .opacity(isTucked ? 1 : 0)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let hex = face.fingerprint {
+                        FingerprintLines(hex: hex, engraved: true, color: ink.opacity(0.42))
+                            .frame(width: 104 * unit, height: 13 * unit)
+                            .padding(.bottom, 15 * unit)
+                    }
                     validity
                 }
-                .frame(width: 154 * unit, alignment: .leading)
                 .padding(.leading, 22 * unit)
-                .padding(.top, 20 * unit)
                 .padding(.bottom, 19 * unit)
+                .opacity(isTucked ? 0 : 1)
             }
-            .overlay {
-                figures
-                    .frame(width: 112 * unit, height: 148 * unit)
-                    .position(x: 265 * unit, y: 113 * unit)
+            .overlay(alignment: .bottomTrailing) {
+                if let serial = face.serial {
+                    Text("SN \(Self.short(serial))")
+                        .font(.system(size: 9.5 * unit, weight: .medium, design: .monospaced))
+                        .tracking(0.6 * unit)
+                        .foregroundStyle(ink3)
+                        .lineLimit(1)
+                        .padding(.trailing, 24 * unit)
+                        .padding(.bottom, 21 * unit)
+                        .opacity(isTucked ? 0 : 1)
+                }
             }
+            .overlay { lens(unit).position(x: Self.lens.x * unit, y: Self.lens.y * unit) }
+    }
+
+    /// A long serial number by its ends.
+    static func short(_ serial: String) -> String {
+        serial.count <= 10 ? serial : "\(serial.prefix(4))\u{2026}\(serial.suffix(4))"
     }
 
     private var stackedText: some View {
         VStack(alignment: .leading, spacing: Space.x2) {
             Color.clear.frame(height: 206 * unit)
+                .overlay(alignment: .top) { lens(unit).frame(height: 224 * unit) }
             kind
             name(lines: nil)
             if let days = face.days, face.state != .expired {
@@ -196,8 +280,10 @@ struct PrismCertificateCard: View {
     }
 
     private var kind: some View {
-        Text(signing == nil ? face.kind : "Sign with")
-            .font(size(13, .medium))
+        Text(face.kind)
+            .font(size(10.5, .semibold))
+            .tracking(1.3 * unit)
+            .textCase(.uppercase)
             .foregroundStyle(ink2)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -205,24 +291,23 @@ struct PrismCertificateCard: View {
 
     private func name(lines: Int?) -> some View {
         Text(face.name)
-            .font(size(20, .semibold).width(Prism.Typeface.wide))
-            .tracking(-0.35)
+            .font(wide(face.name.count > 22 ? 18 : 21))
+            .tracking(-0.45 * unit)
+            .lineSpacing(-1 * unit)
             .foregroundStyle(ink)
             .lineLimit(lines)
-            .minimumScaleFactor(stacked ? 1 : 0.6)
-            .fixedSize(horizontal: false, vertical: stacked)
-            .shadow(color: lit ? .clear : .white.opacity(0.65), radius: 0, y: 1)
+            .minimumScaleFactor(stacked ? 1 : 0.7)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var validity: some View {
-        VStack(alignment: .leading, spacing: 3 * unit) {
-            Text(signing == nil ? face.caption : face.daysLine).font(size(13, .medium)).foregroundStyle(captionInk)
-            if let signing {
-                if signing.canChange { Text("Change").font(size(17, .semibold)).tracking(-0.25).foregroundStyle(ink) }
-            } else if let expires = face.expires {
+        VStack(alignment: .leading, spacing: 4 * unit) {
+            Text(face.caption).font(size(9.5, .semibold)).tracking(1.2 * unit).textCase(.uppercase).foregroundStyle(ink2)
+            if let expires = face.expires {
                 Text(expires.formatted(.dateTime.month(.abbreviated).day().year()))
-                    .font(size(17, .semibold)).monospacedDigit().tracking(-0.25).foregroundStyle(ink)
-                    .shadow(color: lit ? .clear : .white.opacity(0.65), radius: 0, y: 1)
+                    .font(size(16, .semibold)).monospacedDigit().tracking(-0.2 * unit)
+                    .foregroundStyle(face.state == .expiring && !isPale ? Self.soon : ink)
             }
         }
         .lineLimit(1)
@@ -230,27 +315,21 @@ struct PrismCertificateCard: View {
     }
 
     @ViewBuilder
-    private var figures: some View {
+    private func lens(_ unit: CGFloat) -> some View {
         if let signing {
-            AppIconView(image: signing.icon, name: signing.name, size: 62 * unit)
+            AppIconView(image: signing.icon, name: signing.name, size: 60 * unit).shadow(color: .black.opacity(0.5), radius: 4 * unit, y: 2 * unit)
         } else if face.state == .expired {
-            Image(systemName: "xmark").font(size(26, .light)).foregroundStyle(ink.opacity(0.62))
-        } else {
-            VStack(spacing: 3 * unit) {
-                Text(face.days.map(String.init) ?? "–")
-                    .font(size(46, .light)).monospacedDigit().tracking(-2.2).numericTransition()
-                Text(face.days == 1 ? "day" : "days").font(size(12, .medium)).opacity(0.92)
-            }
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .shadow(color: lit ? .black.opacity(0.75) : .white.opacity(0.6), radius: lit ? 2 : 0, y: 1)
+            Image(systemName: "xmark").font(.system(size: 22 * unit, weight: .light)).foregroundStyle(ink.opacity(0.6)).opacity(isTucked ? 0 : 1)
         }
     }
 
     /// The drawing's sizes, scaled with the card and with Dynamic Type (capped: it has a fixed frame).
     private func size(_ points: CGFloat, _ weight: Font.Weight) -> Font {
-        .system(size: points * (stacked ? textScale : unit * min(textScale, 1.18)), weight: weight)
+        .system(size: points * (stacked ? textScale * max(1, 13 / points) : unit * min(textScale, 1.15)), weight: weight)
+    }
+
+    private func wide(_ points: CGFloat) -> Font {
+        .system(size: points * (stacked ? textScale : unit * min(textScale, 1.15)), weight: .semibold).width(Prism.Typeface.title)
     }
 }
 

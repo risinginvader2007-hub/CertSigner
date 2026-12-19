@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One signed app: its own cover, the days it has left, the certificate that gives them, and what can
-/// be done with it. The date decides which key leads.
+/// One signed app: the days it has left on its line, the certificate that gives them, and what can be done
+/// with it. The date decides which key leads.
 struct SignedAppDetailView: View {
     let appID: UUID
 
@@ -10,6 +10,7 @@ struct SignedAppDetailView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var toasts: ToastCenter
     @EnvironmentObject private var router: TabRouter
+    @EnvironmentObject private var importer: ImportCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -23,18 +24,14 @@ struct SignedAppDetailView: View {
 
     var body: some View {
         if let app {
-            PrismScreen(app.name, style: .cover) {
-                cover(app)
-            } content: {
-                content(app)
-            }
+            PrismScreen(app.name, style: .named) { content(app) }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     ShareLink(item: signedApps.ipaURL(for: app)) { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("Share IPA")
                     Menu {
                         Button { showInstall = true } label: { Label("Install", systemImage: "arrow.down.to.line") }
-                        Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.clockwise") }
+                        Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.trianglehead.2.clockwise") }
                         Button { copyBundleID(app) } label: { Label("Copy Bundle ID", systemImage: "doc.on.doc") }
                         Button(role: .destructive) { deleteNow(app) } label: { Label("Delete App", systemImage: "trash") }
                     } label: {
@@ -59,81 +56,108 @@ struct SignedAppDetailView: View {
         }
     }
 
-    private func cover(_ app: SignedApp) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
-                                                  : AnyLayout(HStackLayout(spacing: 14))
-        return CoverView(name: app.name, icon: signedApps.icons[app.id], layout: .app) {
-            layout {
-                AppIconView(image: signedApps.icons[app.id], name: app.name, size: 64)
-                CoverText(title: app.name, detail: "\(app.version), \(app.size.byteString)", role: app.name.count > 18 ? .name : .title)
-            }
-        }
-    }
-
     private func content(_ app: SignedApp) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            life(app).padding(.top, 30)
-            if let stops = app.expiresAt {
-                LifeChannel(signed: app.signedAt, stops: stops, urgent: app.needsAttention()).padding(.top, Space.x5)
-            }
-            keys(app).prismEdge().padding(.top, 26)
-            signedWith(app).padding(.top, Space.x5)
-            PrismGroup {
+            heading(app).padding(.top, Space.x1)
+            life(app).padding(.top, 18)
+            keys(app).padding(.top, 14)
+            signedWith(app).padding(.top, 26)
+            PrismGroup("Information") {
                 DetailRow("Bundle ID", app.bundleID, identifier: true)
-                if let signingLog {
-                    ShareLink(item: signingLog) {
-                        PrismRow("Share signing log") {
-                            Image(systemName: "square.and.arrow.up").foregroundStyle(Prism.ink2)
-                        }
-                    }
+                DetailRow("Signed", app.signedAt.formatted(date: .long, time: .shortened))
+                DetailRow("Size", app.size.byteString)
+            }
+            .padding(.top, 26)
+            PrismRows {
+                ShareLink(item: signedApps.ipaURL(for: app)) { PrismRow("Share IPA", systemImage: "square.and.arrow.up") }
                     .buttonStyle(RowPressStyle())
+                if let signingLog {
+                    ShareLink(item: signingLog) { PrismRow("Share Signing Log", systemImage: "doc.text") }
+                        .buttonStyle(RowPressStyle())
                 }
-                Button { deleteNow(app) } label: { PrismRow("Delete App", tint: Prism.bad) }
+            }
+            .padding(.top, 22)
+            PrismGroup(footer: "Removes the signed IPA from CertSigner. You can undo it for 5 seconds.") {
+                Button { deleteNow(app) } label: { PrismRow("Delete App", tint: Prism.signal, systemImage: "trash") }
                     .buttonStyle(RowPressStyle())
             }
-            .padding(.top, Space.x3)
+            .padding(.top, 22)
         }
     }
+
+    private func heading(_ app: SignedApp) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3)) : AnyLayout(HStackLayout(spacing: Space.x4))
+        return layout {
+            AppIconView(image: signedApps.icons[app.id], name: app.name, size: 72)
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text(app.name).prismText(.name).foregroundStyle(Prism.ink).lineLimit(3).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                Text("Version \(app.version) \u{00B7} \(app.size.byteString)").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func life(_ app: SignedApp) -> some View {
+        VStack(alignment: .leading, spacing: Space.x3) {
+            if app.isExpired() {
+                HStack(alignment: .lastTextBaseline) {
+                    Text("Stopped").prismText(.title).foregroundStyle(Prism.ink)
+                    Spacer(minLength: Space.x3)
+                    Text(app.expiresAt?.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) ?? "").prismText(.detail).foregroundStyle(Prism.ink2)
+                }
+            } else if let days = app.daysLeft(), let expires = app.expiresAt {
+                PrismReadout(figure: "\(days)", unit: "day", title: days == 1 ? "day left" : "days left",
+                             detail: "Opens until \(expires.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year()))",
+                             tone: app.needsAttention() ? .signal : .neutral)
+            } else {
+                Text("No stop date").prismText(.heading).foregroundStyle(Prism.ink)
+                Text("The certificate that signed this app didn\u{2019}t give one.").prismText(.detail).foregroundStyle(Prism.ink2)
+            }
+            if let stops = app.expiresAt { LifeLine(signed: app.signedAt, stops: stops).padding(.horizontal, -6) }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, Space.x4)
+        .padding(.bottom, Space.x2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .prismTile()
+    }
+
+    private var run: SigningTask? { queue.tasks.first { $0.source == .signed(appID) } }
 
     @ViewBuilder
-    private func life(_ app: SignedApp) -> some View {
-        if app.isExpired() {
-            PrismReadout(figure: "0", title: "days left", detail: "Stopped opening \(app.expiresAt?.longDate ?? "")", tone: .bad)
-        } else if let days = app.daysLeft(), let expires = app.expiresAt {
-            let urgent = app.needsAttention()
-            PrismReadout(figure: "\(days)", title: days == 1 ? "day left" : "days left",
-                         detail: urgent ? "Stops opening \(expires.formatted(.dateTime.weekday(.wide).month(.wide).day()))" : "Opens until \(expires.longDate)",
-                         tone: urgent ? .warn : .neutral)
-        } else {
-            PrismStatement("No expiry date", message: "The certificate that signed this app didn\u{2019}t give one.")
-        }
-    }
-
     private func keys(_ app: SignedApp) -> some View {
         let urgent = app.needsAttention()
         let install = Button { showInstall = true } label: { Label("Install", systemImage: "arrow.down.to.line") }
-        let again = Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.clockwise") }
-        return KeyPair {
-            if urgent { again.buttonStyle(.app(.primary)) } else { install.buttonStyle(.app(.primary)) }
-        } other: {
-            if urgent { install.buttonStyle(.app(.secondary)) } else { again.buttonStyle(.app(.secondary)) }
+        if let run {
+            KeyPair {
+                install.buttonStyle(.app(.primary))
+            } other: {
+                Button("Show Signing") { router.signing = SigningRun(id: run.id) }.buttonStyle(.app(.secondary))
+            }
+        } else {
+            let again = Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.trianglehead.2.clockwise") }
+            KeyPair {
+                if urgent { again.buttonStyle(.app(.primary)) } else { install.buttonStyle(.app(.primary)) }
+            } other: {
+                if urgent { install.buttonStyle(.app(.secondary)) } else { again.buttonStyle(.app(.secondary)) }
+            }
         }
     }
 
-    @ViewBuilder
     private func signedWith(_ app: SignedApp) -> some View {
-        let when = "Signed \(app.signedAt.formatted(date: .long, time: .shortened))"
-        if let certificate = certificates.certificates.first(where: { $0.id == app.certificateID }) {
-            NavigationLink {
-                CertificateDetailView(certificateID: certificate.id)
-            } label: {
-                CertificateRow(certificate, detail: when)
+        PrismGroup("Signed with") {
+            if let certificate = certificates.certificates.first(where: { $0.id == app.certificateID }) {
+                NavigationLink {
+                    CertificateDetailView(certificateID: certificate.id)
+                } label: {
+                    CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone, chipWidth: 96) { PrismChevron() }
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityHint("Opens the certificate")
+            } else {
+                // The certificate was removed since; the app keeps its name.
+                PrismRow(Certificate.friendlyName(app.certificateName), detail: "No longer in CertSigner")
             }
-            .buttonStyle(RowPressStyle())
-            .accessibilityHint("Opens the certificate")
-        } else {
-            // The certificate was removed since; the app keeps its name.
-            PrismRow(Certificate.friendlyName(app.certificateName), detail: when)
         }
     }
 
@@ -159,9 +183,8 @@ struct SignedAppDetailView: View {
     }
 
     private func resign(_ app: SignedApp) {
-        guard let active = certificates.active else {
-            toasts.show("Add a certificate first.", kind: .warning)
-            return
+        guard let active = certificates.active, active.canSign() else {
+            return importer.needCertificate(for: .resign(app.id), reason: certificates.active?.problemLine, hasAnother: !certificates.signable.isEmpty)
         }
         router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
         dismiss()

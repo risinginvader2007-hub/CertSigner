@@ -1,7 +1,7 @@
 import ImageIO
 import SwiftUI
 
-// What every screen about sources shares: an app's row and its Get key, remote pictures, the cover.
+// What every screen about sources shares: an app's row and its Get key, and remote pictures.
 
 // MARK: - App row
 
@@ -49,7 +49,7 @@ struct SourceAppRow: View {
     }
 }
 
-/// App rows with a hairline between them, built as they scroll into view.
+/// App rows on one tile, built as they scroll into view.
 struct SourceAppRows: View {
     let entries: [SourceEntry]
     var showsSource = false
@@ -59,22 +59,27 @@ struct SourceAppRows: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(entries) { entry in
                 SourceAppRow(repo: entry.repo, app: entry.app, showsSource: showsSource, highlight: highlight)
-                if entry.id != entries.last?.id { PrismHairline().padding(.leading, 57) }
+                    .padding(.horizontal, Prism.Metrics.inset)
+                    .overlay(alignment: .top) { if entry.id != entries.first?.id { PrismHairline() } }
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
+        .prismTile()
     }
 }
 
 // MARK: - Get
 
 /// Get: download, sign with the defaults, show the install prompt. While it downloads the same key
-/// shows how far it is and stops it. `version` nil = the latest.
+/// shows how far it is and stops it; once it is being signed the key leads there. `version` nil = the latest.
 struct GetButton: View {
     let repo: Repository
     let app: RepoApp
     var version: RepoVersion? = nil
     var kind: AppButtonStyle.Kind = .secondary
     var size: AppButtonStyle.Size = .compact
+    /// Says the version: "Get 1.4".
+    var saysVersion = false
 
     @EnvironmentObject private var store: RepositoryStore
     @EnvironmentObject private var importer: ImportCoordinator
@@ -105,7 +110,7 @@ struct GetButton: View {
                 .contentTransition(.opacity)
         }
         .buttonStyle(.app(kind, size: size))
-        .fixedSize()
+        .fixedSize(horizontal: size != .regular, vertical: true)
         .disabled(download.map(\.importing) ?? (reason != nil))
         .accessibilityLabel(spoken(download))
         .accessibilityHint(download == nil ? (reason ?? "") : "")
@@ -121,12 +126,12 @@ struct GetButton: View {
                 Text("Adding")
             } else {
                 HStack(spacing: 6) {
-                    Image(systemName: "stop.fill").imageScale(.small)
+                    Image(systemName: "stop.fill").imageScale(.small).foregroundStyle(Prism.ink2)
                     if let progress = download.progress { Text("\(Int(progress * 100))%").transaction { $0.animation = nil } }
                 }
             }
         } else {
-            Text("Get")
+            Text(saysVersion ? "Get \(build.version)" : "Get")
         }
     }
 
@@ -143,8 +148,8 @@ enum SourceActions {
     static func get(_ app: RepoApp, version: RepoVersion? = nil, from repo: Repository, signAndInstall: Bool,
                     store: RepositoryStore, importer: ImportCoordinator, library: LibraryStore,
                     toasts: ToastCenter, certificates: CertificateStore) {
-        if signAndInstall && certificates.certificates.isEmpty {
-            toasts.show("Add a certificate first.", kind: .warning)
+        if signAndInstall, certificates.signable.isEmpty {
+            toasts.show(certificates.active.map { "\($0.problemLine ?? "The default certificate can\u{2019}t sign"). Add another one first." } ?? "Add a certificate first.", kind: .warning)
             importer.showCertificateImport = true
             return
         }
@@ -319,40 +324,144 @@ struct RemoteIcon: View {
     }
 }
 
-/// A cover made from an icon that has to be fetched first.
-struct RemoteCover<Content: View>: View {
+/// A source: its own icon, or its initial in a well with a rim in its hue. Without a name: an address.
+struct SourceGlyph: View {
     let url: URL?
-    let name: String
-    var layout: CoverArt.Layout = .source
-    let heading: String?
-    var faded = false
-    private let content: Content
+    let name: String?
+    var size: CGFloat = 40
     @State private var image: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(url: URL?, name: String, layout: CoverArt.Layout = .source, heading: String? = nil, faded: Bool = false, @ViewBuilder content: () -> Content) {
+    init(url: URL?, name: String?, size: CGFloat = 40) {
         self.url = url
-        self.heading = heading
         self.name = name
-        self.layout = layout
-        self.faded = faded
-        self.content = content()
+        self.size = size
         _image = State(initialValue: url.flatMap { RemoteImageCache.shared.image(for: $0) })
     }
 
     var body: some View {
-        CoverView(name: name, icon: image, layout: layout, heading: heading, faded: faded) { content }
-            .task(id: url) { image = if let url { await RemoteImageCache.shared.icon(url) } else { nil } }
+        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if let name {
+                Text(name.first.map { String($0).uppercased() } ?? "?")
+                    .font(.system(size: size * 0.44, weight: .semibold).width(Prism.Typeface.title))
+                    .foregroundStyle(Prism.ink)
+            } else {
+                Image(systemName: "link").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(Prism.ink3)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .prismRecess(shape)
+        .overlay { if image == nil, let name { shape.strokeBorder(Color(hue: NameHue.hue(name), saturation: 0.55, brightness: 0.62).opacity(0.6), lineWidth: 1) } }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            let loaded = await RemoteImageCache.shared.icon(url)
+            guard !Task.isCancelled, loaded !== image else { return }
+            withAnimation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion)) { image = loaded }
+        }
+        .accessibilityHidden(true)
     }
+}
+
+/// The newest app: its icon over a field of its own colours, and its Get.
+struct NewestAppTile: View {
+    let entry: SourceEntry
+    @State private var image: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ entry: SourceEntry) {
+        self.entry = entry
+        _image = State(initialValue: entry.app.iconURL.flatMap { RemoteImageCache.shared.image(for: $0) })
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            NavigationLink { page } label: { field }.buttonStyle(.plain).accessibilityHidden(true)
+            AdaptiveRow(spacing: 14, alignment: .center) {
+                NavigationLink { page } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("New from \(entry.repo.name)\(date)").prismText(.rowDetail).foregroundStyle(Prism.ink2).lineLimit(2)
+                        Text("\(entry.app.name) \(entry.app.latest.version)").prismText(.heading).foregroundStyle(Prism.ink).lineLimit(2)
+                        if let line = entry.app.subtitle ?? entry.app.latest.notes?.firstLine {
+                            Text(line).prismText(.rowDetail).foregroundStyle(Prism.ink2).lineLimit(2)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                GetButton(repo: entry.repo, app: entry.app, kind: .primary, size: .medium)
+            }
+            .padding(.horizontal, Prism.Metrics.inset)
+            .padding(.vertical, 14)
+            .frame(minHeight: 84)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
+        .prismTile()
+        .task(id: entry.app.iconURL) {
+            guard let url = entry.app.iconURL else { image = nil; return }
+            let loaded = await RemoteImageCache.shared.icon(url)
+            guard !Task.isCancelled, loaded !== image else { return }
+            withAnimation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion)) { image = loaded }
+        }
+    }
+
+    private var page: some View { SourceAppDetailView(repoID: entry.repo.id, appID: entry.app.id) }
+    private var date: String { entry.app.latest.date.map { " \u{00B7} \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "" }
+
+    private var field: some View {
+        ZStack {
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    LinearGradient(colors: NameHue.tile(entry.app.name), startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 230)
+            .blur(radius: 34)
+            .saturation(1.15)
+            .opacity(0.9)
+            LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.22)], startPoint: .top, endPoint: .bottom)
+            AppIconView(image: image, name: entry.app.name, size: 92).shadow(color: .black.opacity(0.35), radius: 12, y: 10)
+        }
+        .frame(height: 150)
+        .clipped()
+        .contentShape(Rectangle())
+    }
+}
+
+/// Side by side, or stacked at accessibility sizes.
+struct AdaptiveRow<Content: View>: View {
+    var spacing: CGFloat = Space.x4
+    var alignment: VerticalAlignment = .bottom
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+                                                  : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
+extension String {
+    var firstLine: String? { split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } }
 }
 
 // MARK: - Search field
 
-/// The search field inside a page, under its cover.
+/// The search field inside a page.
 struct PrismSearchField: View {
     let prompt: String
     @Binding var text: String
     @FocusState private var focused: Bool
-    @Environment(\.prismAccent) private var accent
 
     var body: some View {
         HStack(spacing: 10) {
@@ -362,8 +471,6 @@ struct PrismSearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($focused)
-                .foregroundStyle(Prism.ink)
-                .tint(accent.fill)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Prism.ink2).frame(width: 44, height: 44)
@@ -373,30 +480,31 @@ struct PrismSearchField: View {
                 .accessibilityLabel("Clear")
             }
         }
-        .prismText(.body)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
-        .background(Capsule().fill(Prism.fill))
-        .contentShape(Capsule())
+        .prismField(focused: focused)
+        .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }
 }
 
-/// Grey rows while a list is on its way. They don't move: the cover or the bar above says it's loading.
+/// Empty rows while a list is on its way. They don't move: the bar above says it's loading.
 struct SourceRowsPlaceholder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(0..<4, id: \.self) { index in
-                HStack(spacing: 13) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Prism.fill).frame(width: 44, height: 44)
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Prism.recess).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 8) {
-                        Capsule().fill(Prism.fill).frame(width: [150, 118, 172, 134][index], height: 11)
-                        Capsule().fill(Prism.fill).frame(width: [98, 130, 84, 112][index], height: 9)
+                        Capsule().fill(Prism.recess).frame(width: [150, 118, 172, 134][index], height: 11)
+                        Capsule().fill(Prism.recess).frame(width: [98, 130, 84, 112][index], height: 9)
                     }
+                    Spacer(minLength: 0)
                 }
-                .frame(minHeight: 58)
+                .padding(.horizontal, Prism.Metrics.inset)
+                .frame(minHeight: 68)
+                .overlay(alignment: .top) { if index > 0 { PrismHairline() } }
             }
         }
+        .prismTile()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
     }

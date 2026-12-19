@@ -25,6 +25,7 @@ struct RootView: View {
     @EnvironmentObject private var certificateStore: CertificateStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var queue: SigningQueue
+    @EnvironmentObject private var signedApps: SignedAppsStore
     @AppStorage(SettingsKeys.appearance) private var appearance: AppearanceOption = .system
     /// The selected accent's id. Ids from before 2.0 still resolve.
     @AppStorage(SettingsKeys.accent) private var accent = Accent.defaultID
@@ -61,9 +62,27 @@ struct RootView: View {
                 if phase == .active { Task { await updates.checkIfDue() } }
             }
             .modifier(ToastHost(center: toasts))
-            .sheet(isPresented: $importer.showCertificateImport) {
+            .sheet(isPresented: $importer.showCertificateImport, onDismiss: carryOn) {
                 ImportCertificateView()
                     .sheetChrome()
+            }
+            .sheet(item: $importer.choice, onDismiss: carryOn) { choice in
+                CertificatePickerSheet(reason: choice.reason, selectedID: nil, onAdd: { importer.importInstead() }) { importer.chose($0) }
+                    .sheetChrome()
+            }
+            .sheet(item: $importer.picking) { pick in
+                DocumentPicker(
+                    contentTypes: [.item],
+                    onPick: { url in
+                        importer.picking = nil
+                        Task {
+                            await importer.importIPA(from: url, name: url.lastPathComponent, moveSource: true, quickSign: pick.quickSign,
+                                                     certificateID: pick.certificateID, library: library, toasts: toasts)
+                        }
+                    },
+                    onCancel: { importer.picking = nil }
+                )
+                .ignoresSafeArea()
             }
             .sheet(item: $importer.review) { request in
                 SignAppSheet(app: request.app, autoStart: request.quickSign, discardIfUnsigned: true,
@@ -111,6 +130,21 @@ struct RootView: View {
             do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
         }
         installing = queue.takeInstallOffer()
+    }
+
+    /// There is a certificate now for what was about to be signed. Every check runs as if it had been there
+    /// from the start.
+    private func carryOn() {
+        guard let (intent, certificateID) = importer.carryOn() else { return }
+        switch intent {
+        case .quickSign: importer.picking = IPAPick(quickSign: true, certificateID: certificateID)
+        case .resign(let id):
+            guard let app = signedApps.apps.first(where: { $0.id == id }) else { return }
+            router.follow(queue.enqueueResign(app, certificateID: certificateID), in: queue)
+        case .retry(let id):
+            if let first = queue.retry(id, with: certificateID).first { toasts.show(first.message, kind: .error) }
+            else if let task = queue.tasks.first(where: { $0.id == id }) { router.follow(task, in: queue) }
+        }
     }
 
     /// Certificate hand-off from the Get CertSigner page (certsigner://import#…).

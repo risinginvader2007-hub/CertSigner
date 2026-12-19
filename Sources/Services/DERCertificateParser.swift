@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Fields we read out of an X.509 certificate.
@@ -7,6 +8,10 @@ struct CertificateSummary: Codable, Equatable, Sendable {
     var organizationalUnit: String?
     var notBefore: Date?
     var notAfter: Date?
+    /// Upper-case hexadecimal, as the authority gave it.
+    var serial: String? = nil
+    /// SHA-1 of the whole certificate, lower-case: what the system and the portals identify it by.
+    var fingerprint: String? = nil
 }
 
 /// Minimal DER walker for X.509 certificates. Only reads what we display.
@@ -35,6 +40,11 @@ enum DERCertificateParser {
         let subject = fields[4]
 
         var summary = CertificateSummary()
+        if fields[0].tag == 0x02 {
+            let digits = bytes[fields[0].start..<fields[0].end].map { String(format: "%02X", $0) }.joined()
+            summary.serial = String(digits.drop { $0 == "0" })
+        }
+        summary.fingerprint = Insecure.SHA1.hash(data: der).map { String(format: "%02x", $0) }.joined()
         let times = children(in: bytes, of: validity)
         if times.count >= 2 {
             summary.notBefore = parseTime(bytes, times[0])

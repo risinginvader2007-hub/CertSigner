@@ -106,15 +106,10 @@ final class SigningQueueTests: XCTestCase {
         let apps = fixture.signedApps.apps
         XCTAssertEqual(apps.count, 1)
         let results = fixture.queue.results
-        let overlap = LibraryMotionRow.rows(tasks: [task], apps: apps, results: results,
-                                            hasSignedApps: true, attentionOnly: false, reduceMotion: false)
+        let overlap = LibraryMotionRow.rows(tasks: [task], apps: apps, results: results, reduceMotion: false)
         XCTAssertEqual(overlap.filter { $0.id == id }.count, 1)
-        let finished = LibraryMotionRow.rows(tasks: [], apps: apps, results: results,
-                                             hasSignedApps: true, attentionOnly: false, reduceMotion: false)
+        let finished = LibraryMotionRow.rows(tasks: [], apps: apps, results: results, reduceMotion: false)
         XCTAssertEqual(finished.map(\.id), [id])
-        let filtered = LibraryMotionRow.rows(tasks: [], apps: [], results: results,
-                                             hasSignedApps: true, attentionOnly: true, reduceMotion: false)
-        XCTAssertEqual(filtered.map(\.id), [.attention, .empty])
     }
 
     func testCertificateActivationAcceptsOnlyAChangedExistingIdentity() async throws {

@@ -18,7 +18,7 @@ struct InstallSettingsView: View {
                     Button { Task { await refresh() } } label: {
                         PrismRow(serverCertificates.backloop == nil ? "Download it" : "Update it") {
                             if serverCertificates.isRefreshing {
-                                StageCheck(state: .now).accessibilityLabel("Updating")
+                                PrismSpinner().accessibilityLabel("Updating")
                             } else {
                                 Image(systemName: "arrow.down").foregroundStyle(Prism.ink2).accessibilityHidden(true)
                             }
@@ -39,38 +39,40 @@ struct InstallSettingsView: View {
                             serverCertificates.removeCustom()
                             toasts.show("Your server certificate was removed", kind: .success)
                         } label: {
-                            PrismRow("Remove my certificate", tint: Prism.bad)
+                            PrismRow("Remove my certificate", tint: Prism.signal)
                         }
                         .buttonStyle(RowPressStyle())
                     }
                 }
                 PrismGroup("If iOS says \u{201C}Unable to Install\u{201D}") {
-                    PrismRow("This iPhone isn\u{2019}t in the profile", detail: "Check its UDID in Settings, Diagnostics.")
+                    PrismRow("This iPhone isn\u{2019}t in the profile", detail: "Check its UDID in Settings, This iPhone.")
                     PrismRow("The certificate was revoked or expired", detail: "Sign the app again with another one.")
                     PrismRow("Another team\u{2019}s copy is installed", detail: "Delete the app with the same bundle ID first.")
                     PrismRow("There isn\u{2019}t enough free storage")
                 }
             }
-            .padding(.top, Space.x5)
+            .padding(.top, Space.x2)
         }
     }
 
     private var methodChoice: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SlidingSegmentedControl(selection: $method, options: InstallMethod.allCases.map { .init(value: $0, title: $0.shortTitle) },
-                                    accessibilityTitle: "Install method")
-                .prismEdge()
-            Text(method.detail)
-                .prismText(.detail)
-                .foregroundStyle(Prism.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .id(method)
-                .transition(.opacity)
+        PrismGroup("Method", note: method.title) {
+            VStack(alignment: .leading, spacing: 10) {
+                SlidingSegmentedControl(selection: $method, options: InstallMethod.allCases.map { .init(value: $0, title: $0.shortTitle) },
+                                        accessibilityTitle: "Install method")
+                Text(method.detail)
+                    .prismText(.caption)
+                    .foregroundStyle(Prism.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .id(method)
+                    .transition(.opacity)
+            }
+            .padding(.vertical, 14)
             if method != .localHTTPS {
                 Toggle(isOn: $paleraFallback) {
                     SettingLabel("Fall back to Fully Local", "When api.palera.in doesn\u{2019}t answer, a server certificate is used instead.")
                 }
-                .frame(minHeight: 58)
+                .frame(minHeight: 66)
                 .transition(.opacity)
             }
         }
@@ -89,7 +91,7 @@ struct InstallSettingsView: View {
     private func serverRow(_ certificate: ServerCertificate) -> some View {
         let valid = certificate.isValid()
         return PrismRow(certificate.hostname, detail: certificate.notAfter.map { "\(valid ? "Until" : "Ended") \($0.longDate)" }) {
-            Text(valid ? "Valid" : "Expired").prismText(.row).foregroundStyle(valid ? Prism.ok : Prism.bad)
+            Text(valid ? "Valid" : "Expired").prismText(.detail).fontWeight(.medium).foregroundStyle(valid ? Prism.ok : Prism.signal)
         }
         .accessibilityElement(children: .combine)
     }
@@ -117,30 +119,26 @@ struct CustomServerCertificateView: View {
     var body: some View {
         PrismScreen("My certificate", style: .inline) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Hostname").prismText(.group).foregroundStyle(Prism.ink2).padding(.bottom, 6).accessibilityHidden(true)
-                TextField("install.example.com", text: $hostname)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .focused($focused)
-                    .prismField(focused: focused)
-                    .prismEdge()
-                    .accessibilityLabel("Hostname")
-                Text("It has to point to 127.0.0.1 and be covered by the certificate.")
-                    .prismText(.detail)
-                    .foregroundStyle(Prism.ink2)
-                    .padding(.top, Space.x2)
+                PrismFieldBlock("Hostname", message: "It has to point to 127.0.0.1 and be covered by the certificate.") {
+                    TextField("install.example.com", text: $hostname)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .focused($focused)
+                        .prismField(focused: focused)
+                        .accessibilityLabel("Hostname")
+                }
                 PrismGroup("Files", footer: "fullchain.pem and privkey.pem from your certificate tool, the key without a password. They stay on this iPhone.") {
                     fileRow("Certificate chain", name: certificatePEM == nil ? nil : certificateName, kind: .certificate)
                     fileRow("Private key", name: keyPEM == nil ? nil : keyName, kind: .key)
                 }
                 .padding(.top, 30)
-                if let errorMessage { PrismNote(text: errorMessage).padding(.top, Space.x4).transition(.opacity) }
+                if let errorMessage { PrismNote(text: errorMessage).onGround().padding(.top, Space.x4).transition(.opacity) }
             }
-            .padding(.top, Space.x5)
+            .padding(.top, Space.x2)
         }
         .scrollDismissesKeyboard(.interactively)
-        .prismBottomBar(on: Prism.groundFoot) {
+        .prismBottomBar(on: Prism.ground) {
             PrimaryButton(title: "Save Certificate") { save() }
                 .disabled(certificatePEM == nil || keyPEM == nil || hostname.isEmpty)
                 .refusal(shakes)
@@ -165,7 +163,7 @@ struct CustomServerCertificateView: View {
         } label: {
             PrismRow(title, detail: name) {
                 if name == nil {
-                    Text("Choose").prismText(.body).foregroundStyle(Prism.ink2)
+                    PrismValue(text: "Choose", opens: true)
                 } else {
                     Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Prism.ok).accessibilityLabel("Chosen")
                 }
@@ -177,7 +175,7 @@ struct CustomServerCertificateView: View {
     private func load(_ url: URL) {
         defer { try? FileManager.default.removeItem(at: url) }
         guard let text = try? String(contentsOf: url, encoding: .utf8), text.contains("-----BEGIN") else {
-            fail("\(url.lastPathComponent) isn't a PEM text file.")
+            fail("\(url.lastPathComponent) isn\u{2019}t a PEM text file.")
             return
         }
         errorMessage = nil

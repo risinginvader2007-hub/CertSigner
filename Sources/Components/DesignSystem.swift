@@ -7,68 +7,57 @@ import SwiftUI
 /// The frame of every scrolling screen.
 ///
 /// The title is content: it sits level with the system's glass buttons, wraps at large text sizes
-/// and scrolls away. The navigation bar then shows it small. A cover, when there is one, runs up
-/// behind the status bar and carries the title in its own ink.
-struct PrismScreen<Cover: View, Content: View>: View {
+/// and scrolls away. The navigation bar then shows it small.
+struct PrismScreen<Content: View>: View {
     enum TitleStyle {
         /// Root screens: the title is the page's own heading.
         case large
         /// Pushed pages: centred in the bar from the start.
         case inline
-        /// The cover names the page; the bar shows the title once the cover is gone.
-        case cover
+        /// The page names itself in its content; the bar says it once that has gone.
+        case named
         /// The system places the title, because it also places a search field around it.
         case system
     }
 
     let title: String
     var style: TitleStyle
-    var tone: PrismGround.Tone
     /// What the bar says while something opened in place has the screen. The page's own heading is away.
     var standIn: String?
-    private let cover: Cover
     private let position: Binding<ScrollPosition>?
     /// The heading has given way to the stand-in, and the bar says it once that is done.
     @State private var headingIsAway = false
     @State private var inBar: String?
     private let content: Content
 
-    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, standIn: String? = nil,
-         position: Binding<ScrollPosition>? = nil, @ViewBuilder cover: () -> Cover, @ViewBuilder content: () -> Content) {
+    init(_ title: String, style: TitleStyle = .large, standIn: String? = nil,
+         position: Binding<ScrollPosition>? = nil, @ViewBuilder content: () -> Content) {
         self.standIn = standIn
         self.position = position
         self.title = title
         self.style = style
-        self.tone = tone
-        self.cover = cover()
         self.content = content()
     }
-
-    private var hasCover: Bool { Cover.self != EmptyView.self }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if hasCover { cover }
-                VStack(alignment: .leading, spacing: 0) {
-                    if style == .large && !hasCover {
-                        PrismScreenTitle(title: title)
-                            .opacity(headingIsAway ? 0 : 1)
-                            .accessibilityHidden(standIn != nil)
-                            .padding(.bottom, Space.x5)
-                    }
-                    content
+                if style == .large {
+                    PrismScreenTitle(title: title)
+                        .opacity(headingIsAway ? 0 : 1)
+                        .accessibilityHidden(standIn != nil)
+                        .padding(.bottom, Space.x4)
                 }
-                .padding(.horizontal, Prism.Metrics.margin)
+                content
             }
+            .padding(.horizontal, Prism.Metrics.margin)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .modifier(Positioned(position: position))
-        .ignoresSafeArea(edges: hasCover ? .top : [])
         .onChange(of: standIn, initial: true) { _, new in swapTitles(new) }
-        .modifier(PrismChrome(title: title, standIn: inBar, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 150),
-                              hasCover: hasCover, systemTitle: style == .system, tone: tone))
+        .modifier(PrismChrome(title: title, standIn: inBar, shown: style == .inline || style == .system ? nil : (style == .large ? 34 : 96),
+                              systemTitle: style == .system))
     }
 }
 
@@ -103,9 +92,7 @@ struct PrismChrome: ViewModifier {
     var standIn: String?
     /// The bar shows the title after scrolling this far. `nil`: always.
     var shown: CGFloat?
-    var hasCover = false
     var systemTitle = false
-    var tone: PrismGround.Tone = .plain
     @Environment(\.prismAccent) private var accent
     @State private var passed = false
     /// The last stand-in, so it can leave as what it was.
@@ -123,16 +110,12 @@ struct PrismChrome: ViewModifier {
             // Room under the last row, beyond the tab bar the system already accounts for.
             .contentMargins(.bottom, Space.x6, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            // Over a cover the effect is only a grey veil; the cover is dark enough for the bar by itself.
-            .scrollEdgeEffectHidden(hasCover && !passed, for: .top)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > (shown ?? 0)
             } action: { _, new in
                 passed = new
             }
-            .background(PrismGround(tone: tone))
-            // Light status bar and bar controls while the dark cover is behind them.
-            .toolbarColorScheme(hasCover && !passed ? .dark : nil, for: .navigationBar)
+            .background(PrismGround())
             .navigationTitle(standIn ?? title)
             .onChange(of: standIn, initial: true) { _, new in if let new { lastStandIn = new } }
             .toolbarTitleDisplayMode(systemTitle ? .inlineLarge : .inline)
@@ -164,17 +147,9 @@ struct PrismChrome: ViewModifier {
     }
 }
 
-extension PrismScreen where Cover == EmptyView {
-    init(_ title: String, style: TitleStyle = .large, tone: PrismGround.Tone = .plain, standIn: String? = nil,
-         position: Binding<ScrollPosition>? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title, style: style, tone: tone, standIn: standIn, position: position, cover: { EmptyView() }, content: content)
-    }
-}
-
 /// A root screen's heading, level with the toolbar's buttons.
 struct PrismScreenTitle: View {
     let title: String
-    var ink: Color = Prism.ink
     /// Room kept free for the toolbar's buttons.
     var trailing: CGFloat = 120
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -197,31 +172,19 @@ struct PrismScreenTitle: View {
     private var heading: some View {
         Text(title)
             .prismText(.title)
-            .foregroundStyle(ink)
+            .foregroundStyle(Prism.ink)
             .minimumScaleFactor(0.7)
             .contentTransition(.opacity)
             .frame(minHeight: Prism.Metrics.minTarget, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// The same heading on a cover.
-struct PrismCoverTitle: View {
-    let title: String
-
-    var body: some View {
-        PrismScreenTitle(title: title, ink: Prism.coverInk)
-            .shadow(color: .black.opacity(0.28), radius: 1.5, y: 1)
+            .onGround()
     }
 }
 
 extension View {
     /// On every NavigationStack: the buttons in its bars are ink. Pages and sheets have the accent again.
     func prismBars() -> some View { tint(Prism.ink) }
-
-    /// Keys, fields and the certificate sit 4 pt further out than text.
-    func prismEdge() -> some View { padding(.horizontal, Prism.Metrics.edge - Prism.Metrics.margin) }
 }
 
 // MARK: - Fields
@@ -239,10 +202,9 @@ private struct PrismField: ViewModifier {
             .foregroundStyle(Prism.ink)
             .tint(accent.fill)
             .padding(.horizontal, Space.x4)
-            .frame(minHeight: 52)
-            .background(shape.fill(Prism.field))
-            .overlay(shape.strokeBorder(invalid ? Prism.bad : (focused ? accent.fill : Prism.fieldLine),
-                                        lineWidth: invalid ? 1.5 : (focused ? 1.75 : 0.5)))
+            .frame(minHeight: 54)
+            .prismTile(radius: Prism.Radius.field)
+            .overlay(shape.strokeBorder(invalid ? Prism.signal : Prism.ink, lineWidth: 1.5).opacity(invalid || focused ? 1 : 0))
             .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: focused)
             .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: invalid)
     }
@@ -252,6 +214,37 @@ extension View {
     /// Where something is typed. Wrap the field and whatever sits beside it.
     func prismField(focused: Bool, invalid: Bool = false) -> some View {
         modifier(PrismField(focused: focused, invalid: invalid))
+    }
+}
+
+/// A field with its name over it and, when there is one, a sentence about what was typed under it.
+struct PrismFieldBlock<Field: View>: View {
+    let label: String
+    var message: String?
+    var isError = false
+    @ViewBuilder var field: Field
+
+    init(_ label: String, message: String? = nil, isError: Bool = false, @ViewBuilder field: () -> Field) {
+        self.label = label
+        self.message = message
+        self.isError = isError
+        self.field = field()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).onGround().padding(.bottom, Space.x2)
+                .accessibilityHidden(true)
+            field
+            if let message {
+                Group {
+                    if isError { PrismNote(text: message) } else { Text(message).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true) }
+                }
+                .onGround()
+                .padding(.top, 10)
+                .transition(.opacity)
+            }
+        }
     }
 }
 
@@ -368,7 +361,7 @@ private struct EmptyStateEntrance: ViewModifier {
     }
 }
 
-/// Rounded clip while a delete plays; effectively no clip at rest (shadows and glows stay intact).
+/// Rounded clip while a delete plays; effectively no clip at rest (shadows stay intact).
 private struct DeleteClipShape: Shape {
     let active: Bool
     let cornerRadius: CGFloat
@@ -404,7 +397,7 @@ final class RowDeleteRequests: ObservableObject {
 // MARK: - Sticky keys
 
 extension EnvironmentValues {
-    /// What a tonal key stands on when the page scrolls under it, so no text shows through.
+    /// What an outlined key stands on when the page scrolls under it, so no text shows through.
     @Entry var prismKeyBacking: Color?
 }
 
@@ -412,14 +405,41 @@ extension View {
     /// Keys pinned under a scrolling sheet. The system keeps content clear of them.
     func prismBottomBar<Keys: View>(on surface: Color = Prism.sheet, @ViewBuilder keys: () -> Keys) -> some View {
         safeAreaBar(edge: .bottom) {
-            VStack(spacing: Space.x2) { keys() }
+            VStack(spacing: Space.x3) { keys() }
                 .environment(\.prismKeyBacking, surface)
-                .padding(.horizontal, Prism.Metrics.edge)
-                .padding(.top, Space.x2)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.top, Space.x3)
                 .padding(.bottom, Space.x3)
         }
     }
 
     /// A sheet's own surface.
     func prismSheetSurface() -> some View { presentationBackground(Prism.sheet) }
+}
+
+// MARK: - Rows of a list
+
+extension View {
+    /// A row of an inset grouped list, in its tile.
+    func prismTileRow() -> some View {
+        listRowBackground(Prism.tile)
+            .listRowSeparatorTint(Prism.line)
+            .listRowInsets(EdgeInsets(top: 0, leading: Prism.Metrics.inset, bottom: 0, trailing: Prism.Metrics.inset))
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+
+    /// A row that stands on the page itself.
+    func prismClearRow() -> some View {
+        listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
+    }
+
+    /// A list whose groups are tiles at the page's margin. Rows that are swiped need a list.
+    func prismList() -> some View {
+        listStyle(.insetGrouped)
+            .listSectionMargins(.horizontal, Prism.Metrics.margin)
+            .listSectionSpacing(26)
+            .environment(\.defaultMinListRowHeight, 0)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .scrollContentBackground(.hidden)
+    }
 }

@@ -1,106 +1,15 @@
 import SwiftUI
 
-// What a line in Library can be: a job that is running, waiting or stopped, and a signed app.
-
-// MARK: - Timeline
-
-/// Where a row stands on the timeline, and what is cut into the channel beside it.
-struct TimelineMark: Equatable {
-    /// The day an app stops opening. Only the first app of a day carries it.
-    var day: Date?
-    var isToday = false
-    var isFirst = false
-    var isLast = false
-    /// The stretch between today and the last day that needs attention is amber.
-    var amber = Amber.none
-    var tone: PrismTone = .neutral
-
-    enum Amber: Equatable { case none, through, untilNotch }
-}
-
-/// One row's stretch of the recessed channel, with its notch and its date.
-struct TimelineRail: View {
-    let mark: TimelineMark
-    @Environment(\.colorScheme) private var scheme
-
-    /// The notch sits level with the app's name.
-    static let notch: CGFloat = 22
-    /// Rows start here, counted from the screen's edge.
-    static let inset: CGFloat = 80
-    private static let x: CGFloat = 57
-
-    private var dark: Bool { scheme == .dark }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            channel
-            if mark.isToday { tick(width: 7, height: 3.5, opacity: 1).offset(x: Self.x, y: 10 - 1.75) }
-            if let day = mark.day {
-                tick(width: 4, height: 1.5, opacity: 0.6).offset(x: Self.x + 1.5, y: Self.notch - 0.75)
-                date(day)
-            }
-        }
-        .frame(width: Self.inset, alignment: .topLeading)
-        .frame(maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityHidden(true)
-    }
-
-    /// The cut of the channel: dark where the light can't reach, a bright far edge.
-    static func recess(dark: Bool, from start: UnitPoint, to end: UnitPoint) -> LinearGradient {
-        LinearGradient(stops: dark
-            ? [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.34), location: 0.45),
-               .init(color: .black.opacity(0.28), location: 0.86), .init(color: .white.opacity(0.10), location: 1)]
-            : [.init(color: Prism.rgb(0x362E26).opacity(0.30), location: 0), .init(color: Prism.rgb(0x362E26).opacity(0.11), location: 0.42),
-               .init(color: Prism.rgb(0x362E26).opacity(0.08), location: 0.84), .init(color: .white.opacity(0.9), location: 1)],
-            startPoint: start, endPoint: end)
-    }
-
-    private var channel: some View {
-        let top: CGFloat = mark.isFirst ? 3.5 : 0, bottom: CGFloat = mark.isLast ? 3.5 : 0
-        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top)
-            .fill(Self.recess(dark: dark, from: .leading, to: .trailing))
-            .frame(width: 7)
-            .overlay(alignment: .top) { amber }
-            .offset(x: Self.x)
-            .padding(.top, mark.isFirst ? 2 : 0)
-            .padding(.bottom, mark.isLast ? 8 : 0)
-    }
-
-    @ViewBuilder
-    private var amber: some View {
-        switch mark.amber {
-        case .none: EmptyView()
-        case .through: Prism.warn.frame(width: 3)
-        case .untilNotch: Prism.warn.frame(width: 3, height: Self.notch)
-        }
-    }
-
-    private func tick(width: CGFloat, height: CGFloat, opacity: Double) -> some View {
-        Capsule().fill(Prism.ink.opacity(opacity)).frame(width: width, height: height)
-    }
-
-    private func date(_ day: Date) -> some View {
-        VStack(alignment: .leading, spacing: -3) {
-            Text(day.formatted(.dateTime.day())).prismFigure(30)
-            Text(day.formatted(.dateTime.month(.abbreviated))).font(.system(size: 13, weight: .medium)).foregroundStyle(Prism.ink2)
-        }
-        .foregroundStyle(mark.tone == .warn || mark.tone == .bad ? mark.tone.color : Prism.ink)
-        .lineLimit(1)
-        .fixedSize()
-        .frame(width: 34, alignment: .leading)
-        .padding(.leading, Prism.Metrics.margin)
-        .padding(.top, 2)
-    }
-}
-
-/// One app's life on the same channel, lying down: signed at one end, the day it stops opening at the
-/// other, and today's mark between them. What is left is amber when it needs attention.
-struct LifeChannel: View {
+/// One app's life as a line: signed at one end, today's light, and what is left until it stops opening.
+/// The same drawing as its lane in Library.
+struct LifeLine: View {
     let signed: Date
     let stops: Date
-    var urgent = false
+    /// What happened at its start: an app is signed, a certificate is issued.
+    var start = "Signed"
+    var isCertificate = false
     var now = Date()
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.prismAccent) private var accent
 
     /// How much of the life has passed, 0 … 1.
     static func passed(signed: Date, stops: Date, now: Date) -> Double {
@@ -109,59 +18,70 @@ struct LifeChannel: View {
         return min(1, max(0, now.timeIntervalSince(signed) / span))
     }
 
+    /// Where its end and today stand. A life that is over ends before today.
+    static func places(signed: Date, stops: Date, now: Date) -> (end: Double, today: Double) {
+        guard now > stops else { return (1, passed(signed: signed, stops: stops, now: now)) }
+        return (passed(signed: signed, stops: now, now: stops), 1)
+    }
+
     var body: some View {
-        let passed = Self.passed(signed: signed, stops: stops, now: now)
-        VStack(spacing: Space.x2) {
-            GeometryReader { proxy in
-                let width = proxy.size.width, today = 3.5 + (width - 7) * passed
-                ZStack(alignment: .topLeading) {
-                    Capsule().fill(TimelineRail.recess(dark: scheme == .dark, from: .top, to: .bottom))
-                    if urgent, passed < 1 {
-                        Prism.warn.frame(width: max(0, width - today), height: 3).offset(x: today)
-                    }
-                }
-                .clipShape(Capsule())
-                Capsule().fill(Prism.ink).frame(width: 3.5, height: 15).offset(x: today - 1.75, y: -4)
+        let places = Self.places(signed: signed, stops: stops, now: now), over = now > stops
+        let soon: Bool = if case .expiringSoon = CertificateStatus.evaluate(expiration: stops, now: now) { true } else { false }
+        Canvas { context, size in
+            let y: CGFloat = 20, span = size.width - 12, today = 6 + span * places.today, end = 6 + span * places.end
+            let lit = GraphicsContext.Shading.color(soon ? Prism.signal : Prism.ink), unlit = GraphicsContext.Shading.color(Prism.unlit)
+            context.fill(Path(CGRect(x: 6, y: y - 0.6, width: max(0, min(today, end) - 6), height: 1.25)), with: unlit)
+            context.fill(Path(CGRect(x: 6, y: y - 4, width: 1.25, height: 8)), with: unlit)
+            if over {
+                var cross = Path()
+                cross.move(to: CGPoint(x: end - 3.5, y: y - 3.5))
+                cross.addLine(to: CGPoint(x: end + 3.5, y: y + 3.5))
+                cross.move(to: CGPoint(x: end + 3.5, y: y - 3.5))
+                cross.addLine(to: CGPoint(x: end - 3.5, y: y + 3.5))
+                context.stroke(cross, with: .color(Prism.ink3), lineWidth: 1.6)
+            } else {
+                context.fill(Path(CGRect(x: today, y: y - 1.5, width: max(0, end - today), height: 3)), with: lit)
+                context.fill(Path(CGRect(x: end - 2, y: y - 6, width: 2, height: 12)), with: lit)
             }
-            .frame(height: 7)
-            HStack {
-                Text("Signed \(signed.shortDate)")
-                Spacer(minLength: Space.x3)
-                Text(stops.shortDate)
+            context.fill(Path(ellipseIn: CGRect(x: today - 5.5, y: y - 5.5, width: 11, height: 11)), with: .color(Prism.tile))
+            context.fill(Path(ellipseIn: CGRect(x: today - 3.5, y: y - 3.5, width: 7, height: 7)), with: .color(accent.fill))
+            func label(_ text: String, _ size: CGFloat, _ weight: Font.Weight, _ color: Color, at point: CGPoint, anchor: UnitPoint) {
+                context.draw(Text(text).font(.system(size: size, weight: weight)).foregroundStyle(color), at: point, anchor: anchor)
             }
-            .prismText(.detail)
-            .monospacedDigit()
-            .foregroundStyle(Prism.ink2)
+            label("Today", 11, .semibold, Prism.ink, at: CGPoint(x: min(size.width - 18, max(18, today)), y: y - 7), anchor: .bottom)
+            let day = Date.FormatStyle().month(.abbreviated).day()
+            label("\(start) \(signed.formatted(isCertificate ? day.year() : day))", 12, .medium, Prism.ink2, at: CGPoint(x: 6, y: y + 10), anchor: .topLeading)
+            if !over {
+                label(stops.formatted(isCertificate ? day.year() : day.weekday(.abbreviated)), 12, .medium, Prism.ink2, at: CGPoint(x: size.width - 6, y: y + 10), anchor: .topTrailing)
+            }
         }
-        // The days left and both dates are read out beside it.
-        .accessibilityHidden(true)
+        .frame(height: 48)
+        .accessibilityElement()
+        .accessibilityLabel("\(start) \(signed.longDate). \(isCertificate ? (over ? "Expired" : "Expires") : (over ? "Stopped opening" : "Stops opening")) \(stops.longDate)")
+    }
+}
+
+extension SignedApp {
+    /// "6 days left", "Stops opening today", "Stopped opening Dec 2"
+    func stopLine(now: Date = Date()) -> String {
+        guard let expiresAt else { return "No stop date" }
+        if expiresAt <= now { return "Stopped opening \(expiresAt.formatted(.dateTime.month(.abbreviated).day()))" }
+        if Calendar.current.isDate(expiresAt, inSameDayAs: now) { return "Stops opening today" }
+        return lifeLine(now: now)
     }
 }
 
 // MARK: - A signing job
 
+/// A run that is waiting, working or stopped, on Home and in Library: the instrument, small. A tap shows it.
 struct SigningTaskRow: View {
-    let task: SigningTask
-    let job: SigningJob?
-    let icon: UIImage?
-    let onLog: () -> Void
-
-    var body: some View {
-        if let job {
-            LiveSigningRow(task: task, job: job, icon: icon, onLog: onLog)
-        } else {
-            SigningRowContent(task: task, icon: icon, step: nil, progress: nil, onLog: onLog)
-        }
-    }
-}
-
-/// A run that is waiting, working or stopped, in Library and on Home. A tap shows it.
-struct SigningTaskButton: View {
     let task: SigningTask
     @EnvironmentObject private var queue: SigningQueue
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var signedApps: SignedAppsStore
     @EnvironmentObject private var router: TabRouter
+    @EnvironmentObject private var toasts: ToastCenter
+    @State private var choosingCertificate = false
 
     private var icon: UIImage? {
         switch task.source {
@@ -172,10 +92,53 @@ struct SigningTaskButton: View {
 
     var body: some View {
         Button { router.signing = SigningRun(id: task.id) } label: {
-            SigningTaskRow(task: task, job: queue.jobs[task.id], icon: icon) { router.signing = SigningRun(id: task.id) }
+            if let job = queue.jobs[task.id] {
+                LiveSigningRow(task: task, job: job, icon: icon)
+            } else {
+                SigningRowContent(task: task, icon: icon, step: nil, state: InstrumentState(phase: task.status == .failed ? .stopped : .waiting))
+            }
         }
         .buttonStyle(RowPressStyle())
         .accessibilityHint("Shows this run")
+        .contextMenu { if task.status != .running { actions } }
+        .accessibilityActions { if task.status != .running { actions } }
+        .sheet(isPresented: $choosingCertificate) {
+            CertificatePickerSheet(reason: "Choose one to sign it again. The default doesn\u{2019}t change.", selectedID: nil) { id in
+                if let first = queue.retry(task.id, with: id).first { toasts.show(first.message, kind: .error) }
+            }
+            .sheetChrome()
+        }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if task.status == .failed {
+            // A job whose certificate is gone never retries with another one on its own: it is chosen, and
+            // the checks run again.
+            if queue.needsCertificate(task) {
+                Button { choosingCertificate = true } label: { Label("Choose Certificate", systemImage: "person.text.rectangle") }
+            } else {
+                Button { queue.retry(task.id) } label: { Label("Try Again", systemImage: "arrow.clockwise") }
+            }
+        }
+        Button(role: .destructive) {
+            withAnimation(PrismMotion.animation(.listEdit)) { queue.remove(task.id) }
+        } label: {
+            Label("Remove", systemImage: "trash")
+        }
+    }
+}
+
+/// The same row as a tile of its own.
+struct SigningTaskTile: View {
+    let task: SigningTask
+
+    var body: some View {
+        SigningTaskRow(task: task)
+            .padding(.leading, Space.x3)
+            .padding(.trailing, Prism.Metrics.inset)
+            .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
+            .prismTile()
     }
 }
 
@@ -183,209 +146,109 @@ private struct LiveSigningRow: View {
     let task: SigningTask
     @ObservedObject var job: SigningJob
     let icon: UIImage?
-    let onLog: () -> Void
 
-    var body: some View {
-        SigningRowContent(task: task, icon: icon, step: job.step, progress: job.isProgressEstimated ? nil : job.progress, onLog: onLog)
-    }
+    var body: some View { SigningRowContent(task: task, icon: icon, step: job.step, state: InstrumentState(job: job)) }
 }
 
 private struct SigningRowContent: View {
     let task: SigningTask
     let icon: UIImage?
     let step: SigningStep?
-    /// `nil` while nothing is being measured.
-    let progress: Double?
-    let onLog: () -> Void
+    let state: InstrumentState
 
-    @EnvironmentObject private var queue: SigningQueue
-    @EnvironmentObject private var toasts: ToastCenter
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var choosingCertificate = false
-
-    private var failed: Bool { task.status == .failed }
-
-    private var status: String {
+    private var title: String {
         switch task.status {
-        case .failed: return task.errorMessage ?? "Signing stopped"
-        case .queued:
-            guard let ahead = queue.tasks.first(where: { $0.status == .running }) else { return "Waiting" }
-            return "Waiting for \(ahead.name)"
-        case .running: return step?.line ?? "Starting"
+        case .failed: return "Stopped \(task.name)"
+        case .queued: return "Waiting: \(task.name)"
+        case .running: return "Signing \(task.name)"
+        }
+    }
+
+    private var detail: String {
+        switch task.status {
+        case .failed: return "Couldn\u{2019}t be signed \u{00B7} tap for details"
+        case .queued: return "Starts when the app before it is done"
+        case .running:
+            guard let step else { return "Starting" }
+            return "\(step.sentence) \u{00B7} step \(step.rawValue + 1) of \(SigningStep.allCases.count)"
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            AppRow(task.name, detail: Text(status).foregroundStyle(failed ? Prism.bad : Prism.ink2)) { side in
-                AppIconView(image: icon, name: task.name, size: side)
-            } trailing: {
-                if failed {
-                    // A job whose certificate is gone never retries with another one on its own:
-                    // the user picks it and the checks run again.
-                    let missing = queue.needsCertificate(task)
-                    Button(missing ? "Choose" : "Retry") {
-                        if missing { choosingCertificate = true } else { queue.retry(task.id) }
-                    }
-                    .buttonStyle(.app(.secondary, size: .compact))
-                    .accessibilityLabel(missing ? "Choose a certificate for \(task.name)" : "Retry \(task.name)")
-                } else if task.status == .running, let progress {
-                    Text(progress.formatted(.percent.precision(.fractionLength(0))))
-                        .prismFigure(30)
-                        .foregroundStyle(Prism.ink)
-                        .numericTransition()
-                }
+        HStack(spacing: 14) {
+            SigningInstrument(state: state, icon: icon, name: task.name, size: 52).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).prismText(.row).foregroundStyle(Prism.ink).lineLimit(2)
+                Text(detail).prismText(.rowDetail).monospacedDigit().foregroundStyle(task.status == .failed ? Prism.signal : Prism.ink2).lineLimit(2)
             }
-            if failed {
-                HStack(spacing: Space.x5) {
-                    Button("Show Log", action: onLog).buttonStyle(.app(.text))
-                    Button("Remove") { withAnimation(PrismMotion.animation(.listEdit)) { queue.remove(task.id) } }
-                        .buttonStyle(.app(.destructiveText))
-                }
-                // Under the words, not under the icon.
-                .padding(.leading, typeSize.isAccessibilitySize ? 0 : AppRow<EmptyView>.side(.regular) + 13)
-            }
-            if task.status == .running {
-                if let progress { ProgressBar(progress: progress) } else { PrismWaitingBar() }
-            }
+            Spacer(minLength: 0)
+            PrismChevron()
         }
-        .padding(.bottom, task.status == .running ? Space.x3 : 0)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(task.name), \(status)")
-        .sheet(isPresented: $choosingCertificate) {
-            CertificatePickerSheet(title: "Certificate for \(task.name)", selectedID: nil) { id in
-                if let first = queue.retry(task.id, with: id).first { toasts.show(first.message, kind: .error) }
-            }
-            .sheetChrome()
-        }
-    }
-}
-
-extension SigningStep {
-    /// "Packaging, last of 4 steps"
-    var line: String {
-        rawValue == SigningStep.allCases.count - 1
-            ? "\(title), last of \(SigningStep.allCases.count) steps"
-            : "\(title), step \(rawValue + 1) of \(SigningStep.allCases.count)"
+        .padding(.vertical, Space.x3)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - A signed app
 
-/// One signed app. The first one to stop opening is larger and carries its two keys; in a long
-/// library every row gets smaller. Install, Re-sign and Share stay a swipe or a long press away.
+/// One signed app. Its stop date is in the heading over it, or in its own line when the list isn't in
+/// that order. Install, Re-sign and Share stay a swipe or a long press away.
 struct SignedAppListRow: View {
-    enum Style { case lead, regular, dense }
-    enum Value { case none, daysLeft, dateSigned }
-
     let app: SignedApp
     let icon: UIImage?
     let fileURL: URL
-    var style: Style = .regular
-    var value: Value = .none
+    /// Says how long it opens by itself: no heading does.
+    var saysLife = false
+    /// The run that is signing it again.
+    var run: SigningTask?
     let onOpen: () -> Void
     let onInstall: () -> Void
     let onResign: () -> Void
+    let onShowRun: () -> Void
     /// The icon opens into the app's page.
     var zoom: Namespace.ID?
-    /// The only app there is: its days are the page.
-    var isAlone = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var expired: Bool { app.isExpired() }
-
-    private var detail: Text {
-        let life = Text(app.lifeLine())
-        if isAlone { return Text("\(app.version), \(app.size.byteString)") }
-        if expired { return life }
-        if app.needsAttention() {
-            let line = style == .lead ? "Stops opening \(app.daysLeft() == 0 ? "today" : "in \(app.lifeLine().replacingOccurrences(of: " left", with: ""))")" : app.lifeLine()
-            return Text(line).foregroundStyle(Prism.warn).fontWeight(.medium)
-        }
-        if style == .lead || typeSize.isAccessibilitySize { return life }
-        return Text(style == .dense ? app.version : "\(app.version), \(app.size.byteString)")
-    }
-
-    private var size: AppRow<AnyView>.Size {
-        switch style {
-        case .lead: return .lead
-        case .regular: return .regular
-        case .dense: return .dense
-        }
+    private var detail: String {
+        let life = app.stopLine()
+        if typeSize.isAccessibilitySize { return life }
+        return "\(app.version) \u{00B7} \(saysLife ? life : app.size.byteString)"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: Space.x3) {
-                Button(action: onOpen) {
-                    AppRow(app.name, detail: detail, size: size, faded: expired) { side in
-                        let art = AppIconView(image: icon, name: app.name, size: side)
-                        if let zoom {
-                            art.prismZoomSource(.appIcon(app.id), side: side, namespace: zoom, enabled: true)
-                        } else {
-                            art
-                        }
-                    } trailing: {
-                        AnyView(trailingValue)
-                    }
-                }
-                .buttonStyle(RowPressStyle())
-                .accessibilityHint("Opens the app\u{2019}s page")
-                .accessibilityAction(named: "Install", onInstall)
-                .accessibilityAction(named: "Re-sign", onResign)
-                if expired && style != .lead {
-                    Button("Re-sign", action: onResign)
-                        .buttonStyle(.app(.secondary, size: .compact))
-                        .accessibilityLabel("Re-sign \(app.name)")
+        let attention = app.needsAttention(), expired = app.isExpired()
+        HStack(spacing: Space.x3) {
+            Button(action: onOpen) {
+                AppRow(app.name, detail: Text(detail), detailInk: saysLife && attention ? Prism.signal : Prism.ink2, faded: expired) { side in
+                    let art = AppIconView(image: icon, name: app.name, size: side)
+                    if let zoom { art.prismZoomSource(.appIcon(app.id), side: side, namespace: zoom, enabled: true) } else { art }
+                } trailing: {
+                    if run == nil && !attention { PrismChevron() }
                 }
             }
-            if isAlone, let days = app.daysLeft(), let end = app.expiresAt {
-                Button(action: onOpen) {
-                    PrismReadout(figure: "\(days)", title: days == 1 ? "day left" : "days left",
-                                 detail: app.needsAttention() ? "Stops opening \(end.longDate)" : "Opens until \(end.longDate)",
-                                 tone: app.needsAttention() ? .warn : .neutral, size: 104)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(RowPressStyle())
-                .padding(.top, Space.x4)
-                .padding(.bottom, Space.x3)
-                .accessibilityHint("Opens the app\u{2019}s page")
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel("\(app.name), version \(app.version), \(app.stopLine())")
+            .accessibilityHint("Opens the app\u{2019}s page")
+            .accessibilityAction(named: "Install", onInstall)
+            .accessibilityAction(named: "Re-sign", onResign)
+            if let run {
+                Button(run.status == .failed ? "Stopped" : run.status == .queued ? "Waiting" : "Signing", action: onShowRun)
+                    .buttonStyle(.app(.secondary, size: .compact))
+                    .fixedSize()
+                    .accessibilityLabel("Show the signing of \(app.name)")
+            } else if attention {
+                Button("Re-sign", action: onResign)
+                    .buttonStyle(.app(.secondary, size: .compact))
+                    .fixedSize()
+                    .accessibilityLabel("Re-sign \(app.name)")
             }
-            if style == .lead { keys.padding(.bottom, Space.x3) }
         }
         .contextMenu {
             Button(action: onInstall) { Label("Install", systemImage: "arrow.down.to.line") }
-            Button(action: onResign) { Label("Re-sign", systemImage: "arrow.clockwise") }
+            Button(action: onResign) { Label("Re-sign", systemImage: "arrow.trianglehead.2.clockwise") }
             ShareLink(item: fileURL) { Label("Share IPA", systemImage: "square.and.arrow.up") }
-        }
-    }
-
-    @ViewBuilder
-    private var trailingValue: some View {
-        switch value {
-        case .none: EmptyView()
-        case .dateSigned:
-            Text(app.signedAt.recentText()).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
-        case .daysLeft:
-            if !expired, let days = app.daysLeft() {
-                Text("\(days)")
-                    .prismFigure(25)
-                    .foregroundStyle(app.needsAttention() ? Prism.warn : Prism.ink)
-                    .accessibilityLabel("\(days) days left")
-            }
-        }
-    }
-
-    /// The date decides which key leads.
-    @ViewBuilder
-    private var keys: some View {
-        let urgent = app.needsAttention()
-        KeyPair(weights: urgent ? (1.3, 1) : (1, 1)) {
-            Button(urgent ? "Re-sign" : "Install", action: urgent ? onResign : onInstall).buttonStyle(.app(.primary, size: .medium))
-        } other: {
-            Button(urgent ? "Install" : "Re-sign", action: urgent ? onInstall : onResign).buttonStyle(.app(.secondary, size: .medium))
         }
     }
 }
@@ -398,6 +261,8 @@ struct LibraryFilterSheet: View {
     @Binding var certificateFilter: UUID?
     let certificates: [(id: UUID, name: String)]
     let isFiltering: Bool
+    /// "Showing 3 of 7 apps."
+    let shown: String
     let onClear: () -> Void
 
     @EnvironmentObject private var store: CertificateStore
@@ -406,47 +271,43 @@ struct LibraryFilterSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x5) {
-                Text("Sort and filter")
-                    .prismText(.heading)
-                    .foregroundStyle(Prism.ink)
-                    .accessibilityAddTraits(.isHeader)
-                labelled("Sort by") {
-                    SlidingSegmentedControl(selection: $sort, options: [SignedSort.expiry, .name, .date].map { .init(value: $0, title: $0.title) },
-                                            accessibilityTitle: "Sort by")
-                }
-                labelled("Show") {
-                    SlidingSegmentedControl(selection: $statusFilter, options: StatusFilter.allCases.map { .init(value: $0, title: $0.title) },
-                                            accessibilityTitle: "Show")
-                }
-                if !certificates.isEmpty {
-                    PrismGroup("Certificate") {
-                        row(nil, name: "All certificates")
-                        ForEach(certificates, id: \.id) { row($0.id, name: $0.name) }
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    labelled("Sort by") {
+                        SlidingSegmentedControl(selection: $sort, options: [SignedSort.date, .name, .expiry].map { .init(value: $0, title: $0.title) },
+                                                accessibilityTitle: "Sort by")
+                    }
+                    labelled("Status") {
+                        SlidingSegmentedControl(selection: $statusFilter, options: StatusFilter.allCases.map { .init(value: $0, title: $0.title) },
+                                                accessibilityTitle: "Status")
+                    }
+                    if !certificates.isEmpty {
+                        PrismGroup("Certificate", footer: shown) {
+                            row(nil, name: "All Certificates")
+                            ForEach(certificates, id: \.id) { row($0.id, name: $0.name) }
+                        }
                     }
                 }
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.vertical, Space.x3)
             }
-            .padding(.horizontal, Space.x6)
-            .padding(.top, Space.x8)
-            .padding(.bottom, Space.x5)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .prismBottomBar {
-            KeyPair {
-                Button("Done") { dismiss() }.buttonStyle(.app(.primary))
-            } other: {
-                Button("Clear Filters") { onClear() }.buttonStyle(.app(.secondary)).disabled(!isFiltering)
+            .navigationTitle("Sort and Filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Clear") { onClear() }.disabled(!isFiltering) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .prismBars()
         .prismSheetSurface()
         .presentationDetents([.medium, .large])
     }
 
     private func labelled<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).prismText(.group).foregroundStyle(Prism.ink2).accessibilityHidden(true)
-            content().padding(.horizontal, -4)
+        VStack(alignment: .leading, spacing: 0) {
+            PrismGroupTitle(title)
+            content()
         }
     }
 

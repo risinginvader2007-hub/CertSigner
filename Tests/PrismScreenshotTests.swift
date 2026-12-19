@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import CertSigner
 
-/// Renders every screen in the simulator, to be looked at beside the approved Round 8 images. All names
+/// Renders every screen in the simulator, to be looked at beside the approved design. All names
 /// are made up (no real certificates, team IDs or UDIDs). Runs only when CS_SCREENSHOTS names a folder
 /// (set by .github/workflows/signing-test.yml).
 @MainActor
@@ -115,11 +115,6 @@ final class PrismScreenshotTests: XCTestCase {
         let world = try makeWorld()
         let certificate = try XCTUnwrap(world.certificates.active?.id), app = try XCTUnwrap(world.signedApps.apps.first?.id)
         let repo = try XCTUnwrap(world.sources.repositories.first), listed = try XCTUnwrap(repo.apps.first)
-        // A debug build takes seconds to make a cover; these are ready before the pictures are taken.
-        _ = await CoverStore.shared.cover(icon: world.signedApps.icons[app], name: "Tidepool", layout: .app)
-        let icon = await RemoteImageCache.shared.icon(try XCTUnwrap(listed.iconURL))
-        let ready = await CoverStore.shared.cover(icon: icon, name: listed.name, layout: .page)
-        XCTAssertNotNil(ready)
         func page<V: View>(_ view: V) -> some View { world.around(NavigationStack { view }.prismBars()) }
         try await both(page(CertificatesView()), "Certificates")
         try await both(page(CertificateDetailView(certificateID: certificate)), "CertificateDetail", end: true)
@@ -144,7 +139,7 @@ final class PrismScreenshotTests: XCTestCase {
         try await both(world.sheet(SignAppSheet(app: app)), "ReviewAndSign", end: true, settle: 3)
         try await both(world.sheet(ImportCertificateView()), "ImportCertificate", settle: 3)
         try await both(world.sheet(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker", settle: 3)
-        try await both(world.sheet(AddSourceSheet()), "AddSource", settle: 3)
+        try await both(world.sheet(AddSourceSheet(draft: SourceDraft())), "AddSource", settle: 3)
         try await both(world.sheet(UpdateSheet()), "Update", settle: 3)
         try await both(world.sheet(CustomBlendSheet { _, _ in }), "CustomBlend", settle: 3)
     }
@@ -197,14 +192,13 @@ final class PrismScreenshotTests: XCTestCase {
 
     func testSigningStates() async throws {
         let icon = DemoWorld.icon(symbol: "water.waves", colors: [0x5CCBF6, 0x1E4FD8])
-        let states: [(String, SigningArcState, Double)] = [
-            ("Unpacking", SigningArcState(step: .unpacking, progress: 0.19, isEstimated: false, failed: false, isCommitted: false), 0.19),
-            ("Signing", SigningArcState(step: .signing, progress: 0.5, isEstimated: true, failed: false, isCommitted: false), 0.37),
-            ("Signed", .finished, 1), ("Stopped", .stopped(at: .packaging, share: 0.55), 0.93)
+        let states: [(String, InstrumentState)] = [
+            ("Unpacking", InstrumentState(phase: .running, share: 0.19)), ("Signing", InstrumentState(phase: .running, share: 0.4, isEstimated: true, activity: 5)),
+            ("Signed", .finished), ("Stopped", .stopped(at: .packaging, share: 0.55))
         ]
-        for (name, state, share) in states {
-            let view = SigningInstrument(state: state, share: share, icon: icon, name: "Tidepool")
-                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(Prism.Metrics.margin).background(PrismGround(tone: .work))
+        for (name, state) in states {
+            let view = SigningInstrument(state: state, icon: icon, name: "Tidepool", size: 316)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(Prism.Metrics.margin).background(PrismGround())
             try await both(view, "Instrument\(name)")
         }
     }
@@ -255,14 +249,14 @@ final class PrismScreenshotTests: XCTestCase {
                 ProgressBar(progress: 0.62)
                 PrismWaitingBar()
                 HStack(spacing: Space.x4) {
-                    ForEach([PrismCheck.Kind.ok, .warn, .bad, .wait, .now], id: \.self) { PrismCheck(state: $0) }
+                    ForEach([PrismCheck.Kind.ok, .bad, .wait, .now], id: \.self) { PrismCheck(state: $0) }
                 }
-                PrismReadout(figure: "212", eyebrow: "Days", title: "until it expires", detail: "15 July 2027")
+                PrismReadout(figure: "212", title: "until it expires", detail: "15 July 2027")
                 PrismStatement("Nothing here", message: "An empty place says what to do next.")
                 PrismNote(text: "The profile doesn\u{2019}t include this iPhone.")
                 PrismGroup("Rows") {
                     PrismRow("Storage", value: "142 MB", opens: true)
-                    PrismRow("Remove my certificate", tint: Prism.bad)
+                    PrismRow("Remove my certificate", tint: Prism.signal)
                 }
             }
             .padding(Prism.Metrics.margin)

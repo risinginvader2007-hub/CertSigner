@@ -3,8 +3,8 @@ import UIKit
 import XCTest
 @testable import CertSigner
 
-/// What the new screens decide on their own: covers made from icons, the library's date order, the
-/// lights of a signing, the newest apps, sizes, and pictures from the internet.
+/// What the new screens decide on their own: the library's stop dates, the state of a signing, the
+/// newest apps, sizes, and pictures from the internet.
 @MainActor
 final class PrismContentTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -14,7 +14,7 @@ final class PrismContentTests: XCTestCase {
         return calendar
     }()
 
-    // MARK: Covers
+    // MARK: Pictures
 
     private func flat(_ color: UIColor, side: Int = 180) throws -> CGImage {
         let format = UIGraphicsImageRendererFormat()
@@ -26,105 +26,125 @@ final class PrismContentTests: XCTestCase {
         }.cgImage)
     }
 
-    private func bytes(_ image: CGImage) throws -> Data { try XCTUnwrap(image.dataProvider?.data) as Data }
+    // MARK: Library
 
-    func testTheSameIconAlwaysMakesTheSameCover() throws {
-        let icon = try XCTUnwrap(DemoWorld.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B]).cgImage)
-        let first = try XCTUnwrap(CoverArt.render(icon: icon, name: "Ember", layout: .source, scale: 1))
-        let second = try XCTUnwrap(CoverArt.render(icon: icon, name: "Ember", layout: .source, scale: 1))
-        XCTAssertEqual(try bytes(first.image), try bytes(second.image))
-        XCTAssertEqual(first.image.width, 390)
-        XCTAssertEqual(first.image.height, 324)
+    private func app(_ name: String, days: Double?, signed: Double = 0) -> SignedApp {
+        SignedApp(id: UUID(), name: name, bundleID: "org.example.\(name)", version: "1", signedAt: now.addingTimeInterval(signed * 86_400), certificateID: UUID(),
+                  certificateName: "Test", expiresAt: days.map { now.addingTimeInterval($0 * 86_400) }, fileName: "a.ipa", iconFileName: nil, size: 1, sourceAppID: nil)
     }
 
-    func testWordsStayReadableOnAnyIcon() throws {
-        var icons: [(String, CGImage?)] = [("none", nil), ("one pixel", try flat(.red, side: 1)), ("white", try flat(.white)),
-                                           ("black", try flat(.black)), ("yellow", try flat(.yellow)), ("transparent", try flat(.clear))]
-        for (index, colors) in [[0xFFFFFF, 0xFFF2C0], [0x5CCBF6, 0x1E4FD8], [0x3A3F4F, 0x0B0D14]].enumerated() {
-            icons.append(("icon \(index)", DemoWorld.icon(symbol: "star", colors: colors).cgImage))
+    private func timeline(_ apps: [SignedApp]) -> LibraryTimeline { LibraryTimeline(apps, now: now, calendar: calendar) }
+
+    func testEveryAppWithAStopDateIsInTheTimelineOnce() {
+        for count in [0, 1, 5, 7, 20, 50, 100, 250, 500] {
+            let apps = (0..<count).map { app("A\($0)", days: Double($0 % 97) * 4 - 20) } + [app("Undated", days: nil)]
+            let line = timeline(apps)
+            let shown = line.groups.flatMap(\.apps).map(\.id)
+            XCTAssertEqual(shown.count, count, "\(count) apps")
+            XCTAssertEqual(Set(shown).count, count)
+            XCTAssertEqual(line.lanes.flatMap(\.apps).map(\.id), shown, "the lanes hold the same apps in the same order")
+            XCTAssertEqual(line.stops(width: 320, filter: .all).flatMap { $0.groups.flatMap(\.apps) }.count, count, "and so do the places to point at")
+            XCTAssertLessThanOrEqual(line.lanes.count, LibraryTimeline.laneLimit + 2)
         }
-        for layout in [CoverArt.Layout.source, .app, .page] {
-            for (name, icon) in icons {
-                let cover = try XCTUnwrap(CoverArt.render(icon: icon, name: "Example", layout: layout, scale: 1), name)
-                XCTAssertGreaterThanOrEqual(cover.textContrast, 4.5, "\(name), small words")
-                XCTAssertGreaterThanOrEqual(cover.titleContrast, 3, "\(name), title")
+    }
+
+    func testAppsOfOneDayShareAStopAndWhatEndedComesLast() {
+        let line = timeline([app("D", days: 200), app("B", days: 2), app("Gone", days: -3), app("A", days: 2), app("Older", days: -30)])
+        XCTAssertEqual(line.groups.map { $0.apps.map(\.name) }, [["A", "B"], ["D"], ["Older", "Gone"]])
+        XCTAssertEqual(line.groups.map(\.day), [2, 200, -3])
+        XCTAssertTrue(line.groups[0].isSoon(now: now))
+        XCTAssertFalse(line.groups[1].isSoon(now: now))
+        XCTAssertTrue(line.groups[2].isEnded)
+        XCTAssertEqual(line.stops(width: 320, filter: .all).first?.groups.first?.isEnded, true, "on the line it stands before today")
+    }
+
+    func testTheRowsStandUnderTheSameDaysAndNoAppIsLost() {
+        let apps = (0..<60).map { app("A\($0)", days: $0 % 7 == 0 ? nil : Double($0 % 13) * 3 - 6) }, line = timeline(apps)
+        let rows = LibraryMotionRow.rows(tasks: [], apps: apps, results: [:], reduceMotion: false)
+        for sort in SignedSort.allCases {
+            let sections = LibrarySection.sections(rows, sort: sort, timeline: line)
+            XCTAssertEqual(sections.flatMap { $0.rows.map(\.id) }.count, 60, "\(sort)")
+            XCTAssertEqual(Set(sections.flatMap { $0.rows.map(\.id) }).count, 60, "\(sort)")
+            XCTAssertEqual(Set(sections.map(\.id)).count, sections.count)
+        }
+        let dated = LibrarySection.sections(rows, sort: .expiry, timeline: line)
+        XCTAssertEqual(dated.dropLast().map(\.id), line.groups.map { .stop($0.id) })
+        XCTAssertEqual(dated.last?.id, .undated)
+    }
+
+    func testDatesAFingerCantTellApartAreOneStopWhichSaysSo() throws {
+        let line = timeline([app("A", days: 100), app("B", days: 101), app("C", days: 102), app("D", days: 2)])
+        let stops = line.stops(width: 320, filter: .all)
+        XCTAssertEqual(stops.map(\.groups.count), [1, 3])
+        let words = line.words(.stop(stops[1]), filter: .all)
+        XCTAssertNil(words.figure, "three dates have no single number of days")
+        XCTAssertEqual(words.key, "3 apps stop on 3 dates")
+        for stop in stops { XCTAssertLessThanOrEqual(stop.x1 - stop.x0, LibraryTimeline.widest) }
+    }
+
+    func testTheNearestStopIsPickedAndNoneFromAfar() {
+        let line = timeline([app("A", days: 5), app("B", days: 60), app("C", days: 300)]), stops = line.stops(width: 320, filter: .all)
+        XCTAssertEqual(stops.count, 3)
+        for stop in stops { XCTAssertEqual(LibraryTimeline.pick(stops, at: stop.x + 3), stop) }
+        XCTAssertNil(LibraryTimeline.pick(stops, at: (stops[0].x + stops[1].x) / 2))
+        XCTAssertNil(LibraryTimeline.pick([], at: 20))
+    }
+
+    func testTheScaleRunsForwardAndBackAndReachesTheLastDate() {
+        for last in [0, 1, 30, 61, 365, 1095] {
+            let scale = timeline([app("A", days: Double(last) + 0.1)]).scale
+            XCTAssertEqual(scale.share(of: Double(LibraryTimeline.Scale.past)), 0)
+            XCTAssertEqual(scale.share(of: Double(scale.end)), 1)
+            XCTAssertGreaterThanOrEqual(scale.end, last)
+            var before = -1.0
+            for day in LibraryTimeline.Scale.past...scale.end {
+                let share = scale.share(of: Double(day))
+                XCTAssertGreaterThan(share, before)
+                XCTAssertEqual(scale.day(at: share), Double(day), accuracy: 0.001)
+                before = share
             }
         }
     }
 
-    func testACoverSurvivesOnDiskAndAChangedIconGetsItsOwn() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("covers-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let a = DemoWorld.icon(symbol: "flame", colors: [0xFFC071, 0xE0482B])
-        let b = DemoWorld.icon(symbol: "flame", colors: [0x6FDCA6, 0x13804F])
-        XCTAssertNotEqual(CoverStore.key(icon: a, name: "X", layout: .source), CoverStore.key(icon: b, name: "X", layout: .source))
-        let store = CoverStore(folder: folder)
-        let name = "Cover \(UUID().uuidString)" // no icon: the name is what makes it unique in the shared memory cache
-        let made = await store.cover(icon: nil, name: name, layout: .page)
-        XCTAssertNotNil(made)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
-        let again = await store.cover(icon: nil, name: name, layout: .page)
-        XCTAssertTrue(made === again, "the second time it comes from memory")
-    }
-
-    // MARK: Library
-
-    private func app(_ name: String, days: Double?) -> SignedApp {
-        SignedApp(id: UUID(), name: name, bundleID: "org.example.\(name)", version: "1", signedAt: now, certificateID: UUID(), certificateName: "Test",
-                  expiresAt: days.map { now.addingTimeInterval($0 * 86_400) }, fileName: "a.ipa", iconFileName: nil, size: 1, sourceAppID: nil)
-    }
-
-    func testADayIsNamedOnceAndAmberEndsAtTheLastUrgentDay() {
-        let rows = [app("A", days: 2), app("B", days: 2), app("C", days: 5), app("D", days: 200)].map { LibraryMotionRow.signed($0, taskID: nil) }
-        let marks = LibraryMotionRow.marks([.signedHeader] + rows, calendar: calendar, now: now)
-        let each = rows.map { marks[$0.id]! }
-        XCTAssertNotNil(each[0].day)
-        XCTAssertNil(each[1].day, "the second app of a day doesn't repeat the date")
-        XCTAssertNotNil(each[2].day)
-        XCTAssertEqual(marks[.signedHeader]?.amber, .through)
-        XCTAssertEqual(each[0].amber, .through)
-        XCTAssertEqual(each[2].amber, .untilNotch)
-        XCTAssertNotEqual(each[3].amber, .through)
-        XCTAssertNotEqual(each[3].amber, .untilNotch)
-        XCTAssertTrue(each[3].isLast)
-    }
-
-    func testACrowdedDayFoldsWithoutLosingAnApp() {
-        let crowd = (0..<8).map { LibraryMotionRow.signed(app("C\($0)", days: 3), taskID: nil) }
-        let pair = (0..<2).map { LibraryMotionRow.signed(app("P\($0)", days: 9), taskID: nil) }
-        let folded = LibraryMotionRow.folding(crowd + pair, expanded: [], calendar: calendar)
-        XCTAssertEqual(folded.compactMap(\.app).count, 5)
-        guard case .more(let day, let hidden) = folded[3] else { return XCTFail("the fold stands after three apps") }
-        XCTAssertEqual(hidden, 5)
-        XCTAssertEqual(LibraryMotionRow.folding(crowd + pair, expanded: [day], calendar: calendar).compactMap(\.app).count, 10)
+    func testTheHeaderSpeaksOfWhatTheFilterShows() {
+        let line = timeline([app("Ember", days: 2), app("Tidepool", days: 200), app("Gone", days: -3)])
+        XCTAssertEqual(line.words(nil, filter: .all).name, "Ember")
+        XCTAssertEqual(line.words(nil, filter: .all).figure, 2)
+        for filter in StatusFilter.allCases {
+            let shown = line.shown(filter).flatMap(\.apps)
+            XCTAssertEqual(line.stops(width: 320, filter: filter).flatMap { $0.groups.flatMap(\.apps) }.count, shown.count, "\(filter)")
+            if let first = shown.first { XCTAssertTrue(line.words(nil, filter: filter).name.contains(first.name), "\(filter)") }
+        }
+        XCTAssertFalse(timeline([]).summary(.all).isEmpty, "an empty chart still says something")
     }
 
     // MARK: Signing
 
-    func testSigningLightsTellTheTruth() {
-        func state(_ step: SigningStep?, _ progress: Double, estimated: Bool = false, failed: Bool = false, committed: Bool = false) -> SigningArcState {
-            SigningArcState(step: step, progress: progress, isEstimated: estimated, failed: failed, isCommitted: committed)
+    func testTheInstrumentTellsTheTruth() {
+        func state(_ step: SigningStep?, _ progress: Double, failed: Bool = false, committed: Bool = false) -> InstrumentState {
+            InstrumentState(step: step, progress: progress, failed: failed, isCommitted: committed)
         }
-        XCTAssertEqual(state(nil, 0).lights, [.measured(0), .waiting, .waiting, .waiting])
-        XCTAssertTrue(state(.signing, 0.5, estimated: true).isTravelling, "an unmeasured step travels, it doesn't fill")
-        XCTAssertFalse(state(.packaging, 1).committed, "a full measure isn't a saved app")
+        XCTAssertEqual(state(nil, 0).phase, .running)
+        XCTAssertTrue(state(.signing, 0.5).isEstimated, "a step nobody can measure isn't drawn as a share")
+        XCTAssertFalse(state(.packaging, 0.9).isEstimated)
+        XCTAssertNotEqual(state(.packaging, 1).phase, .done, "a full measure isn't a saved app")
+        XCTAssertLessThan(state(.packaging, 1).share, 1)
         XCTAssertEqual(state(.packaging, 1, committed: true), .finished)
-        let stopped = state(.signing, 0.37, failed: true)
-        XCTAssertEqual(stopped.lights[1], .done)
-        guard case .failed(let share) = stopped.lights[2] else { return XCTFail("it stops on the step that failed") }
-        XCTAssertGreaterThan(share, 0, "a stop always leaves a mark")
-        XCTAssertEqual(stopped.lights[3], .waiting)
+        XCTAssertEqual(state(.signing, 0.37, failed: true), InstrumentState(phase: .stopped, share: 0.37))
+        for odd in [-1, 2, .nan, .infinity] as [Double] { XCTAssertTrue((0...1).contains(state(.unpacking, odd).share)) }
     }
 
     /// Regression: the instrument ended "preparing" at 37 % and the worker at 40 %, so a bit of the
     /// signing step was lit before anything was signed; and preparing said "0 %" until it was over.
-    func testTheInstrumentAndTheWorkerUseTheSameSteps() {
-        XCTAssertEqual(SigningArcState.parts, SigningStep.allCases.map(\.range))
+    func testTheStepsFollowEachOtherWithoutAGap() {
+        XCTAssertEqual(SigningStep.allCases.first?.range.lowerBound, 0)
+        XCTAssertEqual(SigningStep.allCases.last?.range.upperBound, 1)
         for (step, next) in zip(SigningStep.allCases, SigningStep.allCases.dropFirst()) {
-            XCTAssertEqual(SigningArcState.share(of: step.progress(1), in: step), 1, accuracy: 1e-9)
-            XCTAssertEqual(SigningArcState.share(of: step.progress(1), in: next), 0, accuracy: 1e-9)
+            XCTAssertEqual(step.range.upperBound, next.range.lowerBound)
+            XCTAssertEqual(step.progress(1), next.progress(0), accuracy: 1e-9)
         }
         XCTAssertEqual(SigningStep.allCases.filter(\.isMeasured), [.unpacking, .packaging])
+        XCTAssertEqual(InstrumentState.stopped(at: .packaging, share: 0.5).share, SigningStep.packaging.progress(0.5))
     }
 
     // MARK: Sources

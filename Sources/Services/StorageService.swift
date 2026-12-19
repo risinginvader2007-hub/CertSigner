@@ -20,21 +20,21 @@ enum StorageCategory: String, CaseIterable, Identifiable, Sendable {
     var systemImage: String {
         switch self {
         case .signed: return "signature"
-        case .imports: return "square.and.arrow.down.fill"
-        case .certificates: return "checkmark.seal.fill"
-        case .logs: return "doc.text.fill"
-        case .cache: return "internaldrive.fill"
+        case .imports: return "square.and.arrow.down"
+        case .certificates: return "rectangle.stack"
+        case .logs: return "doc.text"
+        case .cache: return "internaldrive"
         }
     }
 
-    /// Five clearly distinct hues of the same strength, independent of the accent.
-    var color: Color {
+    /// How strong its part of the bar is: shades of one ink, largest to smallest in meaning.
+    var weight: Double {
         switch self {
-        case .signed: return Prism.rgb(0x2F6FDB)
-        case .imports: return Prism.rgb(0x1F8A8C)
-        case .certificates: return Prism.rgb(0x77716B)
-        case .logs: return Prism.rgb(0xC2571F)
-        case .cache: return Prism.rgb(0x8A5CC7)
+        case .signed: return 1
+        case .imports: return 0.62
+        case .cache: return 0.4
+        case .logs: return 0.26
+        case .certificates: return 0.2
         }
     }
 

@@ -1,13 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// The user's accent. It has three jobs: text that can be tapped, things that are on or selected,
-/// and work in progress. Each job has its own contrast floor, checked against the darkest (light
-/// mode) and lightest (dark mode) point of the ground, so every accent works everywhere.
+/// The user's accent: the one light that points. It marks words that can be tapped, what is selected,
+/// today, and where work is. Each job has its own contrast floor, checked against the least favourable
+/// surface it can stand on, so every accent works everywhere.
 ///
 /// - `colors`: the raw stops, shown on the swatch.
-/// - `text`: 4.5:1. `fill`: 3:1. `light`: the fill as emitted light (the signing arc).
-/// - `gradient`: what a progress bar fills with. Solid accents repeat one colour.
+/// - `text`: 4.5:1. `fill`: 3:1.
 struct Accent: Identifiable, Equatable {
     enum Group: String, CaseIterable, Identifiable {
         case solid, blended
@@ -20,8 +19,6 @@ struct Accent: Identifiable, Equatable {
     let colors: [Color]
     let text: Color
     let fill: Color
-    let light: Color
-    let gradient: [Color]
     let group: Group
     let isCustom: Bool
     /// The resolved colours, for the contrast tests.
@@ -41,9 +38,9 @@ struct Accent: Identifiable, Equatable {
     static let defaultID = AccentOption.aurora.rawValue
     static let textContrast = 4.5
     static let fillContrast = 3.0
-    /// The least favourable ground in each appearance.
-    static let groundLight = RGBA(r: 0xDE / 255, g: 0xDA / 255, b: 0xD7 / 255, a: 1)
-    static let groundDark = RGBA(r: 0x33 / 255, g: 0x33 / 255, b: 0x33 / 255, a: 1)
+    /// The least favourable surface in each appearance: the ground in light, a raised tile in dark.
+    static let groundLight = RGBA(r: 0xED / 255, g: 0xED / 255, b: 0xEA / 255, a: 1)
+    static let groundDark = RGBA(r: 0x19 / 255, g: 0x1A / 255, b: 0x1D / 255, a: 1)
 
     init(_ option: AccentOption) {
         self.init(id: option.rawValue, name: option.title, stops: [option.base], group: .solid, isCustom: false, approved: option.approved)
@@ -57,12 +54,15 @@ struct Accent: Identifiable, Equatable {
 
     private init(id: String, name: String, stops: [RGBA], group: Group, isCustom: Bool, approved: Resolved?) {
         let mid = Accent.midpoint(stops)
+        // In the dark a colour is light coming off the surface, so it starts brighter than its swatch.
+        func lit(_ c: Double) -> Double { min(1, c * 1.45 + 30 / 255) }
+        let bright = RGBA(r: lit(mid.r), g: lit(mid.g), b: lit(mid.b), a: 1)
+        let fillLight = Accent.readable(mid, on: Accent.groundLight, minimum: Accent.fillContrast)
+        let fillDark = Accent.readable(bright, on: Accent.groundDark, minimum: Accent.fillContrast)
         let resolved = approved ?? Resolved(
-            textLight: Accent.readable(mid, on: Accent.groundLight, minimum: Accent.textContrast),
-            textDark: Accent.readable(mid, on: Accent.groundDark, minimum: 6),
-            fillLight: Accent.readable(mid, on: Accent.groundLight, minimum: Accent.fillContrast),
-            fillDark: Accent.readable(mid, on: Accent.groundDark, minimum: 3.6),
-            stops: stops)
+            textLight: Accent.readable(fillLight, on: Accent.groundLight, minimum: Accent.textContrast),
+            textDark: Accent.readable(fillDark, on: Accent.groundDark, minimum: Accent.textContrast),
+            fillLight: fillLight, fillDark: fillDark, stops: stops)
         self.id = id
         self.name = name
         self.group = group
@@ -71,10 +71,6 @@ struct Accent: Identifiable, Equatable {
         colors = stops.count == 1 ? [stops[0].color, stops[0].color] : stops.map(\.color)
         text = Accent.dynamic(resolved.textLight, resolved.textDark)
         fill = Accent.dynamic(resolved.fillLight, resolved.fillDark)
-        light = Accent.dynamic(resolved.fillLight, resolved.fillDark.mixed(with: RGBA(r: 1, g: 1, b: 1, a: 1), 0.32))
-        let bar = stops.count == 1 ? [resolved.fillLight, resolved.fillLight] : stops.map { Accent.readable($0, on: Accent.groundLight, minimum: Accent.fillContrast) }
-        let barDark = stops.count == 1 ? [resolved.fillDark, resolved.fillDark] : stops.map { Accent.readable($0, on: Accent.groundDark, minimum: Accent.fillContrast) }
-        gradient = zip(bar, barDark).map { Accent.dynamic($0, $1) }
     }
 
     static func midpoint(_ stops: [RGBA]) -> RGBA {
@@ -92,7 +88,7 @@ struct Accent: Identifiable, Equatable {
         var c = color
         var steps = 0
         while steps < 80, c.contrast(with: ground) < minimum || (c.luminance > ground.luminance) == (away.luminance < 0.5) {
-            c = c.mixed(with: away, 0.03)
+            c = c.mixed(with: away, away.luminance > 0.5 ? 0.08 : 0.06)
             steps += 1
         }
         return c

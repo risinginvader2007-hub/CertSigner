@@ -30,7 +30,7 @@ final class AccentTests: XCTestCase {
     func testInksAreReadableOnTheLeastFavourableGround() {
         for (style, ground) in [(UIUserInterfaceStyle.light, Accent.groundLight), (.dark, Accent.groundDark)] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            for (name, color) in [("ink", Prism.ink), ("ink2", Prism.ink2), ("ok", Prism.ok), ("warn", Prism.warn), ("bad", Prism.bad)] {
+            for (name, color) in [("ink", Prism.ink), ("ink2", Prism.ink2), ("ok", Prism.ok), ("signal", Prism.signal)] {
                 XCTAssertGreaterThanOrEqual(RGBA(color, traits: traits).contrast(with: ground), 4.5, "\(name), \(style == .dark ? "dark" : "light")")
             }
         }

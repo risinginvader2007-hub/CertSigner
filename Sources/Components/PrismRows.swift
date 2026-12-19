@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Content: flat rows on the ground, separated by hairlines. No cards.
+// Content: rows on tiles, tiles on the ground.
 
 // MARK: - Groups and rows
 
@@ -13,46 +13,110 @@ struct PrismHairline: View {
     }
 }
 
-/// Rows with a hairline between each two, an optional label above and a sentence below.
+/// A tile of rows with a hairline between each two. What a row washes when it is pressed ends at the
+/// tile's corners.
+struct PrismRows<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in
+                    row.padding(.horizontal, Prism.Metrics.inset)
+                        .overlay(alignment: .top) { if row.id != rows.first?.id { PrismHairline() } }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
+        .prismTile()
+    }
+}
+
+/// Rows with an optional label above and a sentence below.
 struct PrismGroup<Content: View>: View {
     var title: String?
+    var note: String?
+    var tone: PrismTone
     var footer: String?
     @ViewBuilder var content: Content
 
-    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String? = nil, note: String? = nil, tone: PrismTone = .neutral, footer: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.note = note
+        self.tone = tone
         self.footer = footer
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title {
-                Text(title)
-                    .prismText(.group)
-                    .foregroundStyle(Prism.ink2)
-                    .padding(.bottom, 3)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Group(subviews: content) { rows in
-                ForEach(rows) { row in
-                    row
-                    if row.id != rows.last?.id { PrismHairline() }
-                }
-            }
-            if let footer {
-                Text(footer)
-                    .prismText(.detail)
-                    .foregroundStyle(Prism.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
-            }
+            if let title { PrismGroupTitle(title, note: note, tone: tone) }
+            PrismRows { content }
+            if let footer { PrismFootnote(footer) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// "Signed recently        All 6 ›"
+/// The label over a tile.
+struct PrismGroupTitle: View {
+    let title: String
+    /// How things stand with the whole group, at the other end.
+    var note: String?
+    var tone: PrismTone
+
+    init(_ title: String, note: String? = nil, tone: PrismTone = .neutral) {
+        self.title = title
+        self.note = note
+        self.tone = tone
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
+            Text(title)
+                .prismText(.row)
+                .foregroundStyle(Prism.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note {
+                Spacer(minLength: 0)
+                Text(note)
+                    .prismText(.detail)
+                    .monospacedDigit()
+                    .foregroundStyle(tone == .neutral ? Prism.ink2 : tone.color)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .onGround()
+        .padding(.bottom, 10)
+    }
+}
+
+/// The sentence under a tile.
+struct PrismFootnote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .prismText(.caption)
+            .lineSpacing(1.5)
+            .foregroundStyle(Prism.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGround()
+            .padding(.top, 10)
+    }
+}
+
+extension View {
+    /// Words that stand on the ground rather than on a tile: 4 pt further in than the tiles.
+    func onGround() -> some View { padding(.horizontal, Prism.Metrics.text - Prism.Metrics.margin) }
+}
+
+/// "Signed recently        All 6"
 struct PrismSectionHeader<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: Trailing
@@ -65,13 +129,15 @@ struct PrismSectionHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .prismText(.section)
+                .prismText(.heading)
                 .foregroundStyle(Prism.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.x3)
             trailing
         }
-        .frame(minHeight: 32)
+        .onGround()
+        .padding(.bottom, Space.x3)
     }
 }
 
@@ -79,29 +145,46 @@ extension PrismSectionHeader where Trailing == EmptyView {
     init(_ title: String) { self.init(title) { EmptyView() } }
 }
 
-/// A link to the whole of what is shown in part.
+/// A link to the whole of what is shown in part. 44 pt to touch, without pushing the line apart.
 struct PrismMoreLabel: View {
     let title: String
+    var showsChevron = false
     @Environment(\.prismAccent) private var accent
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Space.x1) {
             Text(title)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+            if showsChevron { Image(systemName: "chevron.forward").font(.caption.weight(.semibold)) }
         }
         .prismText(.detail)
         .fontWeight(.medium)
+        .monospacedDigit()
         .foregroundStyle(accent.text)
-        .frame(minHeight: Prism.Metrics.minTarget)
-        .contentShape(Rectangle())
+        .contentShape(Rectangle().inset(by: -13))
     }
 }
 
 struct PrismChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Prism.ink2.opacity(0.75))
+            .foregroundStyle(Prism.ink3)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A symbol in a small well, at the start of a row.
+struct PrismWell: View {
+    let systemImage: String
+    var tint: Color = Prism.ink
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 32
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: side * 0.47, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: side, height: side)
+            .prismRecess(radius: side * 0.28)
             .accessibilityHidden(true)
     }
 }
@@ -112,13 +195,15 @@ struct PrismRow<Trailing: View>: View {
     let title: String
     var detail: String?
     var tint: Color
+    var systemImage: String?
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(_ title: String, detail: String? = nil, tint: Color = Prism.ink, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, detail: String? = nil, tint: Color = Prism.ink, systemImage: String? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.detail = detail
         self.tint = tint
+        self.systemImage = systemImage
         self.trailing = trailing()
     }
 
@@ -132,28 +217,32 @@ struct PrismRow<Trailing: View>: View {
                     label
                     trailing
                 }
-                .padding(.vertical, Space.x3)
+                .padding(.vertical, Space.x1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(spacing: Space.x4) {
+                HStack(spacing: 14) {
+                    if let systemImage { PrismWell(systemImage: systemImage, tint: tint) }
                     label
                     Spacer(minLength: 0)
                     trailing
                 }
             }
         }
-        .frame(minHeight: detail == nil ? Prism.Metrics.rowHeight : 58)
+        .padding(.vertical, 10)
+        .frame(minHeight: detail == nil ? 56 : 66)
         .contentShape(Rectangle())
     }
 
     private var label: some View {
-        VStack(alignment: .leading, spacing: Space.hair) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .prismText(.body)
+                .prismText(.row)
                 .foregroundStyle(tint)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail)
                     .prismText(.rowDetail)
+                    .lineSpacing(1)
                     .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -163,15 +252,15 @@ struct PrismRow<Trailing: View>: View {
 }
 
 extension PrismRow where Trailing == EmptyView {
-    init(_ title: String, detail: String? = nil, tint: Color = Prism.ink) {
-        self.init(title, detail: detail, tint: tint) { EmptyView() }
+    init(_ title: String, detail: String? = nil, tint: Color = Prism.ink, systemImage: String? = nil) {
+        self.init(title, detail: detail, tint: tint, systemImage: systemImage) { EmptyView() }
     }
 }
 
 extension PrismRow where Trailing == PrismValue {
     /// A value, with a chevron when the row opens something.
-    init(_ title: String, detail: String? = nil, value: String, opens: Bool = false, identifier: Bool = false) {
-        self.init(title, detail: detail) { PrismValue(text: value, opens: opens, identifier: identifier) }
+    init(_ title: String, detail: String? = nil, systemImage: String? = nil, value: String, opens: Bool = false, identifier: Bool = false) {
+        self.init(title, detail: detail, systemImage: systemImage) { PrismValue(text: value, opens: opens, identifier: identifier) }
     }
 }
 
@@ -181,9 +270,9 @@ struct PrismValue: View {
     var identifier = false
 
     var body: some View {
-        HStack(spacing: Space.x2) {
+        HStack(spacing: 6) {
             Text(text)
-                .prismText(identifier ? .identifier : .body)
+                .prismText(identifier ? .identifier : .detail)
                 .monospacedDigit()
                 .foregroundStyle(Prism.ink2)
                 .lineLimit(1)
@@ -193,6 +282,43 @@ struct PrismValue: View {
                 .fixedSize(horizontal: !identifier && text.count <= 14, vertical: false)
             if opens { PrismChevron() }
         }
+    }
+}
+
+/// A fact: its name, quietly, and what it is.
+struct PrismFactRow: View {
+    let name: String
+    let value: String
+    var tone: PrismTone? = nil
+    var isIdentifier = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(_ name: String, _ value: String, tone: PrismTone? = nil, isIdentifier: Bool = false) {
+        self.name = name
+        self.value = value
+        self.tone = tone
+        self.isIdentifier = isIdentifier
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x1)) : AnyLayout(HStackLayout(spacing: Space.x4))
+        layout {
+            Text(name).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Text(value)
+                .prismText(isIdentifier ? .identifier : .detail)
+                .fontWeight(.medium)
+                .monospacedDigit()
+                .foregroundStyle(tone?.color ?? Prism.ink)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .lineLimit(isIdentifier ? 1 : 3)
+                .truncationMode(.middle)
+                .minimumScaleFactor(0.8)
+                .layoutPriority(1)
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -207,7 +333,7 @@ struct AppRow<Trailing: View>: View {
     let icon: AnyView
     var size: Size
     var faded: Bool
-    /// Searched text: underlined in the name where it matches.
+    /// Searched text: marked in the name where it matches.
     var highlight: String
     /// The detail said ever shorter, longest first: the longest that fits is shown whole, instead of
     /// one line cut somewhere in its figures. Only the last may be cut.
@@ -220,9 +346,9 @@ struct AppRow<Trailing: View>: View {
     /// Icon side for a size.
     static func side(_ size: Size) -> CGFloat {
         switch size {
-        case .regular: return 44
-        case .dense: return 34
-        case .lead: return 56
+        case .regular: return Prism.Metrics.icon
+        case .dense: return 36
+        case .lead: return 72
         }
     }
 
@@ -250,10 +376,9 @@ struct AppRow<Trailing: View>: View {
                         trailing
                     }
                 }
-                .padding(.vertical, Space.x2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(spacing: size == .dense ? 11 : 13) {
+                HStack(spacing: size == .lead ? Space.x4 : 14) {
                     art
                     text
                     Spacer(minLength: 0)
@@ -261,27 +386,18 @@ struct AppRow<Trailing: View>: View {
                 }
             }
         }
-        .frame(minHeight: size == .dense ? 46 : (size == .lead ? 64 : 58))
+        .padding(.vertical, size == .dense ? 8 : 10)
+        .frame(minHeight: size == .dense ? 56 : 66)
         .contentShape(Rectangle())
     }
 
     private var art: some View { icon.saturation(faded ? 0.25 : 1).opacity(faded ? 0.7 : 1) }
 
-    @ViewBuilder
-    private var text: some View {
-        if size == .dense {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                title.layoutPriority(1)
-                subtitle
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 1) { title; subtitle }
-        }
-    }
+    private var text: some View { VStack(alignment: .leading, spacing: 3) { title; subtitle } }
 
     private var title: some View {
         Text(markedName)
-            .prismText(size == .lead ? .appName : .row)
+            .prismText(size == .lead ? .heading : .row)
             .foregroundStyle(Prism.ink)
             .lineLimit(typeSize.isAccessibilitySize || size == .lead ? 2 : 1)
             .minimumScaleFactor(size == .lead ? 0.8 : 1)
@@ -290,8 +406,7 @@ struct AppRow<Trailing: View>: View {
     private var markedName: AttributedString {
         var text = AttributedString(name)
         if !highlight.isEmpty, let range = text.range(of: highlight, options: [.caseInsensitive, .diacriticInsensitive]) {
-            text[range].underlineStyle = .single
-            text[range].underlineColor = UIColor(accent.fill)
+            text[range].backgroundColor = accent.fill.opacity(0.2)
         }
         return text
     }
@@ -328,75 +443,66 @@ extension AppRow where Trailing == EmptyView {
 
 // MARK: - Facts
 
-/// One fact in a `PrismFacts` grid.
+/// One fact in a `PrismFacts` strip.
 struct PrismFact: Identifiable {
     let label: String
     let value: String
-    var good = false
     var tone: PrismTone? = nil
     var id: String { label }
 }
 
-/// Facts in two columns: a quiet label over its value. One column at accessibility sizes.
+/// Up to three facts side by side, let into the surface. Under each other at accessibility sizes.
 struct PrismFacts: View {
     let facts: [PrismFact]
+    /// Part of a tile: no recess of its own.
+    var isPlain = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: Space.x5, alignment: .topLeading), count: typeSize.isAccessibilitySize ? 1 : 2)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 15) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let strip = layout {
             ForEach(facts) { fact in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(fact.label)
-                        .prismText(.rowDetail)
-                        .foregroundStyle(Prism.ink2)
-                    HStack(spacing: 5) {
-                        if fact.good { Image(systemName: "checkmark").font(.footnote.weight(.bold)) }
-                        Text(fact.value)
-                            .prismText(.row)
-                            .monospacedDigit()
-                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                            .minimumScaleFactor(0.8)
-                            .truncationMode(.middle)
-                    }
-                    .foregroundStyle(fact.good ? Prism.ok : fact.tone?.color ?? Prism.ink)
+                VStack(alignment: .leading, spacing: Space.x1) {
+                    Text(fact.label).prismText(.caption).foregroundStyle(Prism.ink2)
+                    Text(fact.value)
+                        .prismText(isPlain ? .keySmall : .row)
+                        .monospacedDigit()
+                        .foregroundStyle(fact.tone?.color ?? Prism.ink)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .minimumScaleFactor(0.7)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, Space.x3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if fact.id != facts.first?.id, !typeSize.isAccessibilitySize { Rectangle().fill(Prism.line).frame(width: 0.5) }
                 }
                 .accessibilityElement(children: .combine)
             }
         }
+        if isPlain { strip } else { strip.prismRecess() }
     }
 }
 
-/// A tall narrow figure beside what it means: days left, the signing step, megabytes used.
+/// A number in lines beside what it means: days left, megabytes used.
 struct PrismReadout: View {
     let figure: String
-    var eyebrow: String?
+    var unit: String?
     let title: String
     var detail: String?
     var tone: PrismTone = .neutral
-    var size: CGFloat = 124
+    var height: CGFloat = 46
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let color = tone == .warn || tone == .bad ? tone.color : Prism.ink
+        let color = tone == .signal ? Prism.signal : Prism.ink
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
-                                                  : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: Space.x4))
+                                                  : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
         layout {
-            Text(figure)
-                .prismFigure(size)
-                .tracking(-size * 0.03)
-                .foregroundStyle(color)
-                .numericTransition()
-                .fixedSize()
-                // The font's own line box is far taller than its digits.
-                .padding(.vertical, -size * 0.13)
-                .layoutPriority(1)
+            LineFigure(figure, unit: unit, height: height, color: color).layoutPriority(1)
             VStack(alignment: .leading, spacing: Space.hair) {
-                if let eyebrow { Text(eyebrow).prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2) }
-                Text(title).prismText(.say).foregroundStyle(color)
-                if let detail {
-                    Text(detail).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
-                }
+                Text(title).prismText(.row).foregroundStyle(color)
+                if let detail { Text(detail).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2) }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -410,6 +516,7 @@ struct PrismReadout: View {
 struct PrismStatement<Actions: View>: View {
     let title: String
     var message: String?
+    /// A page that has nothing else on it.
     var large: Bool
     private let actions: Actions
 
@@ -421,21 +528,25 @@ struct PrismStatement<Actions: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             Text(title)
-                .prismText(large ? .name : .say)
+                .prismText(.heading)
                 .foregroundStyle(Prism.ink)
                 .accessibilityAddTraits(.isHeader)
             if let message {
                 Text(message)
                     .prismText(.detail)
                     .foregroundStyle(Prism.ink2)
-                    .padding(.top, large ? 10 : 6)
+                    .frame(maxWidth: 320)
+                    .padding(.top, 10)
             }
             actions.padding(.top, Space.x5)
         }
+        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Space.x5)
+        .padding(.vertical, large ? 64 : Space.x6)
     }
 }
 
@@ -445,10 +556,10 @@ extension PrismStatement where Actions == EmptyView {
     }
 }
 
-/// A red or amber line under something that needs fixing.
+/// A sentence under something that needs fixing.
 struct PrismNote: View {
     let text: String
-    var tone: PrismTone = .bad
+    var tone: PrismTone = .signal
 
     var body: some View {
         Label {
@@ -460,4 +571,38 @@ struct PrismNote: View {
         .foregroundStyle(tone.color)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// Something to know, with at most one thing to do about it: a tile of its own.
+struct PrismNotice<Actions: View>: View {
+    let title: String
+    var message: String?
+    var tone: PrismTone = .signal
+    private let actions: Actions
+
+    init(_ title: String, message: String? = nil, tone: PrismTone = .signal, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.message = message
+        self.tone = tone
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if tone != .neutral { PrismDot(color: tone.color).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 } }
+                Text(title).prismText(.row).foregroundStyle(Prism.ink)
+            }
+            if let message { Text(message).prismText(.detail).foregroundStyle(Prism.ink2) }
+            actions.padding(.top, Space.x3)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Prism.Metrics.inset)
+        .prismTile()
+    }
+}
+
+extension PrismNotice where Actions == EmptyView {
+    init(_ title: String, message: String? = nil, tone: PrismTone = .signal) { self.init(title, message: message, tone: tone) { EmptyView() } }
 }

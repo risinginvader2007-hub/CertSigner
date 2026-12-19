@@ -75,11 +75,20 @@ final class CertificateStore: ObservableObject {
     }
 
     private func makeCertificate(_ record: CertificateRecord) -> Certificate {
-        Certificate(
-            record: record,
-            profile: try? ProfileParser.parse(url: profileURL(for: record.id)),
-            hasPassword: password(for: record.id) != nil
-        )
+        let profile = try? ProfileParser.parse(url: profileURL(for: record.id))
+        var record = record
+        record.signingCertificate = record.signingCertificate.map { Self.identified($0, by: profile) }
+        return Certificate(record: record, profile: profile, hasPassword: password(for: record.id) != nil)
+    }
+
+    /// Records written before serial numbers and fingerprints were kept: the profile lists the same
+    /// certificate, so they are read from there. Without an exact match they stay unknown.
+    static func identified(_ summary: CertificateSummary, by profile: ProvisioningProfile?) -> CertificateSummary {
+        guard summary.fingerprint == nil || summary.serial == nil, let profile else { return summary }
+        let same = profile.developerCertificates.compactMap(DERCertificateParser.parse)
+            .filter { $0.commonName == summary.commonName && $0.notAfter == summary.notAfter && $0.notBefore == summary.notBefore }
+        guard same.count == 1, summary.notAfter != nil else { return summary }
+        return same[0]
     }
 
     /// Records for pairs whose entry in a damaged list couldn't be read. Their files and passwords are
@@ -123,6 +132,9 @@ final class CertificateStore: ObservableObject {
         remember(id)
         return true
     }
+
+    /// The ones that can sign now, in their own order.
+    var signable: [Certificate] { certificates.filter { $0.canSign() } }
 
     /// When there is no default: the first one that can sign, or none.
     private func chooseDefault() { remember(certificates.first { $0.canSign() }?.id) }
