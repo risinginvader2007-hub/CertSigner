@@ -162,12 +162,12 @@ final class PrismScreenshotTests: XCTestCase {
         checking.text = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["notes.txt"]).joined(separator: "\n")
         checking.start(store, single: false, animation: nil)
         let run = try XCTUnwrap(checking.run)
-        try await until { run.entries.filter { $0.state == .ready }.count == 3 }
+        try await until { run.counts.ready == 3 }
         try await shoot(sheet(checking), "AddSourcesChecking-Light", .light, settle: 1)
         try await until { run.counts.pending == 0 }
         try await both(sheet(checking), "AddSourcesChecked", end: true, settle: 3)
         run.add()
-        try await until { run.entries.filter { $0.state == .added }.count == 6 }
+        try await until { run.counts.added == 6 }
         try await both(sheet(checking), "AddSourcesAdded", settle: 3)
     }
 
