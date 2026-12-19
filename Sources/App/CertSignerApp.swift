@@ -17,7 +17,7 @@ struct CertSignerApp: App {
         if let demo = DemoWorld.current {
             self.init(certificates: CertificateStore(documents: demo.documents, defaults: demo.defaults), library: LibraryStore(documents: demo.documents),
                       signedApps: SignedAppsStore(documents: demo.documents, defaults: demo.defaults),
-                      repositories: RepositoryStore(documents: demo.documents, refreshesOnLaunch: false), documents: demo.documents, worker: demo.worker)
+                      repositories: RepositoryStore(documents: demo.documents, refreshesOnLaunch: false, fetcher: SourceFetcher(configuration: DemoServer.configuration)), documents: demo.documents, worker: demo.worker)
             return
         }
         #endif

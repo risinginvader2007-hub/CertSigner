@@ -33,7 +33,7 @@ struct SettingsView: View {
 
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (info?["CFBundleVersion"] as? String ?? "?"))"
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 
     var body: some View {

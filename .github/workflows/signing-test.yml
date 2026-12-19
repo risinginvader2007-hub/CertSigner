@@ -19,6 +19,10 @@ on:
         type: choice
         options: ["26", "27"]
         default: "26"
+      check:
+        description: "Only type-check the code and compile the shaders; builds and runs nothing"
+        type: boolean
+        default: false
 
 jobs:
   # Previews of Icon Composer files in every appearance, drawn by the tool that ships with Xcode.
@@ -46,8 +50,26 @@ jobs:
           name: icon-previews
           path: out
 
+  # The fast way to a list of mistakes: the OpenSSL and zsign build takes most of a test run.
+  swift-check:
+    if: ${{ inputs.check }}
+    runs-on: ${{ inputs.ios == '27' && 'xcode-27' || 'macos-latest' }}
+    timeout-minutes: 20
+    env:
+      XCODE: ${{ inputs.ios || '26' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          latest=$(ls -d /Applications/Xcode_${XCODE}*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
+          xcodebuild -version
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Check
+        run: bash .github/scripts/check-swift.sh
+
   sign-multi-extension-app:
-    if: ${{ !inputs.icon_bundles }}
+    if: ${{ !inputs.icon_bundles && !inputs.check }}
     runs-on: ${{ inputs.ios == '27' && 'xcode-27' || 'macos-latest' }}
     # The steps' own limits are shorter and leave time to keep the logs; this one is the last resort.
     timeout-minutes: 90

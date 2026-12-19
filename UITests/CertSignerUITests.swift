@@ -11,11 +11,12 @@ final class CertSignerUITests: XCTestCase {
         app = XCUIApplication()
     }
 
-    private func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, _ arguments: [String] = []) {
+    private func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, _ arguments: [String] = []) {
         app.launchEnvironment = ["CS_DEMO_CERTIFICATES": "\(certificates)", "CS_DEMO_SIGNED": "\(signed)", "CS_DEMO_PACE": "\(pace)"]
+        if fails { app.launchEnvironment["CS_DEMO_FAILS"] = "1" }
         app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO", "-settings.appearance", dark ? "dark" : "light"] + arguments
         app.launch()
-        XCTAssertTrue(front.waitForExistence(timeout: 30), "the app opens on its certificate")
+        XCTAssertTrue((certificates == 0 ? app.buttons["Add Certificate"].firstMatch : front).waitForExistence(timeout: 30), "the app opens on its certificate")
         settle(1.5)
     }
 
@@ -37,7 +38,7 @@ final class CertSignerUITests: XCTestCase {
     /// The part of a card that shows above the ones lying on it. 1: right behind the front one. Ask while the stack rests.
     private func spotBehind(_ place: Int) -> XCUICoordinate {
         let frame = front.frame
-        return spot(frame.minX + 0.35 * frame.width, frame.minY + (22 - 66 * Double(place)) * frame.width / 358)
+        return spot(frame.minX + 0.35 * frame.width, frame.minY + (22 - 44 * Double(place)) * frame.width / 358)
     }
 
     private func tapBehind(_ place: Int) { spotBehind(place).tap() }
@@ -45,7 +46,7 @@ final class CertSignerUITests: XCTestCase {
     /// What VoiceOver points at is where the card is drawn.
     private func assertBehind(_ name: String, at place: Int) {
         let frame = front.frame
-        XCTAssertEqual(card(name).frame.minY, frame.minY - 66 * Double(place) * frame.width / 358, accuracy: 2, "\(name) is \(place) behind")
+        XCTAssertEqual(card(name).frame.minY, frame.minY - 44 * Double(place) * frame.width / 358, accuracy: 2, "\(name) is \(place) behind")
     }
 
     private func wait(_ what: String, _ seconds: Double = 8, _ condition: @escaping () -> Bool) {
@@ -163,13 +164,16 @@ final class CertSignerUITests: XCTestCase {
         back()
         settle(1.2)
 
-        // Expired: the screen says so at once, and back again.
+        // Expired: it can be looked at, but never becomes the default.
         tapBehind(2)
-        wait("Home says signing is paused") { self.app.staticTexts["Signing paused"].exists }
+        wait("its page opens") { !self.front.exists && self.app.buttons["Back"].firstMatch.isHittable }
         settle()
-        save("HomeExpired")
-        tapBehind(2)
-        wait("and ready again") { self.app.staticTexts["Ready to sign"].exists && self.front.label.contains("Personal Development") }
+        save("ExpiredPage")
+        back()
+        wait("back on Home, with the same default") { self.front.exists && self.front.label.contains("Studio Distribution") }
+        settle()
+        tapBehind(1)
+        wait("and the first one again") { self.app.staticTexts["Ready to sign"].exists && self.front.label.contains("Personal Development") }
     }
 
     /// Taps faster than the cards move: the last one wins and every card is still there.
@@ -225,7 +229,7 @@ final class CertSignerUITests: XCTestCase {
 
     func testQuickSignShowsTheSigningScreen() {
         launch(dark: true)
-        button("Quick Sign").tap()
+        button("Quick Sign", beginning: true).tap()
         assertSigns("quick-sign")
     }
 
@@ -280,5 +284,137 @@ final class CertSignerUITests: XCTestCase {
             settle(1.2)
             save("Tab-\(tab)")
         }
+    }
+
+    // MARK: The other journeys
+
+    /// Stopped while packaging: it says where, keeps the app, and the same run goes on to the end.
+    func testAStoppedRunIsTriedAgain() {
+        launch(fails: true)
+        button("Re-sign", beginning: true).tap()
+        XCTAssertTrue(run.waitForExistence(timeout: 12))
+        let again = button("Try Again")
+        settle(1.2)
+        save("Stopped")
+        again.tap()
+        assertSigns("again")
+    }
+
+    func testSigningGoesOnInTheBackground() {
+        launch(pace: 3)
+        button("Re-sign", beginning: true).tap()
+        XCTAssertTrue(run.waitForExistence(timeout: 12))
+        settle(1)
+        XCUIDevice.shared.press(.home)
+        settle(3)
+        app.activate()
+        assertSigns("background")
+    }
+
+    /// Nothing set up yet: every way to sign leads to adding a certificate first.
+    func testWithoutACertificateQuickSignAsksForOne() {
+        launch(certificates: 0)
+        save("FirstUse")
+        button("Quick Sign", beginning: true).tap()
+        wait("the import opens") { self.app.navigationBars["Add Certificate"].exists }
+        settle()
+        save("FirstUseImport")
+        button("Cancel").tap()
+        wait("and closes") { !self.app.navigationBars["Add Certificate"].exists }
+        XCTAssertTrue(app.buttons["Add Certificate"].firstMatch.isHittable)
+    }
+
+    /// A finger across the stop dates, then one date from the list of them.
+    func testTheTimelineFollowsAFinger() {
+        launch(signed: 40)
+        app.tabBars.buttons["Library"].tap()
+        let chart = app.descendants(matching: .any).matching(identifier: "library-timeline").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 12))
+        settle()
+        save("Timeline")
+        let top = chart.frame.minY, start = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        XCTAssertEqual(chart.frame.minY, top, accuracy: 1, "the page stays where it is under the finger")
+        settle()
+        XCTAssertEqual(chart.frame.minY, top, accuracy: 1, "and afterwards")
+        app.swipeUp(velocity: .slow)
+        settle()
+        app.swipeDown(velocity: .fast)
+        settle()
+        for filter in ["Soon", "Ended", "Valid", "All"] {
+            button(filter, beginning: true).tap()
+            settle(0.6)
+            save("Timeline-\(filter)")
+        }
+    }
+
+    /// Eight addresses at once: some are ready, some need something, one is there twice.
+    func testSeveralSourcesAreAddedAtOnce() {
+        launch()
+        app.tabBars.buttons["Sources"].tap()
+        button("Add Source").tap()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Source address'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 12))
+        save("AddSource")
+        field.tap()
+        field.typeText(["https://lantern.example.org/apps.json", "https://slow.example.org/apps.json", "https://gone.example.org/apps.json",
+                        "https://page.example.org/apps.json", "not an address", "https://lantern.example.org/apps.json", "https://quarry.example.org/apps.json",
+                        "https://meadow.example.org/apps.json"].joined(separator: "\n"))
+        settle(0.4)
+        save("AddSource-Typed")
+        button("Check", beginning: true).tap()
+        settle(0.7)
+        save("AddSource-Checking")
+        let add = button("Add 4 Sources")
+        settle(0.8)
+        save("AddSource-Checked")
+        add.tap()
+        wait("added") { self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS '4 added' OR label CONTAINS '4 sources added'")).firstMatch.exists }
+        settle()
+        save("AddSource-Added")
+        button("Close").tap()
+        wait("the new ones are in the list") { self.app.staticTexts["Lantern"].exists }
+        settle()
+        save("SourcesAfterAdding")
+    }
+
+    func testTheAppearanceChangesWhileItIsLookedAt() {
+        launch()
+        app.tabBars.buttons["Settings"].tap()
+        settle()
+        button("Appearance", beginning: true).tap()
+        settle(1.2)
+        save("Appearance")
+        button("Dark").tap()
+        settle(1)
+        save("AppearanceDark")
+        button("Blended", beginning: true).tap()
+        settle(0.6)
+        button("Galaxy").tap()
+        settle(0.8)
+        save("AppearanceBlend")
+        button("Light").tap()
+        settle(0.8)
+        back()
+        button("Storage", beginning: true).tap()
+        settle(1.2)
+        save("Storage")
+        back()
+        settle()
+    }
+
+    /// As far as a simulator goes: the app is served and iOS is asked. Installing needs an iPhone.
+    func testInstallingOpensItsScreenAndCanBeHidden() {
+        launch()
+        app.tabBars.buttons["Library"].tap()
+        settle()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pixel Forge'")).firstMatch.tap()
+        settle()
+        button("Install").tap()
+        wait("the install screen") { self.app.navigationBars["Install"].exists }
+        settle(1.5)
+        save("Install")
+        app.navigationBars["Install"].buttons.firstMatch.tap()
+        wait("it closes") { !self.app.navigationBars["Install"].exists }
     }
 }

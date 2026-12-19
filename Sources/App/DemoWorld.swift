@@ -12,6 +12,8 @@ struct DemoWorld {
     let defaults: UserDefaults
     /// Seconds each step takes. The worker stands in for the signer; everything around it is the app's own.
     let pace: Double
+    /// The first run stops while packaging, so trying again can be shown.
+    var failsOnce = false
 
     /// Set when the app was started by a tapping test.
     static let current: DemoWorld? = {
@@ -26,24 +28,35 @@ struct DemoWorld {
         } catch {
             fatalError("demo data: \(error)")
         }
-        return DemoWorld(documents: documents, defaults: defaults, pace: environment["CS_DEMO_PACE"].flatMap(Double.init) ?? 0.8)
+        return DemoWorld(documents: documents, defaults: defaults, pace: environment["CS_DEMO_PACE"].flatMap(Double.init) ?? 0.8,
+                         failsOnce: environment["CS_DEMO_FAILS"] != nil)
     }()
 
     /// Reports every step as the signer does, then writes a file.
     var worker: SigningWorkerRun {
-        let pace = pace
+        struct Stop: LocalizedError { let errorDescription: String? = "The app couldn\u{2019}t be packed: not enough room on this iPhone" }
+        let pace = pace, runs = Runs(), failsOnce = failsOnce
         return { input, emit in
+            let fails = failsOnce && runs.next() == 1
             for (step, from, to) in [(SigningStep.unpacking, 0.0, 0.38), (.patching, 0.38, 0.45), (.signing, 0.45, 0.45), (.packaging, 0.6, 1.0)] {
                 emit(.step(step))
                 emit(.log(step.sentence, isError: false))
                 for part in 1...10 {
                     Thread.sleep(forTimeInterval: pace / 10)
+                    if step == .signing { emit(.log("Signing Frameworks/Module\(part).framework", isError: false)) }
                     emit(.progress(from + (to - from) * Double(part) / 10))
+                    if fails, step == .packaging, part == 5 { throw Stop() }
                 }
             }
             try Data("SIGNED".utf8).write(to: input.outputURL)
             return SigningOutput(bundleID: "org.example.tidepool", displayName: "Tidepool", version: "4.2.0", size: 1_400_000)
         }
+    }
+
+    private final class Runs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { count += 1; return count } }
     }
 
     /// What "Files" gives back: a small app archive the importer really reads.
@@ -83,9 +96,14 @@ struct DemoWorld {
         // More of them, for a large collection.
         people += (3..<max(3, count)).map { ("Client \($0 - 2)", "TEAM00000\($0)", $0.isMultiple(of: 2), 60, 30 + Double($0) * 41) }
         var certificates: [CertificateRecord] = []
-        for person in people.prefix(max(1, count)) {
+        for (index, person) in people.prefix(count).enumerated() {
+            // Made up, like everything here: no authority gave out this number.
+            let digits = (0..<20).map { String(format: "%02x", ($0 * 37 + index * 91 + 11) % 256) }.joined()
+            let summary = CertificateSummary(commonName: "Example Signing: \(person.name)", organization: "Example Team", organizationalUnit: person.team,
+                                             notBefore: now.addingTimeInterval(-person.age * day), notAfter: now.addingTimeInterval(person.left * day),
+                                             serial: String(digits.prefix(16)).uppercased(), fingerprint: digits)
             let record = CertificateRecord(id: UUID(), nickname: person.name, dateAdded: now.addingTimeInterval(-person.age * day),
-                                           signingCertificate: nil, matchesProfile: true)
+                                           signingCertificate: summary, matchesProfile: true)
             var profile: [String: Any] = [
                 "Name": person.name, "UUID": UUID().uuidString, "TeamIdentifier": [person.team], "TeamName": "Example Team",
                 "CreationDate": now.addingTimeInterval(-person.age * day), "ExpirationDate": now.addingTimeInterval(person.left * day),
@@ -97,7 +115,7 @@ struct DemoWorld {
             certificates.append(record)
         }
         try encoder.encode(certificates).write(to: folder("Certificates").appendingPathComponent("index.json"))
-        defaults.set(certificates[0].id.uuidString, forKey: "certificates.activeID")
+        if let first = certificates.first { defaults.set(first.id.uuidString, forKey: "certificates.activeID") }
 
         let icons: [(name: String, symbol: String, colors: [Int])] = [
             ("Tidepool", "water.waves", [0x5CCBF6, 0x1E4FD8]), ("Pixel Forge", "hammer.fill", [0x3A3F4F, 0x0B0D14]),
@@ -105,14 +123,16 @@ struct DemoWorld {
             ("Ember", "flame.fill", [0xFFC071, 0xE0482B]), ("Northstar", "star.fill", [0x7887FF, 0x2B2F8F]), ("Papermill", "book.fill", [0xF2E6D0, 0xC99A56])
         ]
         var signed: [SignedApp] = []
-        for (index, left) in [6, 12, 12, 199, 212, 212, -4].map(Double.init).prefix(shown).enumerated() {
-            let art = icons[index], id = UUID(), home = try folder("Signed", id.uuidString)
+        // More than seven: spread over a year and a half, some on the same day.
+        let lives = [6, 12, 12, 199, 212, 212, -4] + (7..<max(7, shown)).map { $0 * $0 % 540 + 2 }
+        for (index, left) in lives.map(Double.init).prefix(certificates.isEmpty ? 0 : shown).enumerated() {
+            let art = icons[index % icons.count], id = UUID(), home = try folder("Signed", id.uuidString)
             let by = certificates[min(certificates.count - 1, left < 0 ? 2 : left == 12 ? 1 : 0)]
-            try Data(count: (index + 1) * 900_000).write(to: home.appendingPathComponent("app.ipa"))
+            try Data(count: (index % 7 + 1) * 900_000).write(to: home.appendingPathComponent("app.ipa"))
             try icon(symbol: art.symbol, colors: art.colors).pngData()?.write(to: home.appendingPathComponent("icon.png"))
-            signed.append(SignedApp(id: id, name: art.name, bundleID: "org.example.\(index)", version: "\(index + 1).2", signedAt: now.addingTimeInterval(-Double(index) * day),
+            signed.append(SignedApp(id: id, name: index < 7 ? art.name : "\(art.name) \(index / 7 + 1)", bundleID: "org.example.\(index)", version: "\(index + 1).2", signedAt: now.addingTimeInterval(-Double(index) * day),
                                     certificateID: by.id, certificateName: by.nickname, expiresAt: now.addingTimeInterval(left * day + 3600),
-                                    fileName: "app.ipa", iconFileName: "icon.png", size: Int64((index + 1) * 900_000), sourceAppID: nil))
+                                    fileName: "app.ipa", iconFileName: "icon.png", size: Int64((index % 7 + 1) * 900_000), sourceAppID: nil))
         }
         try encoder.encode(signed).write(to: folder("Signed").appendingPathComponent("index.json"))
 
@@ -161,6 +181,43 @@ struct DemoWorld {
             let config = UIImage.SymbolConfiguration(pointSize: 76, weight: .semibold)
             if let glyph = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
                 glyph.draw(at: CGPoint(x: (size.width - glyph.size.width) / 2, y: (size.height - glyph.size.height) / 2))
+            }
+        }
+    }
+}
+
+/// Other people's servers, made up: what a source address answers depends on its name. Nothing leaves the phone.
+final class DemoServer: URLProtocol, @unchecked Sendable {
+    static var configuration: URLSessionConfiguration {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [DemoServer.self]
+        return settings
+    }
+
+    private let lock = NSLock()
+    private var stopped = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() { lock.withLock { stopped = true } }
+
+    override func startLoading() {
+        let host = request.url?.host ?? "", name = host.components(separatedBy: ".")[0]
+        // A server takes its time, each a different one.
+        let delay = name.hasPrefix("slow") ? 3 : 0.35 + Double(name.utf8.reduce(0) { $0 + Int($1) } % 9) * 0.12
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+            guard !lock.withLock({ stopped }), let url = request.url else { return }
+            func answer(_ status: Int, _ text: String) {
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(text.utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            switch name {
+            case "gone": answer(404, "")
+            case "page": answer(200, "<html>Not a list of apps</html>")
+            default:
+                let apps = (1...4).map { #"{"name":"\#(name.capitalized) \#($0)","bundleIdentifier":"org.example.\#(name).\#($0)","version":"1.\#($0)","downloadURL":"https://example.org/\#(name)\#($0).ipa"}"# }
+                answer(200, #"{"name":"\#(name.capitalized)","apps":[\#(apps.joined(separator: ","))]}"#)
             }
         }
     }

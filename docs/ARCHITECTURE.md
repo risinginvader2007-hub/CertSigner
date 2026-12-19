@@ -40,11 +40,10 @@ What each file holds, and the rules, are in [`DESIGN.md`](../DESIGN.md). In shor
 - Screens `DesignSystem.swift`; rows `PrismRows.swift`; buttons `PrimaryButton.swift`; progress
   `ProgressRing.swift`; checks and errors `Components.swift`; toasts `ToastView.swift`; `SheetDepth.swift`
   (is a sheet covering the page).
-- `Prism/`: `PrismOptics.metal` (one colour effect for the slab, the lens and the dial),
-  `PrismCertificateCard`, `PrismCertificateParts`, `PrismSigningArc`, `PrismMaterials` (ground, toggle);
-  `CertificateStack` (Home and Certificates), `CertificateStage` (opening one in place).
-- Covers: `CoverView` shows what `Services/CoverArt` (pure, deterministic) makes and
-  `Services/CoverStore` keeps in `Caches/Covers`.
+- `Prism/`: `PrismOptics.metal` (`prismCertificate`: slab, crystal and numerals; `prismInstrument`: a signing
+  run), `LineFigure` (numerals made of lines), `PrismCertificateCard`, `PrismCertificateParts`,
+  `PrismMaterials` (ground, toggle); `CertificateStack` (Home and Certificates), `CertificateStage` (opening
+  one in place).
 - Motion: `MotionLab/Core` and `MotionLab/UI` are compiled into the app; `MotionLab/Playground` is not.
 
 ### Models
@@ -64,7 +63,11 @@ What each file holds, and the rules, are in [`DESIGN.md`](../DESIGN.md). In shor
   pending-delete finalisation), `StorageService`, `CacheService`.
 - Install: `InstallSession`, `LocalHTTPServer` (`NWListener`, HTTP/HTTPS, Range), `InstalledApps`
   (private LaunchServices, guarded), `ServerCertificateStore` (backloop.dev + custom certificates).
-- Sources: `RepositoryStore` (store-owned refresh tasks, ETag / Last-Modified, icon disk cache,
+- Sources: `SourceAddress` (what is an address, when two are the same, what may be shown or logged),
+  `SourceFetcher` (one request: HTTPS redirects only, 5 at most, 20 MB, 20 s), `SourceImport` (checking
+  many at once: 6 at a time, 100 a round; entries keep their id, what each is follows from facts, so the
+  order of the answers doesn't matter; the first address for a source wins; one write saves them all).
+  `RepositoryStore` (store-owned refresh tasks, ETag / Last-Modified, icon disk cache,
   `reason(for:)`, `technicalDetail(for:)`), `FileDownloader` (up to 8 parallel byte-range
   connections for files ≥ 8 MB).
   - `RepositoryParser` reads both layouts (a `versions` array per app, or one app entry per
@@ -185,13 +188,12 @@ on mismatch (the original behaviour).
   UIKit cross dissolve (0.30 s). The latest choice wins. `AppearanceAnchor` sets a new window's style
   before its first frame.
 - `PrismLight` holds where the light stands for one certificate. `TiltSource` owns the app's only
-  `CMMotionManager` and feeds every live certificate: 60 Hz while the phone moves, 15 Hz once the
+  `CMMotionManager` and feeds every live certificate: 120 Hz while the phone moves, 15 Hz once the
   phone and all lights have been still for 1.5 s, off when none is live (`PrismLiveliness`).
-- `PrismOptics` is drawn only when its picture changes: the lit share is rounded to the states the
-  60 ticks can show, and the view is compared before drawing. Each redraw emits the "Optics redraw"
+- `PrismOptics` is drawn only when its picture changes: the lit share is rounded to the states its
+  52 marks can show (60 on the instrument), and the view is compared before drawing. Each redraw emits the "Optics redraw"
   signpost.
-- Covers (`CoverArt`, `CoverStore`) are made once per icon off the main thread. An icon's fingerprint
-  is worked out once per image object.
+- `LibraryTimeline` works out groups, scale and places once for its apps; a finger only picks from them.
 - Pictures from sources (`RemoteImageCache`): at most 12 MB, counted as the bytes arrive; rows
   that want the same picture share one request, which stops when the last of them is gone.
 
