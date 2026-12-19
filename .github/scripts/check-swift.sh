@@ -8,14 +8,14 @@ git clone -q --depth 1 --branch 0.9.19 https://github.com/weichsel/ZIPFoundation
 common=(-sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -module-cache-path "$out/cache" -I "$out" -suppress-warnings)
 xcrun swiftc "${common[@]}" -emit-module -module-name ZIPFoundation -emit-module-path "$out/ZIPFoundation.swiftmodule" \
   $(find "$out/zip/Sources" -name "*.swift") || exit 1
-# The app's own warnings are wanted.
-common=("${common[@]/-suppress-warnings/-no-color-diagnostics}")
+# The app's own warnings are wanted, and every file's mistakes, not the first file's.
+common=("${common[@]/-suppress-warnings/-no-color-diagnostics}" -continue-building-after-errors -j 4)
 bridge=(-import-objc-header Sources/Bridging/CertSigner-Bridging-Header.h -Xcc -IVendor/ZSignBridge)
 app=$(find Sources MotionLab/Core MotionLab/UI -name "*.swift" ! -name PrismSigningInstrument.swift)
 failed=0
 echo "== app (debug)"
-xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -Onone -enable-testing -emit-module \
-  -module-name CertSigner -emit-module-path "$out/CertSigner.swiftmodule" $app >"$out/module.log" 2>&1 || grep "error:" "$out/module.log"
+xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -Onone -enable-testing -wmo -emit-module \
+  -module-name CertSigner -emit-module-path "$out/CertSigner.swiftmodule" $app >"$out/module.log" 2>&1; echo "module: exit $?"; ls "$out"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -typecheck -module-name CertSigner $app || failed=1
 echo "== app (release)"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -typecheck -module-name CertSigner $app 2>&1 | grep "error:" && failed=1

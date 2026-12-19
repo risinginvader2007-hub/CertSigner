@@ -48,14 +48,17 @@ struct LibraryTimeline: Equatable {
         let today = calendar.startOfDay(for: now)
         func days(to date: Date) -> Int { calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0 }
         func signed(_ apps: [SignedApp]) -> Int { min(0, apps.map { days(to: $0.signedAt) }.min() ?? 0) }
-        let dated = apps.compactMap { app in app.expiresAt.map { (app: app, end: $0) } }
-            .sorted { $0.end == $1.end ? $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending : $0.end < $1.end }
-        let byDay = Dictionary(grouping: dated.filter { $0.end > now }) { calendar.startOfDay(for: $0.end) }
-        let live = byDay.keys.sorted().map { day -> Group in
-            let apps = (byDay[day] ?? []).map(\.app)
+        typealias Dated = (app: SignedApp, end: Date)
+        let dated: [Dated] = apps.compactMap { app -> Dated? in app.expiresAt.map { (app: app, end: $0) } }
+            .sorted { (a: Dated, b: Dated) -> Bool in
+                a.end == b.end ? a.app.name.localizedCaseInsensitiveCompare(b.app.name) == .orderedAscending : a.end < b.end
+            }
+        let byDay: [Date: [Dated]] = Dictionary(grouping: dated.filter { $0.end > now }) { calendar.startOfDay(for: $0.end) }
+        let live: [Group] = byDay.keys.sorted().map { day -> Group in
+            let apps = (byDay[day] ?? []).map { $0.app }
             return Group(id: .day(day), day: days(to: day), apps: apps, firstSigned: signed(apps))
         }
-        let gone = dated.filter { $0.end <= now }.map(\.app)
+        let gone: [SignedApp] = dated.filter { $0.end <= now }.map { $0.app }
         let ended = gone.last?.expiresAt.map { [Group(id: .ended, day: days(to: $0), apps: gone, firstSigned: signed(gone))] } ?? []
         groups = live + ended
         var lanes = live.map { Lane(kind: .day, groups: [$0]) }
