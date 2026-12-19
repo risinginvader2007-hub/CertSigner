@@ -19,6 +19,8 @@ struct Accent: Identifiable, Equatable {
     let colors: [Color]
     let text: Color
     let fill: Color
+    /// Words on `fill`.
+    let onFill: Color
     let group: Group
     let isCustom: Bool
     /// The resolved colours, for the contrast tests.
@@ -71,6 +73,7 @@ struct Accent: Identifiable, Equatable {
         colors = stops.count == 1 ? [stops[0].color, stops[0].color] : stops.map(\.color)
         text = Accent.dynamic(resolved.textLight, resolved.textDark)
         fill = Accent.dynamic(resolved.fillLight, resolved.fillDark)
+        onFill = Accent.dynamic(Accent.label(on: resolved.fillLight, first: Accent.paper), Accent.label(on: resolved.fillDark, first: Accent.night))
     }
 
     static func midpoint(_ stops: [RGBA]) -> RGBA {
@@ -80,6 +83,16 @@ struct Accent: Identifiable, Equatable {
         case 2: return stops[0].mixed(with: stops[1], 0.5)
         default: return stops[stops.count / 2]
         }
+    }
+
+    static let paper = RGBA(r: 1, g: 1, b: 1, a: 1)
+    static let night = RGBA(r: 0x0B / 255, g: 0x0C / 255, b: 0x0D / 255, a: 1)
+
+    /// Small words on the accent: white in light and near black in dark, unless the other reads better there.
+    static func label(on fill: RGBA, first: RGBA) -> RGBA {
+        let other = first == paper ? night : paper
+        let contrast = fill.contrast(with: first)
+        return contrast >= textContrast || contrast >= fill.contrast(with: other) ? first : other
     }
 
     /// `color`, moved away from the ground only as far as the contrast needs.

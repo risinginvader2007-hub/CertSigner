@@ -23,6 +23,9 @@ final class AccentTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(c.textDark.contrast(with: Accent.groundDark), 4.5, "\(accent.name) text, dark")
             XCTAssertGreaterThanOrEqual(c.fillLight.contrast(with: Accent.groundLight), 3, "\(accent.name) mark, light")
             XCTAssertGreaterThanOrEqual(c.fillDark.contrast(with: Accent.groundDark), 3, "\(accent.name) mark, dark")
+            // The better of white and near black: nothing on every colour can do more than this.
+            XCTAssertGreaterThanOrEqual(c.fillLight.contrast(with: Accent.label(on: c.fillLight, first: Accent.paper)), 4.4, "\(accent.name) label, light")
+            XCTAssertGreaterThanOrEqual(c.fillDark.contrast(with: Accent.label(on: c.fillDark, first: Accent.night)), 4.4, "\(accent.name) label, dark")
         }
     }
 

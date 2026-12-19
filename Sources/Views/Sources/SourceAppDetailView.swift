@@ -104,8 +104,8 @@ struct SourceAppDetailView: View {
             if let reason {
                 PrismNote(text: "\(reason)\(app.versions.count > 1 ? " Try an earlier version below." : "")").onGround()
             } else {
-                (Text("Get signs with ") + Text(certificates.active.flatMap { $0.canSign() ? $0.displayName : nil } ?? "your default certificate").fontWeight(.semibold).foregroundStyle(Prism.ink)
-                    + Text(" and installs. Download and Review lets you choose the certificate and options first."))
+                let signer = Text(certificates.active.flatMap { $0.canSign() ? $0.displayName : nil } ?? "your default certificate").fontWeight(.semibold).foregroundStyle(Prism.ink)
+                Text("Get signs with \(signer) and installs. Download and Review lets you choose the certificate and options first.")
                     .prismText(.caption)
                     .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)

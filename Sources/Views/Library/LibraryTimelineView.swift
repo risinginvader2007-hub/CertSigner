@@ -231,7 +231,7 @@ private struct TimelineChart: View {
 }
 
 /// Weeks inside the magnified 30 days, months after it. A label that would touch the last is left out.
-private struct TimelineAxis: View, @preconcurrency Equatable {
+private struct TimelineAxis: View, Equatable {
     let timeline: LibraryTimeline
     let gutter: CGFloat
     let inner: CGFloat
@@ -257,7 +257,7 @@ private struct TimelineAxis: View, @preconcurrency Equatable {
 }
 
 /// One lane. Drawn again only when what is in it changes, not while a finger moves.
-private struct TimelineLane: View, @preconcurrency Equatable {
+private struct TimelineLane: View, Equatable {
     let lane: LibraryTimeline.Lane
     let timeline: LibraryTimeline
     let icons: [UUID: UIImage]

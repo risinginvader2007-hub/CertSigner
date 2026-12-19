@@ -15,7 +15,7 @@ app=$(find Sources MotionLab/Core MotionLab/UI -name "*.swift" ! -name PrismSign
 failed=0
 echo "== app (debug)"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -Onone -enable-testing -emit-module -experimental-skip-non-inlinable-function-bodies \
-  -module-name CertSigner -emit-module-path "$out/CertSigner.swiftmodule" $app >/dev/null 2>&1
+  -module-name CertSigner -emit-module-path "$out/CertSigner.swiftmodule" $app >"$out/module.log" 2>&1 || grep "error:" "$out/module.log"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -D DEBUG -typecheck -module-name CertSigner $app || failed=1
 echo "== app (release)"
 xcrun swiftc "${common[@]}" "${bridge[@]}" -typecheck -module-name CertSigner $app 2>&1 | grep "error:" && failed=1
