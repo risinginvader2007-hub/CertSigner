@@ -246,7 +246,7 @@ struct HomeView: View {
                 .buttonStyle(.app(.secondary, size: .compact))
             }
             .padding(.top, Space.x4)
-        } else if let active, active.status() == .expiringSoon, let days = active.daysLeft {
+        } else if let active, case .expiringSoon(let days) = active.status() {
             PrismNotice("This certificate expires \(days == 0 ? "today" : days == 1 ? "tomorrow" : "in \(days) days")",
                         message: "Apps signed with it stop opening on their own date. Import its replacement before then.")
                 .padding(.top, Space.x4)

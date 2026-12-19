@@ -123,7 +123,10 @@ extension Certificate {
     }
 
     /// The signal only when something has to be done.
-    var validityTone: PrismTone { !canSign() || status() == .expiringSoon ? .signal : .neutral }
+    var validityTone: PrismTone {
+        if case .expiringSoon = status() { return .signal }
+        return canSign() ? .neutral : .signal
+    }
 
     /// "Personal expired on November 30, 2026", for the place where it was going to sign. `nil`: it can.
     var problemLine: String? {

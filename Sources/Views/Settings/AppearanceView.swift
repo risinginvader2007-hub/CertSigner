@@ -96,7 +96,7 @@ private struct LightStage: View {
             let spot = Self.place(angle, on: track)
             ZStack {
                 Ellipse().strokeBorder(Prism.line, lineWidth: 1).frame(width: track.width, height: track.height)
-                PrismCertificateCard(face: certificate.map(CertificateFace.init) ?? .sample, light: Self.light(angle))
+                PrismCertificateCard(face: certificate.map { CertificateFace($0) } ?? .sample, light: Self.light(angle))
                     .frame(width: cardWidth)
                     .dynamicTypeSize(.large)
                     .allowsHitTesting(false)
