@@ -215,23 +215,112 @@ final class SigningQueueTests: XCTestCase {
         }
         try await sign { fixture, id in
             await fixture.queue.process()
-            XCTAssertNotNil(fixture.queue.installRequest, "nobody is looking: the app asks")
+            XCTAssertNotNil(fixture.queue.installOffers.first, "nobody is looking: the app asks")
         }
         try await sign { fixture, id in
             fixture.queue.watch(id)
             await fixture.queue.process()
-            XCTAssertNil(fixture.queue.installRequest, "nothing covers the screen that shows the result")
+            XCTAssertNil(fixture.queue.installOffers.first, "nothing covers the screen that shows the result")
             XCTAssertNotNil(fixture.queue.claimInstall(id))
             XCTAssertNil(fixture.queue.claimInstall(id))
             fixture.queue.unwatch(id)
-            XCTAssertNil(fixture.queue.installRequest)
+            XCTAssertNil(fixture.queue.installOffers.first)
         }
         try await sign { fixture, id in
             fixture.queue.watch(id)
             await fixture.queue.process()
             fixture.queue.unwatch(id)
-            XCTAssertNotNil(fixture.queue.installRequest, "closed early: the app asks")
+            XCTAssertNotNil(fixture.queue.installOffers.first, "closed early: the app asks")
         }
+    }
+
+    /// Regression: a second job for the same file could only fail, because the first one had replaced it.
+    func testTheSameFileIsNeverQueuedTwice() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let first = fixture.enqueue()
+        XCTAssertEqual(fixture.enqueue().id, first.id)
+        await fixture.queue.process()
+        let signed = try XCTUnwrap(fixture.signedApps.apps.first)
+        let again = fixture.queue.enqueueResign(signed, certificateID: fixture.replacement)
+        XCTAssertEqual(fixture.queue.enqueueResign(signed, certificateID: fixture.selected).id, again.id)
+        XCTAssertEqual(fixture.queue.tasks.map(\.id), [again.id])
+        XCTAssertEqual(fixture.queue.tasks.first?.certificateID, fixture.replacement, "the waiting job is untouched")
+        // The worker refuses the replacement, so this fails; asking again starts the same job with the new choice.
+        await fixture.queue.process()
+        XCTAssertEqual(fixture.queue.tasks.first?.status, .failed)
+        XCTAssertEqual(fixture.queue.enqueueResign(signed, certificateID: fixture.selected).id, again.id)
+        await fixture.queue.process()
+        XCTAssertTrue(fixture.queue.tasks.isEmpty)
+        XCTAssertEqual(fixture.signedApps.apps.count, 1)
+        XCTAssertNotEqual(fixture.signedApps.apps.first?.id, signed.id)
+    }
+
+    /// Regression: the second app to finish replaced the first one's install offer.
+    func testEveryAppThatFinishesIsOfferedOnceInOrder() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        fixture.queue.enqueue(app: fixture.app, certificateID: fixture.selected, options: SigningOptions(mode: .strict), installWhenDone: true)
+        await fixture.queue.process()
+        let first = try XCTUnwrap(fixture.signedApps.apps.first)
+        XCTAssertEqual(fixture.queue.installOffers.map(\.id), [first.id])
+        // A second file of the same app, signed before the first offer was shown.
+        let source = fixture.directory.appendingPathComponent("second.ipa")
+        try FileManager.default.copyItem(at: fixture.signedApps.ipaURL(for: first), to: source)
+        var copy = first
+        copy.id = fixture.signedApps.reserve().0
+        try FileManager.default.copyItem(at: source, to: fixture.signedApps.ipaURL(for: copy))
+        copy.signingTaskID = nil
+        try fixture.signedApps.add(copy, iconSource: nil)
+        let task = fixture.queue.enqueueResign(copy, certificateID: fixture.selected)
+        fixture.queue.watch(task.id)
+        await fixture.queue.process()
+        fixture.queue.unwatch(task.id)
+        let offered = fixture.queue.takeInstallOffer()
+        XCTAssertEqual(offered?.id, first.id)
+        XCTAssertNotEqual(fixture.queue.installOffers.first?.id, first.id, "handed out once")
+        // One that was deleted before its turn is skipped.
+        for app in fixture.signedApps.apps { fixture.signedApps.delete(app) }
+        XCTAssertNil(fixture.queue.takeInstallOffer())
+        XCTAssertTrue(fixture.queue.installOffers.isEmpty)
+    }
+
+    /// Regression: closed between saving the signed app and taking the job off the list, the job said
+    /// "Interrupted" and Retry said the IPA was gone.
+    func testAJobThatHadSignedWhenTheAppClosedIsFinishedAtLaunch() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let imported = fixture.directory.appendingPathComponent("Library/\(fixture.app.id.uuidString)")
+        let kept = fixture.directory.appendingPathComponent("kept")
+        let libraryIndex = fixture.directory.appendingPathComponent("Library/index.json")
+        let before = try Data(contentsOf: libraryIndex)
+        try FileManager.default.copyItem(at: imported, to: kept)
+        var task = fixture.enqueue()
+        await fixture.queue.process()
+        XCTAssertEqual(fixture.signedApps.apps.first?.signingTaskID, task.id)
+
+        // Back to the moment before the rest was done: the job still listed as running, the IPA still there.
+        task.status = .running
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([task]).write(to: fixture.directory.appendingPathComponent("Signing/queue.json"))
+        try FileManager.default.copyItem(at: kept, to: imported)
+        try before.write(to: libraryIndex)
+
+        let library = LibraryStore(documents: fixture.directory)
+        await library.load()
+        XCTAssertEqual(library.apps.count, 1)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.suite))
+        let signedApps = SignedAppsStore(documents: fixture.directory, defaults: defaults)
+        let queue = SigningQueue(certificates: fixture.certificates, library: library, signedApps: signedApps, toasts: ToastCenter(),
+                                 documents: fixture.directory, automaticallyProcesses: false)
+        XCTAssertTrue(queue.tasks.isEmpty, "it isn't shown as interrupted")
+        await queue.process()
+        XCTAssertEqual(signedApps.apps.count, 1, "and not signed again")
+        XCTAssertTrue(library.apps.isEmpty, "the imported IPA goes, as it would have")
+        let after = SigningQueue(certificates: fixture.certificates, library: library, signedApps: signedApps, toasts: ToastCenter(),
+                                 documents: fixture.directory, automaticallyProcesses: false)
+        XCTAssertTrue(after.tasks.isEmpty)
     }
 
     func testSignedAppIndexWriteFailureKeepsOriginalAndReportsFailure() async throws {

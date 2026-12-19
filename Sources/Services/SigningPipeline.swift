@@ -314,7 +314,8 @@ final class SigningJob: ObservableObject {
         options: SigningOptions,
         store: SignedAppsStore,
         runWorker: @escaping SigningWorkerRun = { try SigningWorker.run($0, emit: $1) },
-        logFolder: URL? = nil
+        logFolder: URL? = nil,
+        taskID: UUID? = nil
     ) async {
         guard !isRunning, result == nil else { return }
         reset()
@@ -368,7 +369,8 @@ final class SigningJob: ObservableObject {
                 fileName: fileName,
                 iconFileName: nil,
                 size: output.size,
-                sourceAppID: app.id
+                sourceAppID: app.id,
+                signingTaskID: taskID
             )
             try store.add(record, iconSource: iconURL)
             signedApp = record

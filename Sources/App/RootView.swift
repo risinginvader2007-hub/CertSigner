@@ -33,6 +33,10 @@ struct RootView: View {
     /// The intro plays once, on first launch.
     @AppStorage("ui.introSeen") private var introSeen = false
     @ObservedObject private var updates = UpdateService.shared
+    /// The signed app being offered for installing.
+    @State private var installing: SignedApp?
+
+    private struct InstallTurn: Equatable { let next, showing: UUID? }
 
     var body: some View {
         TabShell()
@@ -70,7 +74,7 @@ struct RootView: View {
                 SigningLogSheet(taskID: run.id)
                     .sheetChrome()
             }
-            .sheet(item: $queue.installRequest) { app in
+            .sheet(item: $installing) { app in
                 InstallSheet(app: app)
                     .sheetChrome()
             }
@@ -78,6 +82,7 @@ struct RootView: View {
                 UpdateSheet()
                     .sheetChrome()
             }
+            .task(id: InstallTurn(next: queue.installOffers.first?.id, showing: installing?.id)) { await offerNextInstall() }
             .onOpenURL { url in handleIncoming(url) }
             .onReceive(StorageReports.shared.$messages) { _ in
                 Task {
@@ -96,6 +101,16 @@ struct RootView: View {
                 toasts.show(message, kind: .success)
                 AppLog.info("launch: \(message)")
             }
+    }
+
+    /// Shows the next signed app to install as soon as nothing else is open, whatever opened it: an offer
+    /// made under another sheet would never appear.
+    private func offerNextInstall() async {
+        guard installing == nil, !queue.installOffers.isEmpty else { return }
+        while PresentedSheet.isOpen {
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+        }
+        installing = queue.takeInstallOffer()
     }
 
     /// Certificate hand-off from the Get CertSigner page (certsigner://import#…).
@@ -141,6 +156,15 @@ struct RootView: View {
         case .unreadable(let name, let reason):
             toasts.show("Couldn't read \(name): \(reason)", kind: .error)
         }
+    }
+}
+
+/// Whether any sheet or alert is on screen, from whichever view it came.
+@MainActor
+enum PresentedSheet {
+    static var isOpen: Bool {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .contains { $0.presentedViewController != nil }
     }
 }
 

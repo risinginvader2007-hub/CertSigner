@@ -61,8 +61,8 @@ final class SigningQueue: ObservableObject {
     @Published private(set) var tasks: [SigningTask] = []
     /// Live state (step, progress, log) for tasks that ran this session.
     @Published private(set) var jobs: [UUID: SigningJob] = [:]
-    /// Set when auto-install is on and a job finishes; RootView presents the install sheet.
-    @Published var installRequest: SignedApp?
+    /// Signed and to be installed, in the order they finished. Each is shown once, one after the other.
+    @Published private(set) var installOffers: [SignedApp] = []
     /// The last committed result per task, kept for this app session after the task and its live
     /// job leave the queue. Cleared on retry (a new attempt) and on remove.
     @Published private(set) var results: [UUID: SigningAttemptResult] = [:]
@@ -80,6 +80,8 @@ final class SigningQueue: ObservableObject {
     private var watched: Set<UUID> = []
     /// Signed while their own sheet was open, and to be installed: that sheet offers it once its ring has closed.
     private var awaitingInstall: [UUID: SignedApp] = [:]
+    /// Jobs that had signed their app when CertSigner was closed. What was left to do is done once the library is read.
+    private var leftovers: [SigningTask] = []
 
     init(certificates: CertificateStore, library: LibraryStore, signedApps: SignedAppsStore, toasts: ToastCenter,
          documents: URL? = nil, automaticallyProcesses: Bool = true,
@@ -98,7 +100,9 @@ final class SigningQueue: ObservableObject {
 
         let saved = index.load() ?? []
         StorageReports.shared.loaded("signing queue", index)
-        tasks = saved.map { task in
+        let finished = Set(signedApps.apps.compactMap(\.signingTaskID))
+        leftovers = saved.filter { finished.contains($0.id) }
+        tasks = saved.filter { !finished.contains($0.id) }.map { task in
             var task = task
             if task.status == .running {
                 task.status = .failed
@@ -116,7 +120,18 @@ final class SigningQueue: ObservableObject {
     func unwatch(_ id: UUID) {
         watched.remove(id)
         // Closed before it was offered there.
-        if let app = claimInstall(id) { installRequest = app }
+        if let app = claimInstall(id) { offerInstall(app) }
+    }
+
+    private func offerInstall(_ app: SignedApp) {
+        if !installOffers.contains(where: { $0.id == app.id }) { installOffers.append(app) }
+    }
+
+    /// The next app to offer, handed out once. One that was deleted meanwhile is skipped.
+    func takeInstallOffer() -> SignedApp? {
+        let next = installOffers.first { offer in signedApps.apps.contains { $0.id == offer.id } }
+        installOffers = next.flatMap { next in installOffers.firstIndex { $0.id == next.id } }.map { Array(installOffers[($0 + 1)...]) } ?? []
+        return next
     }
 
     /// The app to install after this run, handed out once.
@@ -128,6 +143,7 @@ final class SigningQueue: ObservableObject {
 
     // MARK: Enqueue
 
+    /// One app is one job. While it waits or runs, asking again gives that job back.
     @discardableResult
     func enqueue(app: LibraryApp, certificateID: UUID, options: SigningOptions, installWhenDone: Bool? = nil) -> SigningTask {
         let task = SigningTask(
@@ -138,8 +154,7 @@ final class SigningQueue: ObservableObject {
             replacingSignedID: nil, status: .queued, errorMessage: nil, createdAt: Date(),
             installWhenDone: installWhenDone
         )
-        add(task)
-        return task
+        return add(task)
     }
 
     /// Re-signs a signed IPA with the given certificate and replaces the old entry on success.
@@ -150,15 +165,26 @@ final class SigningQueue: ObservableObject {
             source: .signed(signed.id), certificateID: certificateID, options: SigningOptions(mode: SigningMode.defaultMode),
             replacingSignedID: signed.id, status: .queued, errorMessage: nil, createdAt: Date()
         )
-        add(task)
-        return task
+        return add(task)
     }
 
-    private func add(_ task: SigningTask) {
-        tasks.append(task)
+    /// A job for the same file is never added twice: signing it replaces or removes the file, so the
+    /// second one could only fail. One that failed starts again with what was asked for now.
+    private func add(_ task: SigningTask) -> SigningTask {
+        var task = task
+        if let index = tasks.firstIndex(where: { $0.source == task.source }) {
+            guard tasks[index].status == .failed else { return tasks[index] }
+            task.id = tasks[index].id
+            jobs[task.id] = nil
+            results[task.id] = nil
+            tasks[index] = task
+        } else {
+            tasks.append(task)
+        }
         save()
         AppLog.info("Queued signing: \(task.name) (\(task.bundleID))")
         scheduleProcessing()
+        return task
     }
 
     func retry(_ id: UUID, playsHaptic: Bool = true) {
@@ -252,6 +278,14 @@ final class SigningQueue: ObservableObject {
         while library.isLoading {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        for task in leftovers {
+            AppLog.info("\(task.name) was signed before CertSigner was closed")
+            clearUp(after: task)
+        }
+        if !leftovers.isEmpty {
+            leftovers = []
+            save()
+        }
         while let next = tasks.first(where: { $0.status == .queued }) {
             await run(next.id)
         }
@@ -309,7 +343,8 @@ final class SigningQueue: ObservableObject {
             options: task.options,
             store: signedApps,
             runWorker: runWorker,
-            logFolder: logFolder
+            logFolder: logFolder,
+            taskID: id
         )
 
         guard job.result == .success, let signed = job.signedApp else {
@@ -323,16 +358,9 @@ final class SigningQueue: ObservableObject {
         }
 
         AppLog.info("Signed \(signed.name) → \(signed.fileName)")
-        if let replaced = task.replacingSignedID, let old = signedApps.apps.first(where: { $0.id == replaced }) {
-            signedApps.delete(old)
-        }
-        if case .library(let appID) = task.source,
-           SettingsKeys.bool(SettingsKeys.deleteOriginal, default: true),
-           let app = library.apps.first(where: { $0.id == appID }) {
-            library.delete(app)
-        }
+        clearUp(after: task)
         if task.installWhenDone ?? SettingsKeys.bool(SettingsKeys.autoInstall, default: false) {
-            if watched.contains(id) { awaitingInstall[id] = signed } else { installRequest = signed }
+            if watched.contains(id) { awaitingInstall[id] = signed } else { offerInstall(signed) }
         }
         // Commit the result before the live job leaves, so observers never see neither.
         results[id] = SigningAttemptResult(taskID: id, attemptID: job.attemptID, appName: signed.name,
@@ -342,6 +370,18 @@ final class SigningQueue: ObservableObject {
         jobs[id] = nil
         save()
         report(id, "Signed \(signed.name)", kind: .success)
+    }
+
+    /// What a signed app makes redundant: the one it replaces, and the imported IPA.
+    private func clearUp(after task: SigningTask) {
+        if let replaced = task.replacingSignedID, let old = signedApps.apps.first(where: { $0.id == replaced }) {
+            signedApps.delete(old)
+        }
+        if case .library(let appID) = task.source,
+           SettingsKeys.bool(SettingsKeys.deleteOriginal, default: true),
+           let app = library.apps.first(where: { $0.id == appID }) {
+            library.delete(app)
+        }
     }
 
     private func setStatus(_ id: UUID, _ status: SigningTask.Status, error: String?) {

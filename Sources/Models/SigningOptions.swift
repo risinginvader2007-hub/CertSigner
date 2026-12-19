@@ -61,6 +61,8 @@ struct SignedApp: Identifiable, Codable, Hashable {
     var iconFileName: String?
     var size: Int64
     var sourceAppID: UUID?
+    /// The job that made it, so a job the app was closed on can tell that it had finished.
+    var signingTaskID: UUID? = nil
 
     func status(now: Date = Date()) -> CertificateStatus {
         CertificateStatus.evaluate(expiration: expiresAt, now: now)
