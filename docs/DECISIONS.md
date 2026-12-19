@@ -90,6 +90,32 @@ Originally from the Hermes handover (§5, §6), 2026-11-07 → 11-10. Add new en
   without a flash.
 - Card shadow on a single base shape; no shine sweep on repeated Library rows.
 
+### Line (2026-12-19)
+- **Numbers a screen is about are drawn from lines** that also measure something. The lines are read out of SF
+  Pro's own outlines once and kept; the certificate's shader gets the result as a small texture. Rejected:
+  drawing text over the crystal (it can't be bent with it) and a custom font (a second set of shapes to keep).
+- **No share for a step nobody measures.** zsign reports lines, not how much is left, so "Signing" moves with
+  each line and shows no percentage. A made-up estimate was the old behaviour.
+- **A job is one file** (bundle ID, version and size), not one bundle ID. Two versions of an app can be queued,
+  the same file can't twice, and a file that was picked is never swapped for a record in Library.
+- **The default certificate can always sign.** Deleting it makes the first one that can the default, in the
+  order they are listed, or none. An expired one can be opened but not be the default. A queued job never moves
+  to another certificate by itself.
+- **What was started survives a detour.** Quick Sign or Re-sign without a certificate keeps what it was about in
+  `ImportCoordinator` and goes on after the import. Leaving the import forgets it.
+- **A damaged index is never written over.** It is moved aside and said; stores write first and change what they
+  show only when the write worked.
+- **A source address is a secret until proven otherwise.** It can hold a token. Only server and path are shown,
+  spoken or logged, and "the same address" compares what RFC 3986 calls equal, case kept in paths and queries.
+- **Checking many sources depends on facts, not on the order of answers.** Each entry keeps the facts about it;
+  what it is, and which of two is the duplicate, follows from them every time. The first address for a source
+  wins, so adding waits for the addresses above it. Tested in every order. Rejected: deciding when an answer
+  arrives (the second finding of the audit, A18).
+- **The timeline owns its gesture in UIKit.** A drag across it selects and the page stays still; a vertical one
+  scrolls the page. SwiftUI's drag took part in both.
+- **The signing screen's end is shown by the instrument first**, then by words and keys, then iOS asks to
+  install. The install is claimed once from the queue, so two screens can't both ask.
+
 ### Prism 2.0 (2026-12)
 The theme notes above describe builds 67–118. From 2.0:
 - **A container must not grow with what it is offered.** The certificate card filled any height, and the

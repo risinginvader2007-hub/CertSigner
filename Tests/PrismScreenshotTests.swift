@@ -137,11 +137,66 @@ final class PrismScreenshotTests: XCTestCase {
         await world.library.load()
         let app = try XCTUnwrap(world.library.apps.first)
         try await both(world.sheet(SignAppSheet(app: app)), "ReviewAndSign", end: true, settle: 3)
+        let timeline = LibraryTimeline(world.signedApps.apps)
+        try await both(world.sheet(StopDatesSheet(timeline: timeline, filter: .all) { _ in }), "StopDates", settle: 3)
+        try await both(world.sheet(LibraryFilterSheet(sort: .constant(.expiry), statusFilter: .constant(.all), certificateFilter: .constant(nil),
+                                                      certificates: world.certificates.certificates.map { ($0.id, $0.displayName) }, isFiltering: false,
+                                                      shown: "Showing 7 of 7 apps.") { }), "SortAndFilter", settle: 3)
         try await both(world.sheet(ImportCertificateView()), "ImportCertificate", settle: 3)
         try await both(world.sheet(CertificatePickerSheet(title: "Active certificate", selectedID: world.certificates.activeID) { _ in }), "CertificatePicker", settle: 3)
         try await both(world.sheet(AddSourceSheet(draft: SourceDraft())), "AddSource", settle: 3)
         try await both(world.sheet(UpdateSheet()), "Update", settle: 3)
         try await both(world.sheet(CustomBlendSheet { _, _ in }), "CustomBlend", settle: 3)
+    }
+
+    /// Several sources at once, through the real checks against a made-up server (DemoServer).
+    func testAddingSeveralSources() async throws {
+        let world = try makeWorld(), store = RepositoryStore(documents: documents.appendingPathComponent("several", isDirectory: true), refreshesOnLaunch: false,
+                                                             fetcher: SourceFetcher(configuration: DemoServer.configuration))
+        func sheet(_ draft: SourceDraft) -> some View { world.sheet(AddSourceSheet(draft: draft).environmentObject(store)) }
+        let typed = SourceDraft()
+        typed.text = "https://lantern.example.com/apps.json\nhttps://orchard.example.org/source.json"
+        try await both(sheet(typed), "AddSourcesTyped", settle: 3)
+
+        let checking = SourceDraft()
+        checking.text = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["notes.txt"]).joined(separator: "\n")
+        checking.start(store, single: false, animation: nil)
+        let run = try XCTUnwrap(checking.run)
+        try await until { run.entries.filter { $0.state == .ready }.count == 3 }
+        try await shoot(sheet(checking), "AddSourcesChecking-Light", .light, settle: 1)
+        try await until { run.counts.pending == 0 }
+        try await both(sheet(checking), "AddSourcesChecked", end: true, settle: 3)
+        run.add()
+        try await until { run.entries.filter { $0.state == .added }.count == 6 }
+        try await both(sheet(checking), "AddSourcesAdded", settle: 3)
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<600 where !condition() { try await Task.sleep(nanoseconds: 25_000_000) }
+        XCTAssertTrue(condition(), "it never came to that")
+    }
+
+    /// A hundred signed apps, and what opens from Library.
+    func testALargeLibrary() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        try DemoWorld.write(to: documents, defaults: defaults, certificates: 3, signed: 100)
+        let world = World(documents: documents, defaults: defaults, worker: { try SigningWorker.run($0, emit: $1) })
+        world.router.tab = .library
+        try await both(world.around(RootView()), "Library100", end: true)
+    }
+
+    /// The smallest width the app runs at.
+    func testACompactPhone() async throws {
+        let world = try makeWorld()
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first), certificate = try XCTUnwrap(world.certificates.active?.id), small = CGSize(width: 375, height: 812)
+        for (tab, name) in [(AppTab.home, "Home"), (.library, "Library"), (.sources, "Sources"), (.settings, "Settings")] {
+            world.router.tab = tab
+            try await shoot(world.around(RootView()), "\(name)-Compact", .light, end: true, size: small)
+        }
+        try await shoot(world.around(NavigationStack { CertificateDetailView(certificateID: certificate) }), "CertificateDetail-Compact", .dark, end: true, size: small)
+        try await shoot(world.around(NavigationStack { AppearanceView() }), "Appearance-Compact", .light, end: true, size: small)
+        try await shoot(world.around(SignAppSheet(app: app)), "ReviewAndSign-Compact", .light, end: true, size: small)
     }
 
     /// The real signing screen, driven by the real queue: held while signing, then stopped, then finished.
@@ -380,12 +435,12 @@ final class PrismScreenshotTests: XCTestCase {
         try await shoot(view, "\(name)-Dark", .dark, end: end)
     }
 
-    private func present<V: View>(_ view: V, _ style: UIUserInterfaceStyle) throws -> UIWindow {
+    private func present<V: View>(_ view: V, _ style: UIUserInterfaceStyle, size: CGSize? = nil) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         // RootView applies the stored choice to its window.
         UserDefaults.standard.set(style == .dark ? "dark" : "light", forKey: SettingsKeys.appearance)
         let window = UIWindow(windowScene: scene)
-        window.frame = scene.screen.bounds
+        window.frame = size.map { CGRect(origin: .zero, size: $0) } ?? scene.screen.bounds
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
         window.rootViewController = UIHostingController(rootView: view)
@@ -393,10 +448,10 @@ final class PrismScreenshotTests: XCTestCase {
         return window
     }
 
-    private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false, settle: Double = 1.6) async throws {
+    private func shoot<V: View>(_ view: V, _ name: String, _ style: UIUserInterfaceStyle, end: Bool = false, settle: Double = 1.6, size: CGSize? = nil) async throws {
         // Said before drawing, so a screen that never finishes is named in the log.
         FileHandle.standardError.write(Data("SHOT \(name)\n".utf8))
-        let window = try present(view, style)
+        let window = try present(view, style, size: size)
         defer {
             window.isHidden = true
             window.rootViewController = nil
