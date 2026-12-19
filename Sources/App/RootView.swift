@@ -103,15 +103,17 @@ struct RootView: View {
         do {
             let payload = try WebImport.parse(url)
             if let existing = certificateStore.existing(p12Data: payload.p12, profileData: payload.profile) {
-                certificateStore.setActive(existing.id)
+                let isDefault = certificateStore.setActive(existing.id)
                 toasts.show("\(existing.displayName) is already in CertSigner", kind: .success)
-                AppLog.info("web import: already present, made active")
+                AppLog.info("web import: already present\(isDefault ? ", made the default" : "")")
                 return
             }
             let result = try await certificateStore.importCertificate(nickname: payload.name, p12Data: payload.p12,
                                                                       profileData: payload.profile, password: payload.password)
-            certificateStore.setActive(result.certificate.id)
-            toasts.show(result.warning ?? "Imported \(result.certificate.displayName). Ready to sign.", kind: result.warning == nil ? .success : .warning)
+            let ready = certificateStore.setActive(result.certificate.id)
+            let name = result.certificate.displayName
+            toasts.show(result.warning ?? (ready ? "Imported \(name). Ready to sign." : "Imported \(name), but it can't sign apps."),
+                        kind: ready && result.warning == nil ? .success : .warning)
             AppLog.info("web import: imported \(result.certificate.displayName)")
         } catch {
             toasts.show("Couldn't import the certificate. \(error.localizedDescription)", kind: .error)

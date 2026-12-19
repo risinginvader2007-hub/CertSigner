@@ -71,9 +71,7 @@ final class CertificateStore: ObservableObject {
             save(records.map(makeCertificate))
         }
         certificates = records.map(makeCertificate)
-        if activeID == nil || !certificates.contains(where: { $0.id == activeID }) {
-            setActive(certificates.first?.id)
-        }
+        if active == nil { chooseDefault() }
     }
 
     private func makeCertificate(_ record: CertificateRecord) -> Certificate {
@@ -117,7 +115,19 @@ final class CertificateStore: ObservableObject {
 
     // MARK: Mutations
 
-    func setActive(_ id: UUID?) {
+    /// Makes a certificate the default: the one Quick Sign and imports use. One that can't sign can be
+    /// looked at, but never becomes it. One that expires later stays the default and says so.
+    @discardableResult
+    func setActive(_ id: UUID) -> Bool {
+        guard certificates.contains(where: { $0.id == id && $0.canSign() }) else { return false }
+        remember(id)
+        return true
+    }
+
+    /// When there is no default: the first one that can sign, or none.
+    private func chooseDefault() { remember(certificates.first { $0.canSign() }?.id) }
+
+    private func remember(_ id: UUID?) {
         activeID = id
         defaults.set(id?.uuidString, forKey: activeKey)
     }
@@ -177,7 +187,7 @@ final class CertificateStore: ObservableObject {
             throw CertificateImportError.fileWrite(error.localizedDescription)
         }
         certificates.append(certificate)
-        if activeID == nil || certificates.count == 1 { setActive(record.id) }
+        if active == nil { setActive(record.id) }
         return CertificateImportResult(certificate: certificate, warning: warning)
     }
 
@@ -215,7 +225,7 @@ final class CertificateStore: ObservableObject {
         try? fm.removeItem(at: folder(for: id))
         Keychain.delete(account: keychainAccount(id))
         certificates.removeAll { $0.id == id }
-        if activeID == id { setActive(certificates.first?.id) }
+        if active == nil { chooseDefault() }
         return true
     }
 
@@ -249,6 +259,6 @@ final class CertificateStore: ObservableObject {
         guard (try? index.save([record])) != nil else { return }
         try? fm.removeItem(at: legacy)
         Keychain.delete(account: "p12password")
-        setActive(id)
+        remember(id) // it was the only one, so it was the one that signed
     }
 }

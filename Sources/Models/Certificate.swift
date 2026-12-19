@@ -63,4 +63,19 @@ struct Certificate: Identifiable {
     func status(now: Date = Date()) -> CertificateStatus {
         CertificateStatus.evaluate(expiration: expirationDate, now: now)
     }
+
+    /// Why this pair can't sign any app at all. What depends on the app (its App ID) or on this
+    /// iPhone is checked when an app is reviewed; what isn't known never stops it.
+    enum Problem: Equatable {
+        case expired, profileExpired, noProfile, notInProfile
+    }
+
+    func problem(now: Date = Date()) -> Problem? {
+        if let end = record.signingCertificate?.notAfter, end <= now { return .expired }
+        guard let profile else { return .noProfile }
+        if let end = profile.expirationDate, end <= now { return .profileExpired }
+        return record.matchesProfile == false ? .notInProfile : nil
+    }
+
+    func canSign(now: Date = Date()) -> Bool { problem(now: now) == nil }
 }

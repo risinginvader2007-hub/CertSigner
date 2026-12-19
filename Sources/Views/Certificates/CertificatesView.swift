@@ -1,13 +1,8 @@
 import SwiftUI
 
 extension CertificateStore {
-    /// Only an accepted user switch earns feedback. Reload, import and automatic defaults
-    /// continue to use the store's original setActive path.
-    func activateFromUI(_ id: UUID) -> Bool {
-        guard id != activeID, certificates.contains(where: { $0.id == id }) else { return false }
-        setActive(id)
-        return true
-    }
+    /// True when the default changed: only then is there something to feel.
+    func activateFromUI(_ id: UUID) -> Bool { id != activeID && setActive(id) }
 }
 
 /// Every certificate as one stack. The one in front signs the apps; tapping another draws it out and

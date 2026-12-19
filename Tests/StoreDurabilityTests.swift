@@ -128,4 +128,52 @@ final class StoreDurabilityTests: XCTestCase {
         XCTAssertEqual(store.activeID, records[0].id)
         XCTAssertFalse(StorageReports.shared.take().isEmpty)
     }
+
+    // MARK: The default certificate
+
+    /// Regression: removing the default made the next one in the list the default, expired or not.
+    func testRemovingTheDefaultPicksTheFirstThatCanSignOrNone() throws {
+        let records = try certificates(["Default", "Expired", "Good", "Spare"], days: [30, -3, 60, 90])
+        let store = CertificateStore(documents: folder, defaults: defaults)
+        XCTAssertEqual(store.activeID, records[0].id)
+        store.delete(records[3].id)
+        XCTAssertEqual(store.activeID, records[0].id, "removing another one changes nothing")
+        store.delete(records[0].id)
+        XCTAssertEqual(store.activeID, records[2].id)
+        store.delete(records[2].id)
+        XCTAssertNil(store.activeID, "only an expired one is left")
+        XCTAssertNil(CertificateStore(documents: folder, defaults: defaults).activeID, "and it stays that way")
+    }
+
+    /// Regression: tapping an expired card made it the one that signs.
+    func testOneThatCantSignNeverBecomesTheDefault() throws {
+        let records = try certificates(["Good", "Expired"], days: [30, -3])
+        let store = CertificateStore(documents: folder, defaults: defaults)
+        XCTAssertFalse(store.activateFromUI(records[1].id))
+        XCTAssertFalse(store.setActive(records[1].id))
+        XCTAssertFalse(store.setActive(UUID()))
+        XCTAssertEqual(store.activeID, records[0].id)
+    }
+
+    /// A default that expires isn't swapped behind anyone's back.
+    func testADefaultThatExpiresStaysTheDefault() throws {
+        let records = try certificates(["Expired", "Good"], days: [-1, 30])
+        defaults.set(records[0].id.uuidString, forKey: "certificates.activeID")
+        XCTAssertEqual(CertificateStore(documents: folder, defaults: defaults).activeID, records[0].id)
+    }
+
+    func testWhyACertificateCantSign() throws {
+        let now = Date(), good = try ProfileParser.parse(data: profile("P")), old = try ProfileParser.parse(data: profile("P", days: -1))
+        func certificate(_ profile: ProvisioningProfile?, ends: Double = 100, matches: Bool? = nil) -> Certificate {
+            Certificate(record: CertificateRecord(id: UUID(), nickname: "C", dateAdded: now,
+                                                  signingCertificate: CertificateSummary(commonName: nil, organization: nil, organizationalUnit: nil,
+                                                                                         notBefore: nil, notAfter: now.addingTimeInterval(86400 * ends)),
+                                                  matchesProfile: matches), profile: profile, hasPassword: true)
+        }
+        XCTAssertNil(certificate(good).problem(now: now), "an unknown match doesn't stop it")
+        XCTAssertEqual(certificate(good, ends: -1).problem(now: now), .expired)
+        XCTAssertEqual(certificate(old).problem(now: now), .profileExpired)
+        XCTAssertEqual(certificate(nil).problem(now: now), .noProfile)
+        XCTAssertEqual(certificate(good, matches: false).problem(now: now), .notInProfile)
+    }
 }
