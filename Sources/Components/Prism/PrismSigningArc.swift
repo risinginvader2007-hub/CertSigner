@@ -18,7 +18,7 @@ struct SigningArcState: Equatable {
     var committed = false
 
     /// Each step's share of the channel: unpack, patch, sign, package.
-    static let parts: [ClosedRange<Double>] = [0...0.30, 0.30...0.37, 0.37...0.85, 0.85...1]
+    static let parts = SigningStep.allCases.map(\.range)
     /// Dark gap between two steps, as a share of the circle.
     static let gap = 0.0105
     static let travelPeriod: TimeInterval = 1.9

@@ -116,6 +116,17 @@ final class PrismContentTests: XCTestCase {
         XCTAssertEqual(stopped.lights[3], .waiting)
     }
 
+    /// Regression: the instrument ended "preparing" at 37 % and the worker at 40 %, so a bit of the
+    /// signing step was lit before anything was signed; and preparing said "0 %" until it was over.
+    func testTheInstrumentAndTheWorkerUseTheSameSteps() {
+        XCTAssertEqual(SigningArcState.parts, SigningStep.allCases.map(\.range))
+        for (step, next) in zip(SigningStep.allCases, SigningStep.allCases.dropFirst()) {
+            XCTAssertEqual(SigningArcState.share(of: step.progress(1), in: step), 1, accuracy: 1e-9)
+            XCTAssertEqual(SigningArcState.share(of: step.progress(1), in: next), 0, accuracy: 1e-9)
+        }
+        XCTAssertEqual(SigningStep.allCases.filter(\.isMeasured), [.unpacking, .packaging])
+    }
+
     // MARK: Sources
 
     private func listed(_ name: String, days: Double?) -> RepoApp {

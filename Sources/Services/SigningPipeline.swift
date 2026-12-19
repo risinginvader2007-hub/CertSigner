@@ -139,7 +139,7 @@ enum SigningWorker {
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             let progress = Progress()
-            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(0.30 * p.fractionCompleted) }
+            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(SigningStep.unpacking.progress(p.fractionCompleted)) }
             defer { observation.invalidate() }
             try fm.unzipItem(at: input.ipaURL, to: work, progress: progress)
         } catch {
@@ -152,7 +152,7 @@ enum SigningWorker {
         // 0555); zsign then skips them as "non-Mach-O" and fails the whole app.
         let unlocked = AppBundlePatcher.makeWritable(work)
         if unlocked > 0 { log("Made \(unlocked) read-only item\(unlocked == 1 ? "" : "s") writable for signing") }
-        throttle.report(0.30)
+        throttle.report(SigningStep.unpacking.progress(1))
 
         // 2. Patching (30 – 40%)
         emit(.step(.patching))
@@ -207,7 +207,7 @@ enum SigningWorker {
         let items = AppBundlePatcher.signableItems(in: appURL)
         log("Items to sign (\(items.count)):")
         for item in items { log("  \(item.description)") }
-        throttle.report(0.40)
+        throttle.report(SigningStep.patching.progress(1))
 
         // 3. Signing (40 – 85%): zsign signs nested frameworks/dylibs/appex first, main binary last.
         emit(.step(.signing))
@@ -226,7 +226,7 @@ enum SigningWorker {
                 emit(.signerLog(text, isError: isError))
                 counterLock.lock()
                 lines += 1
-                let value = 0.40 + 0.45 * (1 - exp(-lines / 25))
+                let value = SigningStep.signing.progress(1 - exp(-lines / 25))
                 counterLock.unlock()
                 throttle.report(min(value, 0.84))
             }
@@ -240,12 +240,12 @@ enum SigningWorker {
         for line in SignedIdentity.summaryLines(appURL: appURL) { log("  \(line)") }
         // 4. Packaging (85 – 100%)
         emit(.step(.packaging))
-        throttle.report(0.85)
+        throttle.report(SigningStep.packaging.progress(0))
         log("Compressing Payload…")
         do {
             try? fm.removeItem(at: input.outputURL)
             let progress = Progress()
-            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(0.85 + 0.15 * p.fractionCompleted) }
+            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(SigningStep.packaging.progress(p.fractionCompleted)) }
             defer { observation.invalidate() }
             try fm.zipItem(
                 at: work.appendingPathComponent("Payload", isDirectory: true),
@@ -288,9 +288,8 @@ final class SigningJob: ObservableObject {
     /// The highest progress the worker can report before the result is committed.
     static let uncommittedCeiling = 0.99
 
-    /// zsign gives no measurable progress: its stage is estimated from log output, so screens show
-    /// it as indeterminate (or explicitly labelled) rather than as a measured percentage.
-    var isProgressEstimated: Bool { isRunning && step == .signing }
+    /// Preparing and signing can't be measured, so screens show that they are working, never a percentage.
+    var isProgressEstimated: Bool { isRunning && step.map { !$0.isMeasured } ?? false }
 
     func reset() {
         step = nil
