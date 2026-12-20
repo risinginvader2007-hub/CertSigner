@@ -71,6 +71,9 @@ class AppTaps: XCTestCase {
         return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
     }
 
+    /// A row on this page by how its name begins.
+    func row(_ name: String) -> XCUIElement { button(name, beginning: true) }
+
     /// A row that may be further down the page.
     func scrollTo(_ label: String) -> XCUIElement {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
@@ -288,6 +291,34 @@ final class CertSignerUITests: AppTaps {
         assertSigns("reopened")
     }
 
+    /// Two at once: the second says it waits, starts by itself, and both end without being looked at.
+    func testSeveralRunsWaitForEachOther() {
+        launch(pace: 10)
+        button("Re-sign", beginning: true).tap()
+        XCTAssertTrue(run.waitForExistence(timeout: 12))
+        button("Hide").tap()
+        wait("hidden") { !self.run.exists }
+        app.tabBars.buttons["Library"].tap()
+        settle()
+        row("Pixel Forge").tap()
+        settle()
+        button("Re-sign").tap()
+        XCTAssertTrue(run.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Waiting its turn'")).firstMatch.waitForExistence(timeout: 4), "it says that it waits")
+        settle()
+        save("Queued")
+        button("Hide").tap()
+        wait("hidden") { !self.run.exists }
+        back()
+        settle()
+        save("LibraryQueued")
+        let working = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Signing Pixel Forge'"))
+        wait("the second starts by itself", 40) { working.firstMatch.exists }
+        wait("and ends", 40) { !working.firstMatch.exists }
+        settle(1.5)
+        save("LibraryAfterBoth")
+    }
+
     /// A signer that is done before the screen is up still ends on the signed app.
     func testAnInstantRunStillShowsItsResult() {
         launch(pace: 0)
@@ -396,6 +427,53 @@ final class CertSignerUITests: AppTaps {
         wait("the new ones are in the list") { self.app.staticTexts["Lantern"].exists }
         settle()
         save("SourcesAfterAdding")
+    }
+
+    /// A source, one of its apps, and back the way it came.
+    func testASourceIsLookedThrough() {
+        launch()
+        app.tabBars.buttons["Sources"].tap()
+        settle(1.2)
+        row("Harbour").tap()
+        settle(1.2)
+        save("Source")
+        row("Fieldclock").tap()
+        wait("the app's page") { self.app.buttons["Download and Review"].firstMatch.exists }
+        settle()
+        save("SourceApp")
+        back()
+        settle()
+        XCTAssertTrue(row("Fieldclock").isHittable, "back on the source")
+        back()
+        settle()
+        XCTAssertTrue(row("Harbour").isHittable, "back on the sources")
+    }
+
+    /// Some addresses fail: one is put right, the others are asked again, and what was ready stays ready.
+    func testAFailedSourceIsPutRight() {
+        launch()
+        app.tabBars.buttons["Sources"].tap()
+        button("Add Source").tap()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Source address'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 12))
+        field.tap()
+        field.typeText(["https://lantern.example.org/apps.json", "https://gone.example.org/apps.json", "wrong"].joined(separator: "\n"))
+        button("Check", beginning: true).tap()
+        _ = button("Add Source")
+        settle()
+        save("Failed")
+        button("Edit wrong").tap()
+        let address = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Address'")).firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        settle()
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "https://meadow.example.org/apps.json")
+        button("Check Again").tap()
+        _ = button("Add 2 Sources")
+        button("Check the 1 failed source again").tap()
+        settle(2)
+        save("PutRight")
+        button("Add 2 Sources").tap()
+        wait("both are in the list", 12) { self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2 sources added'")).firstMatch.exists }
     }
 
     func testTheAppearanceChangesWhileItIsLookedAt() {
