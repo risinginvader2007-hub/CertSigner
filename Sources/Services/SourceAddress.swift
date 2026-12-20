@@ -111,13 +111,15 @@ enum SourceAddress {
     static func shown(_ text: String) -> String {
         if let url = try? url(text) {
             let path = url.path(percentEncoded: true)
-            return (url.host ?? "") + (path == "/" ? "" : path) + (url.query == nil ? "" : "?\u{2026}")
+            return short((url.host ?? "") + (path == "/" ? "" : path) + (url.query == nil ? "" : "?\u{2026}"))
         }
         var shown = text
         if let mark = text.firstIndex(where: { $0 == "?" || $0 == "#" }) { shown = text[...mark] + "\u{2026}" }
         shown = shown.replacingOccurrences(of: #"(^|//)[^/?#]*@"#, with: "$1\u{2026}@", options: .regularExpression)
-        return shown.count > 80 ? shown.prefix(79) + "\u{2026}" : shown
+        return short(shown)
     }
+
+    private static func short(_ text: String) -> String { text.count > 80 ? text.prefix(79) + "\u{2026}" : text }
 
     /// What may be written to a log or a report. Paths, queries and user names can carry a token.
     static func logged(_ url: URL?) -> String { url?.host ?? "an unreadable address" }

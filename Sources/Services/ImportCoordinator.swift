@@ -50,9 +50,27 @@ struct IPAPick: Identifiable {
 @MainActor
 final class ImportCoordinator: ObservableObject {
     @Published var showCertificateImport = false
-    @Published var review: ReviewRequest?
+    @Published var review: ReviewRequest? {
+        didSet { if let old = oldValue, old.id != review?.id, old.app.id != signing { unsigned.append(old.app) } }
+    }
     @Published var choice: CertificateChoice?
     @Published var picking: IPAPick?
+
+    // MARK: What was reviewed
+
+    private var signing: UUID?
+    private var unsigned: [LibraryApp] = []
+
+    /// The app under review is being signed: its IPA stays.
+    func started(_ app: LibraryApp) { signing = app.id }
+
+    /// IPAs whose review was closed without signing them, once. They are asked for when the sheet has
+    /// closed. The sheet's own content can't say it: it also goes away when iOS swaps sheets, and
+    /// deleting the IPA then left a review that could only fail.
+    func takeUnsigned() -> [LibraryApp] {
+        defer { unsigned = [] }
+        return unsigned
+    }
 
     // MARK: Signing without a usable certificate
 

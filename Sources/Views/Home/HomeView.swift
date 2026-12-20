@@ -261,9 +261,11 @@ struct HomeView: View {
         return signedApps.apps.filter { $0.needsAttention() && !inHand.contains($0.id) }
     }
 
-    /// The app that stops opening first.
+    /// The app that stops opening next; when none is left to, the one that stopped last.
     private var attentionApp: SignedApp? {
-        needsAttention.min { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+        let now = Date(), apps = needsAttention
+        let coming = apps.filter { ($0.expiresAt ?? .distantPast) > now }.min { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+        return coming ?? apps.max { ($0.expiresAt ?? .distantPast) < ($1.expiresAt ?? .distantPast) }
     }
 
     @ViewBuilder

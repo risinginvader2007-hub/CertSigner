@@ -96,9 +96,9 @@ struct CertificateSlot<Actions: View>: View {
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 52)
         .padding(.vertical, Space.x6)
-        .frame(maxWidth: .infinity, minHeight: 226)
+        .frame(maxWidth: .infinity, minHeight: 252)
         .prismRecess(radius: Prism.Radius.slot)
         .contentShape(RoundedRectangle(cornerRadius: Prism.Radius.slot, style: .continuous))
     }

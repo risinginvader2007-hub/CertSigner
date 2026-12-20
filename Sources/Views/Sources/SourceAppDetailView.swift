@@ -16,6 +16,8 @@ struct SourceAppDetailView: View {
     @State private var expanded = false
     private static let shownVersions = 3
     @EnvironmentObject private var signedApps: SignedAppsStore
+    @EnvironmentObject private var queue: SigningQueue
+    @EnvironmentObject private var router: AppRouter
 
     private var repo: Repository? { store.repository(repoID) }
     private var app: RepoApp? { repo?.apps.first { $0.id == appID } }
@@ -24,7 +26,12 @@ struct SourceAppDetailView: View {
         if let repo, let app {
             PrismScreen(app.name, style: .named) { content(app, repo: repo) }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { moreMenu(app, version: app.latest, repo: repo, shares: true).accessibilityIdentifier("sourceApp.more") }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let link = app.latest.downloadURL {
+                        ShareLink(item: link) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share Link")
+                    }
+                    moreMenu(app, version: app.latest, repo: repo).accessibilityIdentifier("sourceApp.more")
+                }
             }
         } else {
             PrismScreen("App", style: .inline) {
@@ -70,9 +77,9 @@ struct SourceAppDetailView: View {
                 have(mine, of: app).padding(.top, 18)
             }
             about(app)
-            if !app.screenshotURLs.isEmpty { screenshots(app).padding(.top, 30) }
-            versions(app, repo: repo).padding(.top, 30)
-            information(app, repo: repo).padding(.top, 30)
+            if !app.screenshotURLs.isEmpty { screenshots(app).padding(.top, 26) }
+            versions(app, repo: repo).padding(.top, 26)
+            information(app, repo: repo).padding(.top, 26)
         }
         // A download starting, importing or ending; never its byte count.
         .animation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion), value: running?.state.attempt)
@@ -117,17 +124,22 @@ struct SourceAppDetailView: View {
     /// The copy that is already here. Another version of it, never the one that is offered.
     private func have(_ mine: SignedApp, of app: RepoApp) -> some View {
         let newer = app.latest.version.compare(mine.version, options: .numeric) == .orderedDescending
-        return NavigationLink { SignedAppDetailView(appID: mine.id) } label: {
-            AppRow("You have \(mine.version)" + (newer ? " \u{00B7} \(app.latest.version) is newer" : ""),
-                   detail: Text(mine.stopLine() + (mine.certificateName.isEmpty ? "" : " \u{00B7} \(mine.certificateName)")), shorter: [mine.stopLine()],
-                   detailInk: mine.isExpired() || mine.needsAttention() ? Prism.signal : Prism.ink2, size: .dense) { side in
-                AppIconView(image: signedApps.icons[mine.id], name: mine.name, size: side)
-            } trailing: {
-                PrismChevron()
+        return HStack(spacing: Space.x3) {
+            NavigationLink { SignedAppDetailView(appID: mine.id) } label: {
+                AppRow("You have \(mine.version)" + (newer ? " \u{00B7} \(app.latest.version) is newer" : ""),
+                       detail: Text(mine.stopLine() + (mine.certificateName.isEmpty ? "" : " \u{00B7} \(mine.certificateName)")), shorter: [mine.stopLine()],
+                       detailInk: mine.isExpired() || mine.needsAttention() ? Prism.signal : Prism.ink2, size: .dense) { side in
+                    AppIconView(image: signedApps.icons[mine.id], name: mine.name, size: side)
+                }
             }
-            .padding(.horizontal, Prism.Metrics.inset)
+            .buttonStyle(RowPressStyle())
+            .accessibilityHint("Opens the signed app")
+            Button("Re-sign") { resign(mine) }
+                .buttonStyle(.app(.secondary, size: .compact))
+                .fixedSize()
+                .accessibilityLabel("Re-sign \(mine.name) \(mine.version)")
         }
-        .buttonStyle(RowPressStyle())
+        .padding(.horizontal, Prism.Metrics.inset)
         .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.tile, style: .continuous))
         .prismTile()
     }
@@ -190,7 +202,7 @@ struct SourceAppDetailView: View {
                 PrismGroupTitle("What\u{2019}s new", note: [app.latest.version, app.latest.date?.formatted(.dateTime.month(.abbreviated).day())].compactMap { $0 }.joined(separator: " \u{00B7} "))
                 Text(notes).prismText(.body).foregroundStyle(Prism.ink2).lineLimit(expanded ? nil : 8).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).onGround()
             }
-            .padding(.top, 30)
+            .padding(.top, 26)
         }
         if let text = app.appDescription ?? app.subtitle {
             VStack(alignment: .leading, spacing: 0) {
@@ -209,7 +221,7 @@ struct SourceAppDetailView: View {
                     .buttonStyle(.app(.text, size: .compact))
                 }
             }
-            .padding(.top, 30)
+            .padding(.top, 26)
         }
     }
 
@@ -275,9 +287,9 @@ struct SourceAppDetailView: View {
         .padding(.vertical, 10)
         .frame(minHeight: 66)
         .contentShape(Rectangle())
-        .contextMenu { actions(app, version: version, repo: repo, shares: false) }
+        .contextMenu { actions(app, version: version, repo: repo) }
         .accessibilityElement(children: .contain)
-        .accessibilityActions { actions(app, version: version, repo: repo, shares: false) }
+        .accessibilityActions { actions(app, version: version, repo: repo) }
     }
 
     private func information(_ app: RepoApp, repo: Repository) -> some View {
@@ -289,13 +301,13 @@ struct SourceAppDetailView: View {
         }
     }
 
-    private func moreMenu(_ app: RepoApp, version: RepoVersion, repo: Repository, shares: Bool) -> some View {
-        Menu { actions(app, version: version, repo: repo, shares: shares) } label: { Image(systemName: "ellipsis") }
+    private func moreMenu(_ app: RepoApp, version: RepoVersion, repo: Repository) -> some View {
+        Menu { actions(app, version: version, repo: repo) } label: { Image(systemName: "ellipsis") }
             .accessibilityLabel("More")
     }
 
     @ViewBuilder
-    private func actions(_ app: RepoApp, version: RepoVersion, repo: Repository, shares: Bool) -> some View {
+    private func actions(_ app: RepoApp, version: RepoVersion, repo: Repository) -> some View {
         let reason = store.unavailableReason(version)
         Button { get(app, version: version, repo: repo, signAndInstall: true) } label: { Label("Sign and Install", systemImage: "arrow.down.app") }
             .disabled(reason != nil)
@@ -303,11 +315,17 @@ struct SourceAppDetailView: View {
             .disabled(reason != nil)
         if let link = version.downloadURL {
             Button { UIPasteboard.general.string = link.absoluteString } label: { Label("Copy Download Link", systemImage: "doc.on.doc") }
-            if shares { ShareLink(item: link) { Label("Share Link", systemImage: "square.and.arrow.up") } }
         }
     }
 
     // MARK: Helpers
+
+    private func resign(_ app: SignedApp) {
+        guard let active = certificates.active, active.canSign() else {
+            return importer.needCertificate(for: .resign(app.id), reason: certificates.active?.problemLine, hasAnother: !certificates.signable.isEmpty)
+        }
+        router.follow(queue.enqueueResign(app, certificateID: active.id), in: queue)
+    }
 
     private func get(_ app: RepoApp, version: RepoVersion?, repo: Repository, signAndInstall: Bool) {
         SourceActions.get(app, version: version, from: repo, signAndInstall: signAndInstall, store: store,

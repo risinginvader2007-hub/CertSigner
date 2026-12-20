@@ -140,7 +140,7 @@ private struct SourceField: View {
                         .prismField(focused: focused, invalid: draft.problem != nil || refusal != nil)
                 }
                 .refusal(refusals)
-                HStack(spacing: Space.x2) {
+                HStack(spacing: Space.x4) {
                     Button {
                         insert(UIPasteboard.general.string)
                     } label: {
@@ -156,7 +156,7 @@ private struct SourceField: View {
                 .disabled(isChecking)
                 .padding(.top, 14)
                 Text("A source lists apps and their versions. Add one address, or several, one per line. Each is checked before it is added.")
-                    .prismText(.detail)
+                    .prismText(.caption)
                     .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGround()
@@ -169,7 +169,7 @@ private struct SourceField: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .prismBottomBar {
-            PrimaryButton(title: title, isLoading: isChecking) { submit() }
+            PrimaryButton(title: title, systemImage: addresses > 1 ? "checkmark" : "plus", isLoading: isChecking) { submit() }
                 .disabled(addresses == 0 || refusal != nil)
                 .keyboardShortcut(.return, modifiers: .command)
         }
@@ -612,7 +612,9 @@ private struct ImportRow: View {
         .monospacedDigit()
         .lineLimit(1)
         .foregroundStyle(row.state.needsFixing ? Prism.signal : Prism.ink2)
-        .contentTransition(.opacity)
+        // Other words are other text: the old go at once and the new come in, never one over the other.
+        .id("\(facts)\(entry.found == nil)")
+        .transition(.asymmetric(insertion: .opacity, removal: .identity))
     }
 
     @ViewBuilder

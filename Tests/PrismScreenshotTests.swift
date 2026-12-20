@@ -54,7 +54,10 @@ final class PrismScreenshotTests: XCTestCase {
             for (step, progress) in [(SigningStep.unpacking, 0.35), (.patching, 0.45), (.signing, 0.45)] {
                 emit(.step(step))
                 emit(.progress(progress))
-                emit(.log(step.sentence, isError: false))
+            }
+            // What the signer really says, so its strip has its lines.
+            for line in ["Unpacking Tidepool.ipa", ">>> SignFolder: Payload/Tidepool.app, (example)", ">>> SignFile: \tFrameworks/Tides.framework", ">>> SignFile: \tPlugIns/TideWidget.appex"] {
+                emit(.log(line, isError: false))
             }
             gate.wait()
             if lock.withLock({ stops }) { throw Stop() }
@@ -158,12 +161,18 @@ final class PrismScreenshotTests: XCTestCase {
         typed.text = "https://lantern.example.com/apps.json\nhttps://orchard.example.org/source.json"
         try await both(sheet(typed), "AddSourcesTyped", settle: 3)
 
+        let addresses = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["notes.txt"]).joined(separator: "\n")
+        let half = SourceDraft()
+        half.text = addresses
+        half.start(store, single: false, animation: nil)
+        try await until { half.run?.counts.ready == 3 }
+        // Closing the sheet stops it, so the finished one below is another.
+        try await shoot(sheet(half), "AddSourcesChecking-Light", .light, settle: 1)
+
         let checking = SourceDraft()
-        checking.text = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["notes.txt"]).joined(separator: "\n")
+        checking.text = addresses
         checking.start(store, single: false, animation: nil)
         let run = try XCTUnwrap(checking.run)
-        try await until { run.counts.ready == 3 }
-        try await shoot(sheet(checking), "AddSourcesChecking-Light", .light, settle: 1)
         try await until { run.counts.pending == 0 }
         try await both(sheet(checking), "AddSourcesChecked", end: true, settle: 3)
         run.add()

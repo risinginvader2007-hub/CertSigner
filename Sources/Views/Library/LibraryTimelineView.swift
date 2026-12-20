@@ -273,7 +273,7 @@ private struct TimelineLane: View, Equatable {
             && a.timeline.scale == b.timeline.scale && a.lane.apps.prefix(2).allSatisfy { a.icons[$0.id] === b.icons[$0.id] }
     }
 
-    private static let middle: CGFloat = 11
+    private static let middle: CGFloat = 11, over: CGFloat = 12
     private static let label = Font.system(size: 12, weight: .medium), count = Font.system(size: 11, weight: .semibold)
 
     private func x(_ day: Int) -> CGFloat { gutter + timeline.x(day, width: inner) }
@@ -281,9 +281,16 @@ private struct TimelineLane: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             marker.frame(height: 22)
-            Canvas { context, _ in draw(in: context) }
+            // Taller than the lane: a date can stand over a line that leaves it no room beside it.
+            Canvas { context, _ in
+                var context = context
+                context.translateBy(x: 0, y: Self.over)
+                draw(in: context)
+            }
+            .frame(width: width, height: TimelineChart.lane + Self.over)
+            .offset(y: -Self.over)
         }
-        .frame(width: width, height: TimelineChart.lane)
+        .frame(width: width, height: TimelineChart.lane, alignment: .topLeading)
     }
 
     @ViewBuilder

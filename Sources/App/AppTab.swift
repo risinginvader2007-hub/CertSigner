@@ -18,10 +18,10 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .home: return "house.fill"
-        case .library: return "square.stack.3d.up.fill"
-        case .sources: return "shippingbox.fill"
-        case .settings: return "gearshape.fill"
+        case .home: return "house"
+        case .library: return "text.badge.plus"
+        case .sources: return "doc.text"
+        case .settings: return "slider.horizontal.3"
         case .search: return "magnifyingglass"
         }
     }

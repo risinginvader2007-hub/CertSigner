@@ -146,7 +146,7 @@ struct UpdateSheet: View {
     // MARK: The offer
 
     private func offer(_ update: AvailableUpdate) -> some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 26) {
             summary(update)
             if !update.manifest.notes.isEmpty { notes(update.manifest.notes) }
             signing(update).disabled(submission.hasSubmitted)
@@ -166,13 +166,13 @@ struct UpdateSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             PrismGroupTitle("What\u{2019}s new")
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array((showAllNotes ? notes : Array(notes.prefix(4))).enumerated()), id: \.offset) { _, note in
+                ForEach(Array((showAllNotes ? notes : Array(notes.prefix(3))).enumerated()), id: \.offset) { _, note in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Capsule().fill(Prism.ink3).frame(width: 8, height: 1.5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }.accessibilityHidden(true)
                         Text(note).prismText(.body).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if notes.count > 4 {
+                if notes.count > 3 {
                     Button(showAllNotes ? "Show less" : "All \(notes.count) changes") {
                         withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { showAllNotes.toggle() }
                     }
@@ -322,17 +322,21 @@ struct UpdateSheet: View {
         case .update(let update):
             switch updates.runState {
             case .idle:
-                PrimaryButton(title: "Update", systemImage: "arrow.down.to.line", isLoading: submission.hasSubmitted, playsActivationHaptic: false) {
-                    start(update, request: request)
-                }
-                .disabled(!(plan?.canUpdate ?? false))
-                if updates.skippedBuild != update.build {
-                    Button("Skip This Build") {
-                        updates.skip(update)
-                        dismiss()
+                KeyPair {
+                    PrimaryButton(title: "Update", systemImage: "arrow.down.to.line", isLoading: submission.hasSubmitted, playsActivationHaptic: false) {
+                        start(update, request: request)
                     }
-                    .buttonStyle(.app(.quiet))
-                    .disabled(submission.hasSubmitted)
+                    .disabled(!(plan?.canUpdate ?? false))
+                } other: {
+                    if updates.skippedBuild != update.build {
+                        Button("Skip This Build") {
+                            updates.skip(update)
+                            dismiss()
+                        }
+                        .buttonStyle(.app(.quiet))
+                        .frame(maxWidth: .infinity)
+                        .disabled(submission.hasSubmitted)
+                    }
                 }
             case .running:
                 Button("Cancel") { updates.cancel() }.buttonStyle(.app(.secondary))

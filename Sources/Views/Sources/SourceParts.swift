@@ -31,7 +31,7 @@ struct SourceAppRow: View {
 
     private var details: [String] {
         if let reason = store.unavailableReason(app.latest) { return [reason] }
-        return Self.details(lead: showsSource ? repo.name : (app.subtitle ?? app.developer), version: app.latest.version,
+        return Self.details(lead: showsSource ? repo.name : nil, version: app.latest.version,
                             size: app.latest.size?.byteString, versions: app.versions.count)
     }
 
@@ -39,11 +39,11 @@ struct SourceAppRow: View {
     /// no room: the number of versions, then the size.
     static func details(lead: String?, version: String, size: String?, versions: Int) -> [String] {
         let count = versions > 1 ? "\(versions) versions" : nil
-        func said(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: ", ") }
+        func said(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: " \u{00B7} ") }
         let all = if let lead, !lead.isEmpty {
             [said(lead, size, count), said(lead, size), lead]
         } else {
-            [said("Version \(version)", size, count), said(version, size, count), said(version, size), version]
+            [said(version, size, count), said(version, size), version]
         }
         return all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
@@ -131,7 +131,7 @@ struct GetButton: View {
                 }
             }
         } else {
-            Text(saysVersion ? "Get \(build.version)" : "Get")
+            if saysVersion { Label("Get \(build.version)", systemImage: "arrow.down.to.line") } else { Text("Get") }
         }
     }
 
@@ -480,7 +480,7 @@ struct PrismSearchField: View {
                 .accessibilityLabel("Clear")
             }
         }
-        .prismField(focused: focused)
+        .prismField(focused: focused, isSearch: true)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }

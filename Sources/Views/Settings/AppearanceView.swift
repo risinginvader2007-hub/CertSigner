@@ -13,7 +13,7 @@ struct AppearanceView: View {
 
     var body: some View {
         PrismScreen("Appearance", style: .inline) {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 LightStage(certificate: certificates.active ?? certificates.certificates.first)
                 VStack(alignment: .leading, spacing: 0) {
                     PrismGroupTitle("Theme", note: appearance.title)
@@ -112,7 +112,7 @@ private struct LightStage: View {
                 .prismText(.caption).foregroundStyle(Prism.ink2).multilineTextAlignment(.center).padding(.horizontal, Space.x4).padding(.bottom, 12)
         }
         .clipShape(shape)
-        .prismTile(fill: scheme == .dark ? Prism.recess : Prism.ground)
+        .prismTile(fill: scheme == .dark ? Prism.recess : Prism.tile)
         .coordinateSpace(.named("stage"))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -124,6 +124,7 @@ private struct LightStage: View {
             .overlay(Circle().strokeBorder(scheme == .dark ? Color.white.opacity(0.5) : Prism.ink, lineWidth: 1.5).padding(-1.5))
             .shadow(color: scheme == .dark ? Prism.rgb(0xFFF8E1).opacity(0.45) : .black.opacity(0.25), radius: scheme == .dark ? 11 : 3, y: scheme == .dark ? 0 : 2)
             .frame(width: 24, height: 24)
+            .background { if scheme == .dark { Circle().fill(Prism.rgb(0xFFF8E1).opacity(0.4)).frame(width: 38, height: 38).blur(radius: 11) } }
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .gesture(
@@ -268,10 +269,10 @@ struct AccentPicker: View {
 
     var body: some View {
         PrismGroup("Accent", note: current.name, footer: library.customs.isEmpty || group == .solid ? nil : "Hold one of your own to delete it.") {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 SlidingSegmentedControl(selection: $group, options: [.init(value: .solid, title: "Solid"), .init(value: .blended, title: "Blended", count: Accent.blends.count + library.customs.count)],
                                         accessibilityTitle: "Accent type")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: group == .solid ? 5 : 4), spacing: Space.x3) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: group == .solid ? 5 : 4), spacing: 9) {
                     ForEach(visible) { chip($0) }
                     if group == .blended { addButton }
                 }
@@ -292,11 +293,14 @@ struct AccentPicker: View {
         HStack(spacing: 14) {
             Text(current.group == .blended ? "Lights use one colour between these, adjusted to stay readable" : "Marks today and what is on")
                 .prismText(.caption).foregroundStyle(Prism.ink2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Today").prismText(.caption).fontWeight(.semibold).foregroundStyle(current.text)
+            Text("Today").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(current.onFill)
+                .padding(.horizontal, Space.x2).frame(height: 20).background(current.fill, in: Capsule())
+                .fixedSize()
             Toggle("", isOn: .constant(true)).labelsHidden().allowsHitTesting(false)
         }
-        .padding(.top, Space.x3)
+        .padding(.top, 14)
         .overlay(alignment: .top) { PrismHairline() }
         .environment(\.prismAccent, current)
         .accessibilityHidden(true)

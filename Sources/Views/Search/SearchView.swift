@@ -35,7 +35,7 @@ struct SearchView: View {
         let apps = apps, found = matchingCertificates, entries = sourceApps
         NavigationStack {
             PrismScreen("Search", style: .system) {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: 26) {
                     if trimmed.isEmpty && !recent.isEmpty {
                         section("Signed last") {
                             ForEach(recent) { app in

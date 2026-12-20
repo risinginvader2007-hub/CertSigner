@@ -484,11 +484,13 @@ struct PrismFacts: View {
     }
 }
 
-/// A number in lines beside what it means: days left, megabytes used.
+/// A number in lines, what it counts at its foot, and what it is part of at the far end. With a detail
+/// the words stand beside it instead, two lines of them.
 struct PrismReadout: View {
     let figure: String
     var unit: String?
     let title: String
+    var note: String?
     var detail: String?
     var tone: PrismTone = .neutral
     var height: CGFloat = 46
@@ -497,17 +499,30 @@ struct PrismReadout: View {
     var body: some View {
         let color = tone == .signal ? Prism.signal : Prism.ink
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
-                                                  : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+                                                  : AnyLayout(HStackLayout(alignment: detail == nil ? .bottom : .center, spacing: detail == nil ? Space.x2 : 14))
         layout {
             LineFigure(figure, unit: unit, height: height, color: color).layoutPriority(1)
-            VStack(alignment: .leading, spacing: Space.hair) {
-                Text(title).prismText(.row).foregroundStyle(color)
-                if let detail { Text(detail).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2) }
+            if let detail {
+                VStack(alignment: .leading, spacing: Space.hair) {
+                    Text(title).prismText(.row).foregroundStyle(color)
+                    Text(detail).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(title).prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).onFoot()
+                if let note {
+                    Spacer(minLength: Space.x2)
+                    Text(note).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2).onFoot()
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+extension View {
+    /// Beside a figure in lines: the words stand on the line the figure stands on.
+    func onFoot() -> some View { alignmentGuide(.bottom) { $0[.lastTextBaseline] } }
 }
 
 // MARK: - Statements
@@ -518,17 +533,21 @@ struct PrismStatement<Actions: View>: View {
     var message: String?
     /// A page that has nothing else on it.
     var large: Bool
+    /// Today's line over it: where the page's dates and apps will stand.
+    var marked: Bool
     private let actions: Actions
 
-    init(_ title: String, message: String? = nil, large: Bool = false, @ViewBuilder actions: () -> Actions) {
+    init(_ title: String, message: String? = nil, large: Bool = false, marked: Bool = false, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.message = message
         self.large = large
+        self.marked = marked
         self.actions = actions()
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            if marked { TodayMark().padding(.bottom, Space.x5) }
             Text(title)
                 .prismText(.heading)
                 .foregroundStyle(Prism.ink)
@@ -537,7 +556,7 @@ struct PrismStatement<Actions: View>: View {
                 Text(message)
                     .prismText(.detail)
                     .foregroundStyle(Prism.ink2)
-                    .frame(maxWidth: 320)
+                    .frame(maxWidth: message.count > 90 ? 310 : 264)
                     .padding(.top, 10)
             }
             actions.padding(.top, Space.x5)
@@ -553,6 +572,20 @@ struct PrismStatement<Actions: View>: View {
 extension PrismStatement where Actions == EmptyView {
     init(_ title: String, message: String? = nil, large: Bool = false) {
         self.init(title, message: message, large: large) { EmptyView() }
+    }
+}
+
+/// An empty line with today on it.
+private struct TodayMark: View {
+    @Environment(\.prismAccent) private var accent
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Prism.unlit).frame(height: 1.25)
+            Rectangle().fill(accent.fill).frame(width: 1.5, height: 26)
+        }
+        .frame(width: 150, height: 26)
+        .accessibilityHidden(true)
     }
 }
 

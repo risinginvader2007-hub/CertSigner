@@ -39,7 +39,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             PrismScreen("Settings") {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: 26) {
                     identity
                     signing
                     install
@@ -77,6 +77,8 @@ struct SettingsView: View {
                     .buttonStyle(CardPressStyle())
                     .id(active.id)
                     .transition(.opacity)
+                    // The card lies in a recess; what is said about it is on the tile.
+                    .background(Prism.recess)
                     PrismHairline()
                     PrismFacts(facts: facts(active), isPlain: true)
                 }
@@ -98,7 +100,7 @@ struct SettingsView: View {
             if !all.isEmpty {
                 NavigationLink { CertificatesView() } label: { PrismRow("All Certificates", systemImage: "rectangle.stack", value: "\(all.count)", opens: true) }
                     .buttonStyle(RowPressStyle())
-                Button { importer.showCertificateImport = true } label: { PrismRow("Add Certificate", systemImage: "plus") { PrismChevron() } }
+                Button { importer.showCertificateImport = true } label: { PrismRow("Add Certificate", systemImage: "plus") }
                     .buttonStyle(RowPressStyle())
             }
         }
@@ -320,7 +322,7 @@ struct DeviceIDView: View {
 struct PrivacyView: View {
     var body: some View {
         PrismScreen("Privacy", style: .inline) {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 PrismGroup {
                     PrismRow("Passwords stay in the Keychain", detail: "Certificate passwords are kept in this iPhone\u{2019}s Keychain and never leave it.")
                     PrismRow("Signing happens here", detail: "Your .p12 and profile are never uploaded. The app is signed on this iPhone.")

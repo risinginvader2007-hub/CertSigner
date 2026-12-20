@@ -72,7 +72,7 @@ struct SigningLogSheet: View {
                     .padding(.top, proxy.size.height < 700 ? Space.x6 : 48)
                     words
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 340)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 280)
                         .padding(.top, 34)
                 }
                 .frame(maxWidth: .infinity)
@@ -174,7 +174,7 @@ struct SigningLogSheet: View {
             } else if result?.signedAppID != nil, task == nil, signedApp == nil {
                 SigningWords(headline: "Signed", context: "The signed app was deleted from this iPhone since.")
             } else if stage == .failed, let failure {
-                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote, tone: .signal).transition(.opacity)
+                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote).transition(.opacity)
             } else if let job {
                 LiveSigningWords(job: job).transition(.opacity)
             } else if task?.status == .queued {
@@ -194,7 +194,15 @@ struct SigningLogSheet: View {
         return "Stopped at step \(step.rawValue + 1) of \(SigningStep.allCases.count) \u{00B7} \(step.sentence)"
     }
 
-    private var stopNote: String { "Nothing was installed and the original IPA is still in your library." }
+    /// Says where the original is only while it is there.
+    private var stopNote: String {
+        let kept = switch task?.source {
+        case .library(let id)?: library.apps.contains { $0.id == id } ? "The original IPA is still in your library. " : ""
+        case .signed(let id)?: signedApps.apps.contains { $0.id == id } ? "The app you had is unchanged. " : ""
+        case nil: ""
+        }
+        return "Nothing was installed. \(kept)\(job != nil || result?.logURL != nil ? "Show Log has the signer\u{2019}s own message." : "")".trimmingCharacters(in: .whitespaces)
+    }
 
     // MARK: Keys
 
@@ -321,7 +329,6 @@ private struct SigningWords: View {
     var eyebrow: String?
     let headline: String
     var context: String?
-    var tone: PrismTone = .neutral
 
     var body: some View {
         VStack(spacing: 7) {
@@ -329,7 +336,7 @@ private struct SigningWords: View {
             Text(headline)
                 .prismText(.say)
                 .monospacedDigit()
-                .foregroundStyle(tone == .signal ? Prism.signal : Prism.ink)
+                .foregroundStyle(Prism.ink)
                 .numericTransition()
             if let context { Text(context).prismText(.detail).foregroundStyle(Prism.ink2) }
         }

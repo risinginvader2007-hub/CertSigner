@@ -80,7 +80,7 @@ struct ImportCertificateView: View {
         let days = expires.map { max(0, Calendar.current.dateComponents([.day], from: Date(), to: $0).day ?? 0) }
         let life = expires.flatMap { end in profile.creationDate.map { end.timeIntervalSince($0) } } ?? 0
         return CertificateFace(name: name.isEmpty ? profile.name : name, kind: profile.type.rawValue,
-                               material: state == .expired ? .crystal : profile.type == .development ? .obsidian : .titanium, state: state, days: days,
+                               material: state == .expired ? .crystal : .obsidian, state: state, days: days,
                                remaining: life > 0 ? (expires?.timeIntervalSinceNow ?? 0) / life : 0, expires: expires)
     }
 
@@ -121,12 +121,10 @@ struct ImportCertificateView: View {
                         nameRow
                         fileRow("Certificate", symbol: "person.text.rectangle", name: p12?.name, detail: p12.map { Int64($0.data.count).byteString }, missing: "A .p12 file", kind: .p12)
                         fileRow("Provisioning profile", symbol: "doc", name: profileFile?.name, detail: profileDetail, missing: "A .mobileprovision file", kind: .profile)
+                        passwordRow
                     }
                     .padding(.top, Space.x5)
-                    PrismFieldBlock(p12.map { "Password for \($0.name)" } ?? "Password of the .p12", message: passwordInvalid ? nil : "Kept in this iPhone\u{2019}s Keychain. Leave it empty if the file has none.") {
-                        passwordField
-                    }
-                    .padding(.top, 22)
+                    if !passwordInvalid { PrismFootnote("Leave the password empty if the file has none.") }
                     if let errorMessage {
                         PrismNote(text: passwordInvalid ? "\(errorMessage) Passwords are case-sensitive." : errorMessage)
                             .onGround()
@@ -188,7 +186,7 @@ struct ImportCertificateView: View {
     private var nameRow: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x1)) : AnyLayout(HStackLayout(spacing: Space.x4))
         return layout {
-            Text("Name").prismText(.row).foregroundStyle(Prism.ink).accessibilityHidden(true)
+            Text("Name").prismText(.detail).foregroundStyle(Prism.ink2).accessibilityHidden(true)
             TextField("Personal Development", text: $nickname)
                 .prismText(.detail)
                 .foregroundStyle(Prism.ink)
@@ -219,15 +217,38 @@ struct ImportCertificateView: View {
         .accessibilityHint("Opens Files")
     }
 
+    private var passwordRow: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x1)) : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            if !typeSize.isAccessibilitySize { PrismWell(systemImage: "lock", tint: passwordInvalid ? Prism.signal : Prism.ink) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Password").prismText(.row).foregroundStyle(passwordInvalid ? Prism.signal : Prism.ink)
+                Text("Kept in this iPhone\u{2019}s Keychain").prismText(.rowDetail).foregroundStyle(Prism.ink2)
+            }
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            .accessibilityHidden(true)
+            passwordField
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 66)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = .password }
+        .refusal(passwordInvalid ? shakes : 0)
+    }
+
     private var passwordField: some View {
-        HStack(spacing: Space.x3) {
+        HStack(spacing: Space.x1) {
             Group {
                 if revealPassword {
-                    TextField("Password", text: $password)
+                    TextField("Password", text: $password, prompt: Text("Empty"))
                 } else {
-                    SecureField("Password", text: $password)
+                    SecureField("Password", text: $password, prompt: Text("Empty"))
                 }
             }
+            .prismText(.detail)
+            .foregroundStyle(Prism.ink)
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+            .accessibilityLabel(p12.map { "Password for \($0.name)" } ?? "Password of the .p12")
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .focused($focused, equals: .password)
@@ -246,8 +267,6 @@ struct ImportCertificateView: View {
             .accessibilityLabel(revealPassword ? "Hide password" : "Show password")
             .padding(.trailing, -Space.x3)
         }
-        .prismField(focused: focused == .password, invalid: passwordInvalid)
-        .refusal(passwordInvalid ? shakes : 0)
     }
 
     private var profileDetail: String? {

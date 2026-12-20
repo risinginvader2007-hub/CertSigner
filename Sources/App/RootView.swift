@@ -84,9 +84,10 @@ struct RootView: View {
                 )
                 .ignoresSafeArea()
             }
-            .sheet(item: $importer.review) { request in
-                SignAppSheet(app: request.app, autoStart: request.quickSign, discardIfUnsigned: true,
-                             installWhenDone: request.installWhenDone, preferredCertificateID: request.certificateID)
+            .sheet(item: $importer.review, onDismiss: { for app in importer.takeUnsigned() { library.delete(app) } }) { request in
+                SignAppSheet(app: request.app, autoStart: request.quickSign, installWhenDone: request.installWhenDone, preferredCertificateID: request.certificateID) {
+                    importer.started(request.app)
+                }
                     .sheetChrome()
             }
             .sheet(item: $router.signing) { run in
@@ -225,6 +226,15 @@ extension EnvironmentValues {
     }
 }
 
+/// The bar would fill the symbols in; these are drawn in lines, like everything else.
+private struct TabLabel: View {
+    let tab: AppTab
+
+    var body: some View {
+        Label { Text(tab.title) } icon: { Image(systemName: tab.systemImage).environment(\.symbolVariants, .none) }
+    }
+}
+
 /// Native TabView: the system Liquid Glass bar, correct safe areas and keyboard handling,
 /// and the Search tab rendered as its own glass button.
 private struct TabShell: View {
@@ -234,18 +244,26 @@ private struct TabShell: View {
 
     var body: some View {
         TabView(selection: $router.tab) {
-            Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
+            Tab(value: AppTab.home) {
                 tabScreen(.home).environment(\.tabVisible, router.tab == .home)
+            } label: {
+                TabLabel(tab: .home)
             }
-            Tab(AppTab.library.title, systemImage: AppTab.library.systemImage, value: AppTab.library) {
+            Tab(value: AppTab.library) {
                 tabScreen(.library).environment(\.tabVisible, router.tab == .library)
+            } label: {
+                TabLabel(tab: .library)
             }
             .badge(signedApps.attentionCount)
-            Tab(AppTab.sources.title, systemImage: AppTab.sources.systemImage, value: AppTab.sources) {
+            Tab(value: AppTab.sources) {
                 tabScreen(.sources).environment(\.tabVisible, router.tab == .sources)
+            } label: {
+                TabLabel(tab: .sources)
             }
-            Tab(AppTab.settings.title, systemImage: AppTab.settings.systemImage, value: AppTab.settings) {
+            Tab(value: AppTab.settings) {
                 tabScreen(.settings).environment(\.tabVisible, router.tab == .settings)
+            } label: {
+                TabLabel(tab: .settings)
             }
             // The system tab bar (iOS 26+) can't take a custom view, and an empty badge isn't
             // guaranteed to be drawn (build 102: no dot seen). A count badge is the one form every

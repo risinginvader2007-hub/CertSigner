@@ -34,9 +34,9 @@ struct CertificateFace: Equatable {
         case .expired: state = .expired
         case .unknown: state = .unknown
         }
-        let development = certificate.profile?.type == .development, summary = certificate.record.signingCertificate
+        let summary = certificate.record.signingCertificate
         self.init(name: certificate.displayName, kind: certificate.profile?.type.rawValue ?? "Certificate",
-                  material: state == .expired ? .crystal : (development ? .obsidian : .titanium),
+                  material: state == .expired ? .crystal : .obsidian,
                   state: state, days: certificate.daysLeft,
                   remaining: state == .expired ? 0 : certificate.lifetimeRemaining ?? 0, expires: certificate.expirationDate,
                   fingerprint: summary?.fingerprint, serial: summary?.serial)
@@ -137,12 +137,62 @@ struct PrismCertificateCard: View {
     static let readable: CGFloat = 0.56
     /// The crystal's centre from the card's corner.
     static let lens = CGPoint(x: 265, y: 113)
+    /// Smaller than this (a preview) the serial number and the fingerprint would be specks.
+    static let detailed: CGFloat = 0.85
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Only asked for at accessibility sizes, where the words decide the height.
+    @State private var measured: CGFloat = PrismCertificateCard.design.width
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                drawing(measured).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = max($0, 1) }
+            } else {
+                // The width alone decides the card's height, and the drawing is made for the width it really
+                // has, in the same pass: never first for another one.
+                Color.clear
+                    .aspectRatio(Self.design.width / Self.design.height, contentMode: .fit)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .overlay { GeometryReader { drawing(max($0.size.width, 1)) } }
+            }
+        }
+        // The whole card, to its rounded corners. Its slab is a picture that takes no touches, so
+        // without this only the words and figures themselves could be tapped.
+        .contentShape([.interaction, .contextMenuPreview], CardOutline())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(face.spoken)
+    }
+
+    private func drawing(_ width: CGFloat) -> some View {
+        CardDrawing(face: face, signing: signing, light: light, isTucked: isTucked, width: width)
+    }
+
+    private struct CardOutline: Shape {
+        func path(in rect: CGRect) -> Path {
+            RoundedRectangle(cornerRadius: PrismCertificateCard.radius * rect.width / PrismCertificateCard.design.width, style: .continuous).path(in: rect)
+        }
+    }
+
+    /// A long serial number by its ends.
+    static func short(_ serial: String) -> String {
+        serial.count <= 10 ? serial : "\(serial.prefix(4))\u{2026}\(serial.suffix(4))"
+    }
+}
+
+/// The card, drawn for one width.
+private struct CardDrawing: View {
+    private typealias Card = PrismCertificateCard
+    let face: CertificateFace
+    let signing: PrismCertificateCard.Signing?
+    let light: CGPoint
+    let isTucked: Bool
+    let width: CGFloat
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.prismAccent) private var accent
-    @State private var width: CGFloat = PrismCertificateCard.design.width
     @ScaledMetric(relativeTo: .title3) private var textScale: CGFloat = 1
 
     private var dark: Bool { scheme == .dark }
@@ -153,22 +203,17 @@ struct PrismCertificateCard: View {
     private var ink3: Color { ink.opacity(contrast == .increased ? 1 : isPale ? 0.62 : 0.56) }
     private static let soon = Prism.rgb(0xFFB08F)
     /// Points on screen per point of the approved drawing.
-    private var unit: CGFloat { width / Self.design.width }
+    private var unit: CGFloat { width / Card.design.width }
+    private var detailed: Bool { unit >= Card.detailed }
     /// At accessibility sizes the text moves under the lens and the card grows.
     private var stacked: Bool { typeSize.isAccessibilitySize }
-    private var figures: Int? { signing == nil && face.state != .expired && unit > Self.readable ? face.days.map { max(0, $0) } : nil }
+    private var figures: Int? { signing == nil && face.state != .expired && unit > Card.readable ? face.days.map { max(0, $0) } : nil }
 
     var body: some View {
         Group { if stacked { stackedText } else { text } }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background { slab }
             .background { shadow }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
-            // The whole card, to its rounded corners. Its slab is a picture that takes no touches, so
-            // without this only the words and figures themselves could be tapped.
-            .contentShape([.interaction, .contextMenuPreview], outline)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(face.spoken)
     }
 
     private var slab: some View {
@@ -188,7 +233,7 @@ struct PrismCertificateCard: View {
         }
     }
 
-    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius * unit, style: .continuous) }
+    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: Card.radius * unit, style: .continuous) }
 
     /// Only the shadow, cut out under the slab, so clouded crystal stays translucent.
     private var shadow: some View {
@@ -202,13 +247,11 @@ struct PrismCertificateCard: View {
 
     // MARK: Text
 
-    /// The width alone decides the card's height; the words are laid out on the finished card. (As
-    /// siblings in a stack they stretched the card to any height it was offered, and a deck that
-    /// measured its cards grew without end.)
+    /// The words are laid out on the finished card. (As siblings in a stack they stretched the card to any
+    /// height it was offered, and a deck that measured its cards grew without end.)
     private var text: some View {
         Color.clear
-            .aspectRatio(Self.design.width / Self.design.height, contentMode: .fit)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: width, height: width * Card.design.height / Card.design.width)
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     kind
@@ -233,7 +276,7 @@ struct PrismCertificateCard: View {
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let hex = face.fingerprint {
+                    if detailed, let hex = face.fingerprint {
                         FingerprintLines(hex: hex, engraved: true, color: ink.opacity(0.42))
                             .frame(width: 104 * unit, height: 13 * unit)
                             .padding(.bottom, 15 * unit)
@@ -245,8 +288,8 @@ struct PrismCertificateCard: View {
                 .opacity(isTucked ? 0 : 1)
             }
             .overlay(alignment: .bottomTrailing) {
-                if let serial = face.serial {
-                    Text("SN \(Self.short(serial))")
+                if detailed, let serial = face.serial {
+                    Text("SN \(Card.short(serial))")
                         .font(.system(size: 9.5 * unit, weight: .medium, design: .monospaced))
                         .tracking(0.6 * unit)
                         .foregroundStyle(ink3)
@@ -256,12 +299,7 @@ struct PrismCertificateCard: View {
                         .opacity(isTucked ? 0 : 1)
                 }
             }
-            .overlay { lens(unit).position(x: Self.lens.x * unit, y: Self.lens.y * unit) }
-    }
-
-    /// A long serial number by its ends.
-    static func short(_ serial: String) -> String {
-        serial.count <= 10 ? serial : "\(serial.prefix(4))\u{2026}\(serial.suffix(4))"
+            .overlay { lens(unit).position(x: Card.lens.x * unit, y: Card.lens.y * unit) }
     }
 
     private var stackedText: some View {

@@ -63,8 +63,8 @@ final class PrismLayoutTests: XCTestCase {
     /// Regression: "Version 5.41.7, 290.6\u{2026}, 39 versions" was cut in the middle of its figures.
     func testWhatASourceSaysAboutAnAppGetsShorterInsteadOfCut() {
         XCTAssertEqual(SourceAppRow.details(lead: nil, version: "5.41.7", size: "290.6 MB", versions: 39),
-                       ["Version 5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB, 39 versions", "5.41.7, 290.6 MB", "5.41.7"])
+                       ["5.41.7 \u{00B7} 290.6 MB \u{00B7} 39 versions", "5.41.7 \u{00B7} 290.6 MB", "5.41.7"])
         XCTAssertEqual(SourceAppRow.details(lead: "A small, calm tool", version: "1.0", size: nil, versions: 1), ["A small, calm tool"])
-        XCTAssertEqual(SourceAppRow.details(lead: "", version: "1.0", size: "2 MB", versions: 1), ["Version 1.0, 2 MB", "1.0, 2 MB", "1.0"])
+        XCTAssertEqual(SourceAppRow.details(lead: "", version: "1.0", size: "2 MB", versions: 1), ["1.0 \u{00B7} 2 MB", "1.0"])
     }
 }

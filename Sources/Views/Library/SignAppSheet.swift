@@ -5,19 +5,19 @@ struct SignAppSheet: View {
     let app: LibraryApp
     /// Quick Sign: queue immediately with defaults if the pre-sign checks pass.
     var autoStart: Bool = false
-    /// Remove the staged IPA if the sheet closes without queuing a job.
-    var discardIfUnsigned: Bool = false
     /// Install after signing regardless of the saved "Install when done" setting.
     var installWhenDone: Bool = false
     /// The certificate to start with (a certificate's own "Sign an App"); nil = the active one.
     var preferredCertificateID: UUID? = nil
+    /// It is in the queue.
+    var onStart: () -> Void = {}
 
     @EnvironmentObject private var certificates: CertificateStore
 
     var body: some View {
         let list = certificates.certificates
-        SignAppForm(app: app, autoStart: autoStart, discardIfUnsigned: discardIfUnsigned, installWhenDone: installWhenDone,
-                    certificate: list.first { $0.id == preferredCertificateID } ?? list.first { $0.id == certificates.activeID } ?? list.first)
+        SignAppForm(app: app, autoStart: autoStart, installWhenDone: installWhenDone,
+                    certificate: list.first { $0.id == preferredCertificateID } ?? list.first { $0.id == certificates.activeID } ?? list.first, onStart: onStart)
     }
 }
 
@@ -26,7 +26,7 @@ struct SignAppSheet: View {
 private struct SignAppForm: View {
     let app: LibraryApp
     let autoStart: Bool
-    let discardIfUnsigned: Bool
+    let onStart: () -> Void
 
     @EnvironmentObject private var certificates: CertificateStore
     @EnvironmentObject private var library: LibraryStore
@@ -56,10 +56,10 @@ private struct SignAppForm: View {
     @State private var run: UUID?
     @State private var shakes = 0
 
-    init(app: LibraryApp, autoStart: Bool, discardIfUnsigned: Bool, installWhenDone: Bool, certificate: Certificate?) {
+    init(app: LibraryApp, autoStart: Bool, installWhenDone: Bool, certificate: Certificate?, onStart: @escaping () -> Void) {
         self.app = app
         self.autoStart = autoStart
-        self.discardIfUnsigned = discardIfUnsigned
+        self.onStart = onStart
         let keep = SettingsKeys.bool(SettingsKeys.defaultKeepBundleID, default: false)
         var options = SigningOptions()
         options.removeExtensions = SettingsKeys.bool(SettingsKeys.defaultRemoveExtensions, default: false) && !app.extensions.isEmpty
@@ -130,11 +130,6 @@ private struct SignAppForm: View {
                 }
             }
         }
-        .onDisappear {
-            if discardIfUnsigned && !started {
-                library.delete(app)
-            }
-        }
     }
 
     private var review: some View {
@@ -162,7 +157,7 @@ private struct SignAppForm: View {
             .prismBottomBar {
                 if !certificates.certificates.isEmpty {
                     // Blocked isn't a dead end: the key leads to what has to change.
-                    PrimaryButton(title: hasErrors ? "Show What to Fix" : (installAfter ? "Sign and Install" : "Sign"), playsActivationHaptic: false) {
+                    PrimaryButton(title: hasErrors ? "Show What to Fix" : (installAfter ? "Sign and Install" : "Sign"), systemImage: hasErrors ? "exclamationmark.triangle" : "scribble", playsActivationHaptic: false) {
                         if hasErrors { showProblems() } else { start() }
                     }
                     .refusal(shakes)
@@ -266,7 +261,7 @@ private struct SignAppForm: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Change") { showCertificatePicker = true }
-                    .buttonStyle(.app(.secondary, size: .compact))
+                    .buttonStyle(.app(.quiet, size: .compact))
                     .fixedSize()
                     .accessibilityLabel("Change the certificate for this app")
             }
@@ -448,6 +443,7 @@ private struct SignAppForm: View {
         var gate = submission ?? SubmissionGate(request: app.id)
         guard gate.submit(request: app.id, isEnabled: true) else { return }
         submission = gate
+        onStart()
         let task = queue.enqueue(app: app, certificateID: certificate.id, options: finalOptions, installWhenDone: installAfter)
         // Watched at once: a small app can be signed before its screen has come in.
         queue.watch(task.id)

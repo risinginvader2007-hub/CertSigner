@@ -45,8 +45,9 @@ struct SourcesView: View {
         PrismScreen("Sources") {
             PrismStatement("Add your first source",
                            message: "A source is a web address that lists apps. Once it\u{2019}s added, its apps appear here and updates are checked for you. Nothing is downloaded until you choose an app.",
-                           large: true) {
-                Button { showAdd = true } label: { Label("Add Source", systemImage: "plus") }.buttonStyle(.app(.primary))
+                           large: true, marked: true) {
+                Button { showAdd = true } label: { Label("Add Source", systemImage: "plus") }
+                    .buttonStyle(.app(.primary)).fixedSize(horizontal: true, vertical: false)
             }
             .padding(.top, 80)
             .emptyStateEntrance()
@@ -58,7 +59,7 @@ struct SourcesView: View {
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 14) {
-                    PrismScreenTitle(title: "Sources")
+                    PrismListTop(title: "Sources").padding(.bottom, -14)
                     if offline { offlineTile }
                     if let first = latest.first {
                         NewestAppTile(first)
@@ -68,8 +69,11 @@ struct SourcesView: View {
                             .padding(.vertical, Space.x5)
                     }
                 }
+                .padding(.horizontal, Prism.Metrics.margin)
+                .padding(.bottom, 14)
                 .prismClearRow()
             }
+            .prismListLead()
             Section {
                 NavigationLink { AllSourceAppsView() } label: {
                     AppRow("All Apps", detail: Text("From every source")) { _ in
@@ -108,7 +112,7 @@ struct SourcesView: View {
         .prismList()
         .navigationLinkIndicatorVisibility(.hidden)
         .environment(\.editMode, $editMode)
-        .modifier(PrismChrome(title: "Sources", shown: 34))
+        .modifier(PrismChrome(title: "Sources", shown: 34, overList: true))
         .animation(PrismMotion.animation(.listEdit, reduceMotion: reduceMotion), value: offline)
         .refreshable { await store.refreshAll() }
         .toolbar {

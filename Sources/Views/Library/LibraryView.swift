@@ -254,21 +254,21 @@ struct LibraryView: View {
 
     private func list(_ sections: [LibrarySection], apps: [SignedApp], charted: [SignedApp], timeline: LibraryTimeline) -> some View {
         List {
-            // The title shares the first row: it has no height of its own (it stands beside the bar's
-            // buttons), and a list gives an empty row some.
             Section {
                 VStack(alignment: .leading, spacing: 0) {
-                    PrismScreenTitle(title: "Library")
+                    PrismListTop(title: "Library")
                     if signedApps.apps.isEmpty {
-                        if queue.tasks.isEmpty { empty } else { Color.clear.frame(height: Space.x2) }
+                        if queue.tasks.isEmpty { empty } else { EmptyView() }
                     } else {
                         if router.attentionOnly { attentionLine }
                         LibraryTimelineTile(timeline: timeline, icons: signedApps.icons, filter: $statusFilter, counts: counts(charted)) { dates = DatesRequest(start: $0) }
-                            .padding(.top, 14)
+                            .padding(.bottom, 14)
                     }
                 }
+                .padding(.horizontal, Prism.Metrics.margin)
                 .prismClearRow()
             }
+            .prismListLead()
             ForEach(sections) { section in
                 Section {
                     ForEach(section.rows) { libraryRow($0) }
@@ -285,7 +285,7 @@ struct LibraryView: View {
             }
         }
         .prismList()
-        .modifier(PrismChrome(title: "Library", shown: 34))
+        .modifier(PrismChrome(title: "Library", shown: 34, overList: true))
     }
 
     private func counts(_ apps: [SignedApp]) -> [StatusFilter: Int] {
@@ -316,13 +316,14 @@ struct LibraryView: View {
             .buttonStyle(.app(.secondary, size: .compact))
         }
         .onGround()
-        .padding(.top, Space.x3)
+        .padding(.bottom, Space.x3)
     }
 
     private var empty: some View {
-        PrismStatement("Your library is empty", message: "Signed apps appear here with the day each one stops opening.", large: true) {
+        PrismStatement("Your library is empty", message: "Signed apps appear here with the day each one stops opening.", large: true, marked: true) {
             VStack(spacing: Space.x3) {
-                Button { showPicker = true } label: { Label("Import an IPA", systemImage: "square.and.arrow.down") }.buttonStyle(.app(.primary))
+                Button { showPicker = true } label: { Label { Text("Import an IPA") } icon: { KeySymbol.Import() } }
+                    .buttonStyle(.app(.primary)).fixedSize(horizontal: true, vertical: false)
                 Button("Browse Sources") { router.tab = .sources }.buttonStyle(.app(.text))
             }
         }

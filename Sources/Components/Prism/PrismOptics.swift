@@ -305,7 +305,7 @@ struct SigningInstrument: View {
         .frame(width: size, height: size)
         .background {
             Circle().fill(.black).padding(size * 0.03)
-                .shadow(color: .black.opacity(dark ? 0.6 : 0.22), radius: size * (dark ? 0.054 : 0.044), y: size * 0.057)
+                .shadow(color: .black.opacity(dark ? 0.6 : 0.22), radius: size * 0.062, y: size * 0.07)
                 .shadow(color: .black.opacity(dark ? 0 : 0.18), radius: size * 0.008, y: size * 0.01)
         }
         .onChange(of: state) { old, new in follow(old, new) }

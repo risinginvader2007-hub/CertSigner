@@ -107,7 +107,7 @@ struct SignedAppDetailView: View {
                 }
             } else if let days = app.daysLeft(), let expires = app.expiresAt {
                 PrismReadout(figure: "\(days)", unit: "day", title: days == 1 ? "day left" : "days left",
-                             detail: "Opens until \(expires.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year()))",
+                             note: "of \(max(days, Calendar.current.dateComponents([.day], from: app.signedAt, to: expires).day ?? 0)) days",
                              tone: app.needsAttention() ? .signal : .neutral)
             } else {
                 Text("No stop date").prismText(.heading).foregroundStyle(Prism.ink)
@@ -126,7 +126,6 @@ struct SignedAppDetailView: View {
 
     @ViewBuilder
     private func keys(_ app: SignedApp) -> some View {
-        let urgent = app.needsAttention()
         let install = Button { showInstall = true } label: { Label("Install", systemImage: "arrow.down.to.line") }
         if let run {
             KeyPair {
@@ -135,11 +134,10 @@ struct SignedAppDetailView: View {
                 Button("Show Signing") { router.signing = SigningRun(id: run.id) }.buttonStyle(.app(.secondary))
             }
         } else {
-            let again = Button { resign(app) } label: { Label("Re-sign", systemImage: "arrow.trianglehead.2.clockwise") }
-            KeyPair {
-                if urgent { again.buttonStyle(.app(.primary)) } else { install.buttonStyle(.app(.primary)) }
+            KeyPair(weights: (2.1, 1)) {
+                install.buttonStyle(.app(.primary))
             } other: {
-                if urgent { install.buttonStyle(.app(.secondary)) } else { again.buttonStyle(.app(.secondary)) }
+                Button("Re-sign") { resign(app) }.buttonStyle(.app(.secondary))
             }
         }
     }
@@ -150,7 +148,7 @@ struct SignedAppDetailView: View {
                 NavigationLink {
                     CertificateDetailView(certificateID: certificate.id)
                 } label: {
-                    CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone, chipWidth: 96) { PrismChevron() }
+                    CertificateRow(certificate, detail: [certificate.profile?.type.rawValue, certificate.validityLine].compactMap { $0 }.joined(separator: " \u{00B7} "), tone: certificate.validityTone, chipWidth: 96) { PrismChevron() }
                 }
                 .buttonStyle(RowPressStyle())
                 .accessibilityHint("Opens the certificate")

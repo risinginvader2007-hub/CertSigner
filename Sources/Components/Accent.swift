@@ -45,23 +45,23 @@ struct Accent: Identifiable, Equatable {
     static let groundDark = RGBA(r: 0x19 / 255, g: 0x1A / 255, b: 0x1D / 255, a: 1)
 
     init(_ option: AccentOption) {
-        self.init(id: option.rawValue, name: option.title, stops: [option.base], group: .solid, isCustom: false, approved: option.approved)
+        self.init(id: option.rawValue, name: option.title, stops: [option.base], group: .solid, isCustom: false)
     }
 
     /// A blend from 1 to 3 hex colours.
     init(id: String, name: String, hex: [String], isCustom: Bool = false) {
         let stops = Array(hex.compactMap(RGBA.init(hex:)).prefix(3))
-        self.init(id: id, name: name, stops: stops.isEmpty ? [AccentOption.aurora.base] : stops, group: .blended, isCustom: isCustom, approved: nil)
+        self.init(id: id, name: name, stops: stops.isEmpty ? [AccentOption.aurora.base] : stops, group: .blended, isCustom: isCustom)
     }
 
-    private init(id: String, name: String, stops: [RGBA], group: Group, isCustom: Bool, approved: Resolved?) {
+    private init(id: String, name: String, stops: [RGBA], group: Group, isCustom: Bool) {
         let mid = Accent.midpoint(stops)
         // In the dark a colour is light coming off the surface, so it starts brighter than its swatch.
         func lit(_ c: Double) -> Double { min(1, c * 1.45 + 30 / 255) }
         let bright = RGBA(r: lit(mid.r), g: lit(mid.g), b: lit(mid.b), a: 1)
         let fillLight = Accent.readable(mid, on: Accent.groundLight, minimum: Accent.fillContrast)
         let fillDark = Accent.readable(bright, on: Accent.groundDark, minimum: Accent.fillContrast)
-        let resolved = approved ?? Resolved(
+        let resolved = Resolved(
             textLight: Accent.readable(fillLight, on: Accent.groundLight, minimum: Accent.textContrast),
             textDark: Accent.readable(fillDark, on: Accent.groundDark, minimum: Accent.textContrast),
             fillLight: fillLight, fillDark: fillDark, stops: stops)

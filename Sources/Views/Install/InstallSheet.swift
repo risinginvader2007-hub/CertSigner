@@ -20,7 +20,7 @@ struct InstallSheet: View {
     @ObservedObject private var session = InstallSession.shared
     @State private var autoCloseTask: Task<Void, Never>?
     @State private var showsLog = false
-    @State private var detent: PresentationDetent = .medium
+    @State private var detent: PresentationDetent = .large
     private var height: Binding<PresentationDetent> {
         Binding(get: { typeSize.isAccessibilitySize ? .large : detent }, set: { detent = $0 })
     }
@@ -61,7 +61,7 @@ struct InstallSheet: View {
                     heading.padding(.top, Space.x2)
                     Group {
                         if let failure {
-                            VStack(alignment: .leading, spacing: 30) {
+                            VStack(alignment: .leading, spacing: 26) {
                                 PrismNotice(failure)
                                 help
                             }
@@ -114,7 +114,7 @@ struct InstallSheet: View {
         .prismBars()
         .prismSheetSurface()
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: height)
-        // Help needs the room. Otherwise the height is the person's.
+        // It opens with room for every step; after that the height is the person's, unless help needs it.
         .onChange(of: failure != nil) { _, failed in if failed { detent = .large } }
         .sheet(isPresented: $showsLog) {
             NavigationStack {

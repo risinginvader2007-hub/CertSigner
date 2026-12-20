@@ -291,7 +291,7 @@ final class SourceImportTests: XCTestCase {
         await world.answer(address("a"))
         let before = run.rows.map(\.entry.text), asked = world.asked
         XCTAssertNotNil(run.edit(run.rows[1].id, long(200_001)), "one entry")
-        XCTAssertNotNil(run.edit(run.rows[1].id, Array(repeating: address("x"), count: 6000).joined(separator: "\n")), "many lines put into one entry")
+        XCTAssertNotNil(run.edit(run.rows[1].id, Array(repeating: address("x"), count: 6500).joined(separator: "\n")), "many lines put into one entry")
         XCTAssertNotNil(run.submit(long(200_001)), "a new list")
         await world.settled()
         XCTAssertEqual(run.rows.map(\.entry.text), before)
@@ -370,6 +370,27 @@ final class SigningIntentTests: XCTestCase {
         XCTAssertEqual(next.intent, .quickSign)
         XCTAssertEqual(next.certificateID, chosen)
         XCTAssertNil(importer.carryOn(), "once")
+    }
+
+    /// Regression: the IPA was deleted when iOS swapped the review for another sheet, so signing it failed.
+    func testOnlyAnAppWhoseReviewClosedUnsignedIsGivenUpAndOnlyOnce() {
+        let importer = ImportCoordinator()
+        func app(_ name: String) -> LibraryApp {
+            LibraryApp(id: UUID(), name: name, bundleID: "org.example.\(name)", version: "1.0", build: "1", size: 1, dateAdded: Date(), fileName: "app.ipa")
+        }
+        let signed = app("signed"), closed = app("closed"), open = app("open")
+        importer.review = ReviewRequest(app: signed, quickSign: false)
+        XCTAssertTrue(importer.takeUnsigned().isEmpty, "nothing is given up while it is looked at")
+        importer.started(signed)
+        importer.review = nil
+        XCTAssertTrue(importer.takeUnsigned().isEmpty, "it is being signed: its IPA stays")
+        importer.review = ReviewRequest(app: closed, quickSign: false)
+        importer.review = nil
+        XCTAssertEqual(importer.takeUnsigned().map(\.id), [closed.id])
+        XCTAssertTrue(importer.takeUnsigned().isEmpty, "once")
+        importer.review = ReviewRequest(app: open, quickSign: false)
+        importer.review = importer.review
+        XCTAssertTrue(importer.takeUnsigned().isEmpty, "the same review again is no new one")
     }
 
     func testWithoutAnyCertificateOneIsImportedAndClosingForgetsTheRest() {

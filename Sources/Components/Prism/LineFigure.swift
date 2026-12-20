@@ -51,7 +51,10 @@ enum LineGlyphs {
     }
 
     private static func draw(_ text: String) -> Bitmap {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+            // Without it the text is drawn black, whatever colour the context has: nothing to read back.
+            .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
+        ]))
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         guard bounds.width.isFinite, bounds.width > 0 else { return Bitmap() }
         var map = Bitmap(width: Int(bounds.width.rounded(.up)) + 4, height: Int(font.capHeight * 1.5))

@@ -54,6 +54,7 @@ struct CertificatesView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { importer.showCertificateImport = true } label: { Image(systemName: "plus") }
+                    .tint(Prism.ink)
                     .accessibilityLabel("Add a certificate")
             }
         }

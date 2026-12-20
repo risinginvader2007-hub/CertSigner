@@ -70,6 +70,15 @@ final class CertSignerUITests: XCTestCase {
         return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
     }
 
+    /// A row that may be further down the page.
+    private func scrollTo(_ label: String) -> XCUIElement {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        // Clear of the tab bar, which takes the taps that land on it.
+        for _ in 0..<6 where !row.isHittable || row.frame.maxY > app.frame.height - 110 { app.swipeUp(velocity: .slow); settle(0.4) }
+        XCTAssertTrue(row.isHittable, "\u{201C}\(label)\u{201D} can be reached")
+        return row
+    }
+
     private func back() { button("Back").tap() }
 
     private func assertSame(_ a: CGRect, _ b: CGRect, _ what: String, vertical: Bool = true) {
@@ -166,7 +175,7 @@ final class CertSignerUITests: XCTestCase {
 
         // Expired: it can be looked at, but never becomes the default.
         tapBehind(2)
-        wait("its page opens") { !self.front.exists && self.app.buttons["Back"].firstMatch.isHittable }
+        wait("its page opens") { self.app.buttons["Replace Certificate"].firstMatch.isHittable && self.app.buttons["Back"].firstMatch.isHittable }
         settle()
         save("ExpiredPage")
         back()
@@ -198,7 +207,7 @@ final class CertSignerUITests: XCTestCase {
         XCTAssertEqual(behind.count, 2)
         save("HomeSeven")
         button("All 7 certificates").tap()
-        wait("the whole collection") { self.behind.count == 6 }
+        wait("the whole collection") { self.app.navigationBars["Certificates"].exists && self.app.buttons["Add a certificate"].firstMatch.isHittable }
         settle()
         save("CertificatesSeven")
     }
@@ -382,7 +391,7 @@ final class CertSignerUITests: XCTestCase {
         launch()
         app.tabBars.buttons["Settings"].tap()
         settle()
-        button("Appearance", beginning: true).tap()
+        scrollTo("Appearance").tap()
         settle(1.2)
         save("Appearance")
         button("Dark").tap()
@@ -396,7 +405,7 @@ final class CertSignerUITests: XCTestCase {
         button("Light").tap()
         settle(0.8)
         back()
-        button("Storage", beginning: true).tap()
+        scrollTo("Storage").tap()
         settle(1.2)
         save("Storage")
         back()

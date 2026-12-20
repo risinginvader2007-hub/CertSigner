@@ -31,6 +31,8 @@ private struct SheetChrome: ViewModifier {
         content
             .environment(\.sheetDepth, depth + 1)
             .tint(accent.text)
+            // A sheet takes no styles from the page it was opened on.
+            .toggleStyle(PrismToggleStyle())
             .presentationDragIndicator(.visible)
             .onAppear { SheetDepth.shared.appeared() }
             .onDisappear { SheetDepth.shared.disappeared() }

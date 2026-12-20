@@ -93,13 +93,6 @@ enum AccentOption: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Cobalt's approved values. The others are derived from their base.
-    var approved: Accent.Resolved? {
-        guard self == .aurora else { return nil }
-        return .init(textLight: Self.rgba(0x2F63D6), textDark: Self.rgba(0x6B93FF),
-                     fillLight: Self.rgba(0x2F63D6), fillDark: Self.rgba(0x6B93FF), stops: [base])
-    }
-
     private static func rgba(_ hex: Int) -> RGBA {
         RGBA(r: Double((hex >> 16) & 0xFF) / 255, g: Double((hex >> 8) & 0xFF) / 255, b: Double(hex & 0xFF) / 255, a: 1)
     }

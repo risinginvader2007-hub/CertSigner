@@ -93,7 +93,7 @@ struct StorageView: View {
 
     var body: some View {
         PrismScreen("Storage", style: .inline) {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 18) {
                     readout
                     StorageBar(report: model.report)
@@ -108,7 +108,7 @@ struct StorageView: View {
                     }
                 }
                 .disabled(model.report == nil)
-                PrismGroup("Free up space", footer: "The cache is made again when it\u{2019}s needed. Unused IPAs were imported and no signature waits for them. Signed apps stay until you delete them; deleting one shows Undo for a few seconds.") {
+                PrismGroup("Free up space", footer: "Signed apps stay until you delete them. Deleting one shows Undo for a few seconds.") {
                     free("Clear Cache", cacheBytes, clearCache)
                     free("Remove Unused IPAs", unusedBytes, removeUnused)
                     free("Clear Log", logBytes, tint: Prism.signal, clearLog)
@@ -133,11 +133,11 @@ struct StorageView: View {
     private var readout: some View {
         let parts = model.report.map { StorageFigure($0.total) }
         return AdaptiveRow(spacing: Space.x2, alignment: .bottom) {
-            LineFigure(parts?.number ?? "0", height: 56, color: parts == nil ? Prism.unlit : Prism.ink)
-            Text(parts.map { "\($0.unit) used" } ?? "Measuring").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).contentTransition(.opacity)
+            LineFigure(parts?.number ?? "0", height: 64, color: parts == nil ? Prism.unlit : Prism.ink)
+            Text(parts.map { "\($0.unit) used" } ?? "Measuring").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).contentTransition(.opacity).onFoot()
             Spacer(minLength: 0)
             if let free = model.report?.deviceAvailable {
-                Text("\(StorageService.format(free)) free").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+                Text("\(StorageService.format(free)) free").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2).onFoot()
             }
         }
         .accessibilityElement(children: .ignore)
@@ -157,10 +157,11 @@ struct StorageView: View {
     }
 
     private func row(_ category: StorageCategory) -> some View {
-        PrismRow(category.title, detail: model.report.map { category.countText($0.entries(category).count) } ?? " ", systemImage: category.systemImage) {
+        PrismRow(category.title, systemImage: category.systemImage) {
             PrismValue(text: model.report.map { StorageService.format($0.bytes(category)) } ?? "", opens: true)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(model.report.map { category.countText($0.entries(category).count) } ?? "")
     }
 
     private func free(_ title: String, _ bytes: Int64, tint: Color = Prism.ink, _ action: @escaping () -> Void) -> some View {
@@ -278,7 +279,7 @@ struct StorageCategoryView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 18) {
-                    PrismReadout(figure: figure.number, title: figure.unit, detail: category.countText(entries.count))
+                    PrismReadout(figure: figure.number, title: figure.unit, note: category.countText(entries.count))
                         .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .prismTile()

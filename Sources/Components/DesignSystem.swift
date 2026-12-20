@@ -93,7 +93,10 @@ struct PrismChrome: ViewModifier {
     /// The bar shows the title after scrolling this far. `nil`: always.
     var shown: CGFloat?
     var systemTitle = false
+    /// A list cuts off what stands over its first row, so there the heading is laid on it and goes along.
+    var overList = false
     @Environment(\.prismAccent) private var accent
+    @State private var scrolled = ListScroll()
     @State private var passed = false
     /// The last stand-in, so it can leave as what it was.
     @State private var lastStandIn = ""
@@ -115,6 +118,7 @@ struct PrismChrome: ViewModifier {
             } action: { _, new in
                 passed = new
             }
+            .modifier(ListHeading(title: overList ? title : nil, scrolled: scrolled))
             .background(PrismGround())
             .navigationTitle(standIn ?? title)
             .onChange(of: standIn, initial: true) { _, new in if let new { lastStandIn = new } }
@@ -144,6 +148,53 @@ struct PrismChrome: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+/// How far a list is scrolled. Only its heading reads it, so nothing else is drawn again.
+@Observable
+private final class ListScroll { var offset: CGFloat = 0 }
+
+private struct ListHeading: ViewModifier {
+    let title: String?
+    let scrolled: ListScroll
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        if let title, !typeSize.isAccessibilitySize {
+            content
+                .onScrollGeometryChange(for: CGFloat.self) { min(120, $0.contentOffset.y + $0.contentInsets.top) } action: { _, new in scrolled.offset = new }
+                .overlay(alignment: .topLeading) { Moving(title: title, scrolled: scrolled) }
+        } else {
+            content
+        }
+    }
+
+    private struct Moving: View {
+        let title: String
+        let scrolled: ListScroll
+
+        var body: some View {
+            PrismScreenTitle(title: title)
+                .padding(.horizontal, Prism.Metrics.margin)
+                .offset(y: -scrolled.offset)
+                .opacity(scrolled.offset < 90 ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilitySortPriority(1)
+        }
+    }
+}
+
+/// The top of a list's first row: the heading where large text gives it a line of its own, and the room under it.
+struct PrismListTop: View {
+    let title: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize { PrismScreenTitle(title: title) }
+            Color.clear.frame(height: Space.x4)
+        }
     }
 }
 
@@ -189,9 +240,19 @@ extension View {
 
 // MARK: - Fields
 
+/// Something to fill in stands on a tile; a search lies in a recess, the way the system's own does.
+private struct FieldGround: ViewModifier {
+    let isSearch: Bool
+
+    func body(content: Content) -> some View {
+        if isSearch { content.prismRecess(radius: Prism.Radius.field) } else { content.prismTile(radius: Prism.Radius.field) }
+    }
+}
+
 private struct PrismField: ViewModifier {
     let focused: Bool
     let invalid: Bool
+    let isSearch: Bool
     @Environment(\.prismAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -202,8 +263,8 @@ private struct PrismField: ViewModifier {
             .foregroundStyle(Prism.ink)
             .tint(accent.fill)
             .padding(.horizontal, Space.x4)
-            .frame(minHeight: 54)
-            .prismTile(radius: Prism.Radius.field)
+            .frame(minHeight: isSearch ? 48 : 54)
+            .modifier(FieldGround(isSearch: isSearch))
             .overlay(shape.strokeBorder(invalid ? Prism.signal : Prism.ink, lineWidth: 1.5).opacity(invalid || focused ? 1 : 0))
             .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: focused)
             .animation(PrismMotion.animation(.press, reduceMotion: reduceMotion), value: invalid)
@@ -212,8 +273,8 @@ private struct PrismField: ViewModifier {
 
 extension View {
     /// Where something is typed. Wrap the field and whatever sits beside it.
-    func prismField(focused: Bool, invalid: Bool = false) -> some View {
-        modifier(PrismField(focused: focused, invalid: invalid))
+    func prismField(focused: Bool, invalid: Bool = false, isSearch: Bool = false) -> some View {
+        modifier(PrismField(focused: focused, invalid: invalid, isSearch: isSearch))
     }
 }
 
@@ -404,12 +465,23 @@ extension EnvironmentValues {
 extension View {
     /// Keys pinned under a scrolling sheet. The system keeps content clear of them.
     func prismBottomBar<Keys: View>(on surface: Color = Prism.sheet, @ViewBuilder keys: () -> Keys) -> some View {
-        safeAreaBar(edge: .bottom) {
+        // On the page's own surface, which fades in over what scrolls under it. The system's edge effect
+        // is brighter than a sheet and would draw a band there.
+        safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Space.x3) { keys() }
                 .environment(\.prismKeyBacking, surface)
                 .padding(.horizontal, Prism.Metrics.margin)
-                .padding(.top, Space.x3)
+                .padding(.top, Space.x5)
                 .padding(.bottom, Space.x3)
+                .frame(maxWidth: .infinity)
+                .background {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [surface.opacity(0), surface], startPoint: .top, endPoint: .bottom).frame(height: Space.x6)
+                        surface
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
         }
     }
 
@@ -433,11 +505,17 @@ extension View {
         listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
     }
 
+    /// What stands at the top of a list, as wide as the list: a narrower row would cut its shadow off.
+    func prismListLead() -> some View {
+        listSectionMargins(.horizontal, 0).listSectionSpacing(Space.x3)
+    }
+
     /// A list whose groups are tiles at the page's margin. Rows that are swiped need a list.
     func prismList() -> some View {
         listStyle(.insetGrouped)
             .listSectionMargins(.horizontal, Prism.Metrics.margin)
             .listSectionSpacing(26)
+            .contentMargins(.top, 0, for: .scrollContent)
             .environment(\.defaultMinListRowHeight, 0)
             .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)

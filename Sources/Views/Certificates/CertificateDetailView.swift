@@ -60,7 +60,7 @@ struct CertificateDetails: View {
         }
         .toolbar {
             if let certificate, isShowing {
-                ToolbarItem(placement: .primaryAction) { moreMenu(certificate) }
+                ToolbarItem(placement: .primaryAction) { moreMenu(certificate).tint(Prism.ink) }
             }
         }
     }
@@ -97,7 +97,7 @@ struct CertificateDetails: View {
         HStack(spacing: Space.x3) {
             if certificate.canSign() {
                 let isDefault = certificate.id == certificates.activeID
-                Button { showPicker = true } label: { Label(isDefault ? "Sign an App" : "Sign an App with It", systemImage: "signature") }
+                Button { showPicker = true } label: { Label(isDefault ? "Sign an App" : "Sign an App with It", systemImage: "scribble") }
                     .buttonStyle(.app(.primary))
                     .accessibilityHint(isDefault ? "Opens Files to choose an IPA" : "Only for this app. The default stays \(certificates.active?.displayName ?? "what it is")")
             } else {
@@ -196,7 +196,7 @@ struct CertificateDetails: View {
                     }
                 } else if let days = certificate.daysLeft {
                     PrismReadout(figure: "\(days)", unit: "day", title: days == 1 ? "day left" : "days left",
-                                 detail: issued.flatMap { issued in until.map { "of \(Calendar.current.dateComponents([.day], from: issued, to: $0).day ?? 0)" } },
+                                 note: issued.flatMap { issued in until.map { "of \(Calendar.current.dateComponents([.day], from: issued, to: $0).day ?? 0)" } },
                                  tone: certificate.validityTone == .signal ? .signal : .neutral)
                 } else {
                     Text("No expiry date").prismText(.heading).foregroundStyle(Prism.ink)
@@ -474,8 +474,17 @@ private struct CertificateFingerprint: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("SHA-1 fingerprint").prismText(.caption).foregroundStyle(Prism.ink2)
             FingerprintLines(hex: hex, centred: true).frame(height: 26)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.x2, alignment: .leading), count: typeSize.isAccessibilitySize ? 2 : 5), alignment: .leading, spacing: 6) {
-                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in Text(group).prismText(.identifier).foregroundStyle(Prism.ink2) }
+            // From edge to edge, as wide as the lines over it.
+            let columns = typeSize.isAccessibilitySize ? 2 : 5
+            VStack(spacing: 6) {
+                ForEach(Array(stride(from: 0, to: groups.count, by: columns)), id: \.self) { start in
+                    HStack(spacing: 0) {
+                        ForEach(start..<min(start + columns, groups.count), id: \.self) { index in
+                            if index > start { Spacer(minLength: Space.x1) }
+                            Text(groups[index]).prismText(.identifier).foregroundStyle(Prism.ink2)
+                        }
+                    }
+                }
             }
         }
         .padding(.vertical, Prism.Metrics.inset)

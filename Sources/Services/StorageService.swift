@@ -19,10 +19,10 @@ enum StorageCategory: String, CaseIterable, Identifiable, Sendable {
 
     var systemImage: String {
         switch self {
-        case .signed: return "signature"
-        case .imports: return "square.and.arrow.down"
-        case .certificates: return "rectangle.stack"
-        case .logs: return "doc.text"
+        case .signed: return "scribble"
+        case .imports: return "arrow.down.to.line"
+        case .certificates: return "person.text.rectangle"
+        case .logs: return "text.alignleft"
         case .cache: return "internaldrive"
         }
     }

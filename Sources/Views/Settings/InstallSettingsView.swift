@@ -10,7 +10,7 @@ struct InstallSettingsView: View {
 
     var body: some View {
         PrismScreen("Install", style: .inline) {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 methodChoice
                 PrismGroup("Public certificate",
                            footer: "backloop.dev points to this iPhone and publishes a trusted certificate for it. It\u{2019}s free, run by someone else, and can lapse.") {
