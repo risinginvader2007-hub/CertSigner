@@ -219,6 +219,11 @@ final class PrismScreenshotTests: XCTestCase {
 
         let failing = Task { await world.queue.process() }
         try await both(sheet(), "SheetSigning", settle: 3)
+        for (tab, name) in [(AppTab.home, "HomeActive"), (.library, "LibraryActive")] {
+            world.router.tab = tab
+            try await both(world.around(RootView()), name)
+        }
+        if let job = world.queue.jobs[task.id] { try await both(world.sheet(SigningLogView(name: "Tidepool", icon: nil, job: job, file: nil, share: nil)), "SigningLog", settle: 3) }
         signer.finish(failing: true)
         await failing.value
         XCTAssertEqual(world.queue.tasks.first?.status, .failed)
@@ -265,6 +270,20 @@ final class PrismScreenshotTests: XCTestCase {
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding(Prism.Metrics.margin).background(PrismGround())
             try await both(view, "Instrument\(name)")
         }
+    }
+
+    /// What stands in the way: an expired certificate, and checks that fail.
+    func testTroubledStates() async throws {
+        let world = try makeWorld()
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first), expired = try XCTUnwrap(world.certificates.certificates.first { !$0.canSign() })
+        try await both(world.sheet(SignAppSheet(app: app, preferredCertificateID: expired.id)), "ReviewBlocked", settle: 3)
+        for certificate in world.certificates.certificates where certificate.id != expired.id { world.certificates.delete(certificate.id) }
+        XCTAssertNil(world.certificates.active, "an expired certificate is never the default")
+        try await both(world.around(RootView()), "HomeExpired")
+        try await both(world.around(NavigationStack { CertificateDetailView(certificateID: expired.id) }.prismBars()), "CertificateExpired", end: true)
+        world.certificates.delete(expired.id)
+        try await both(world.sheet(SignAppSheet(app: app)), "ReviewWithoutCertificate", settle: 3)
     }
 
     /// Nothing signed, no certificate, no source.

@@ -17,7 +17,7 @@ struct SourceAppDetailView: View {
     private static let shownVersions = 3
     @EnvironmentObject private var signedApps: SignedAppsStore
     @EnvironmentObject private var queue: SigningQueue
-    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var router: TabRouter
 
     private var repo: Repository? { store.repository(repoID) }
     private var app: RepoApp? { repo?.apps.first { $0.id == appID } }
