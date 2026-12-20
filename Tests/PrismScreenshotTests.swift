@@ -388,17 +388,18 @@ final class PrismScreenshotTests: XCTestCase {
 
         let typed = SourceDraft()
         typed.text = "https://lantern.example.com/apps.json\nhttps://orchard.example.org/source.json"
-        try await assertStill(world.around(AddSourceSheet(draft: typed)), "Add Source")
+        // Down to the sentence under the keys: below it, the key at the foot goes up with the keyboard.
+        try await assertStill(world.around(AddSourceSheet(draft: typed)), "Add Source", to: 85)
     }
 
-    private func assertStill<V: View>(_ view: V, _ name: String) async throws {
+    private func assertStill<V: View>(_ view: V, _ name: String, to end: Int = 146) async throws {
         let window = try present(view, .dark)
         defer {
             window.isHidden = true
             window.rootViewController = nil
         }
         // The rows: not the bar at the top, nor the message that comes in above the key at the foot.
-        let rows = (88 * 40)..<(88 * 146)
+        let rows = (88 * 40)..<(88 * end)
         let first = try Self.small(window)[rows]
         try await Task.sleep(nanoseconds: 2_000_000_000)
         let last = try Self.small(window)[rows]

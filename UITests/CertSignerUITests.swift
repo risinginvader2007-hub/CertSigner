@@ -511,6 +511,9 @@ final class CertSignerUITests: AppTaps {
         let card = front.frame.minY
         pull(front.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)), up: 240)
         XCTAssertLessThan(front.frame.minY, card - 100, "from the certificate")
+        // Up again, where the tab bar has all its tabs.
+        app.swipeDown(velocity: .fast)
+        settle()
 
         app.tabBars.buttons["Settings"].tap()
         settle()
