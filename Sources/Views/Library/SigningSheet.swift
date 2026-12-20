@@ -69,15 +69,16 @@ struct SigningLogSheet: View {
                         }
                     }
                     .modifier(InstrumentEntrance())
-                    .padding(.top, proxy.size.height < 700 ? Space.x6 : 48)
+                    // By the sheet's height, not by what the keys leave: the instrument stays where it is when they change.
+                    .padding(.top, proxy.size.height + proxy.safeAreaInsets.bottom < 800 ? Space.x6 : 48)
                     words
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 280)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 264)
                         .padding(.top, 34)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Prism.Metrics.text)
-                .padding(.top, 34)
+                .padding(.top, 28)
                 .padding(.bottom, Space.x5)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -158,10 +159,12 @@ struct SigningLogSheet: View {
             Text("\(verb) \(certificateName ?? signedApp.map { Certificate.friendlyName($0.certificateName) } ?? "a removed certificate")")
                 .prismText(.detail)
                 .foregroundStyle(Prism.ink2)
-                .contentTransition(.opacity)
+                .id(verb)
+                .transition(.handover)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+        .animation(.easeOut(duration: 0.28), value: verb)
     }
 
     // MARK: Words
@@ -170,13 +173,13 @@ struct SigningLogSheet: View {
     private var words: some View {
         ZStack(alignment: .top) {
             if stage == .signed, let app = signedApp {
-                SignedWords(app: app, installFollows: installFollows).transition(.opacity)
+                SignedWords(app: app, installFollows: installFollows).transition(.handover)
             } else if result?.signedAppID != nil, task == nil, signedApp == nil {
                 SigningWords(headline: "Signed", context: "The signed app was deleted from this iPhone since.")
             } else if stage == .failed, let failure {
-                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote).transition(.opacity)
+                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote).transition(.handover)
             } else if let job {
-                LiveSigningWords(job: job).transition(.opacity)
+                LiveSigningWords(job: job).transition(.handover)
             } else if task?.status == .queued {
                 SigningWords(eyebrow: "Queued", headline: "Waiting its turn", context: "Apps are signed one at a time. You can hide this; it starts by itself.")
             } else if task != nil {
@@ -240,7 +243,7 @@ struct SigningLogSheet: View {
                 links(task == nil && !isOver ? "Done" : "Hide")
             }
         }
-        .transition(reduceMotion ? .opacity : .offset(y: 10).combined(with: .opacity))
+        .transition(.handover)
     }
 
     private func links(_ close: String) -> some View {
@@ -254,6 +257,11 @@ struct SigningLogSheet: View {
         }
         .onGround()
     }
+}
+
+private extension AnyTransition {
+    /// What was said goes before the next is there: two lines of words never lie over each other.
+    static let handover = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.24).delay(0.13)), removal: .opacity.animation(.easeOut(duration: 0.12)))
 }
 
 /// The instrument comes up out of the page as the sheet opens.
@@ -396,7 +404,8 @@ private struct LiveSigningWords: View {
     }
 
     private func title(_ step: SigningStep) -> String {
-        guard step.isMeasured else { return step.sentence }
+        // No figure before there is one.
+        guard step.isMeasured, step.share(of: job.progress) >= 0.005 else { return step.sentence }
         return "\(step.sentence), \(step.share(of: job.progress).formatted(.percent.precision(.fractionLength(0))))"
     }
 }
@@ -465,8 +474,8 @@ private struct SignerTape: View {
                 }
             }
             .padding(.horizontal, Space.x4)
+            .padding(.bottom, 11)
             .frame(height: 90, alignment: .bottom)
-            .padding(.bottom, 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Prism.Radius.well, style: .continuous))
             .prismRecess()

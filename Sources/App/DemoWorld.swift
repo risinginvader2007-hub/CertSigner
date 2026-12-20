@@ -23,6 +23,9 @@ struct DemoWorld {
         let suite = "certsigner.demo"
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
         defaults.removePersistentDomain(forName: suite)
+        // Saved, not given as a launch argument: an argument outranks whatever is chosen in the app.
+        UserDefaults.standard.set(environment["CS_DEMO_APPEARANCE"] ?? "light", forKey: SettingsKeys.appearance)
+        UserDefaults.standard.removeObject(forKey: SettingsKeys.accent)
         do {
             try write(to: documents, defaults: defaults, certificates: count, signed: environment["CS_DEMO_SIGNED"].flatMap(Int.init) ?? 7)
         } catch {

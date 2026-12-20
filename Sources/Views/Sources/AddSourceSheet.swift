@@ -127,8 +127,10 @@ private struct SourceField: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PrismFieldBlock("Source address", message: message, isError: draft.problem != nil || refusal != nil) {
-                    TextField("https://", text: $draft.text, axis: .vertical)
+                    TextField("https://", text: $draft.text, prompt: .prismPrompt("https://"), axis: .vertical)
                         .lineLimit(1...7)
+                        // With a text already in it, it would only be as wide as it thinks it needs.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -566,10 +568,12 @@ private struct ImportRow: View {
                     HStack(spacing: 14) {
                         SourceGlyph(url: entry.found?.parsed.iconURL, name: entry.found == nil ? nil : entry.name, size: 40)
                         VStack(alignment: .leading, spacing: 3) {
+                            // The address gives way to the name at once: never one over the other.
                             Text(entry.name).prismText(.row).foregroundStyle(Prism.ink).lineLimit(1)
+                                .id(entry.name).transition(.asymmetric(insertion: .opacity, removal: .identity))
                             detail
                         }
-                        Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
@@ -600,7 +604,7 @@ private struct ImportRow: View {
         case .invalid where entry.problem == .insecureURL: "Invalid address \u{00B7} http"
         default: row.state.title
         }
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             if row.state.needsFixing { Image(systemName: "exclamationmark.triangle").imageScale(.small) }
             if entry.found != nil, let host = entry.url?.host {
                 Text(host).truncationMode(.middle)
@@ -659,8 +663,9 @@ private struct ImportRow: View {
             if row.state == .added {
                 Text(entry.text).prismText(.identifier).foregroundStyle(Prism.ink2).textSelection(.enabled)
             } else {
-                TextField("https://", text: $text, axis: .vertical)
+                TextField("https://", text: $text, prompt: .prismPrompt("https://"), axis: .vertical)
                     .lineLimit(1...6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .prismText(.identifier)
                     .foregroundStyle(Prism.ink)
                     .keyboardType(.URL)

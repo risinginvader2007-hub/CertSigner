@@ -157,7 +157,7 @@ struct UpdateSheet: View {
     private func summary(_ update: AvailableUpdate) -> some View {
         let isNewVersion = update.manifest.version != installedVersion
         return PrismReadout(figure: "\(update.build)", title: isNewVersion ? "CertSigner \(update.manifest.version)" : "New build",
-                            detail: [update.manifest.ipa.size.byteString, update.manifest.publishedDate?.longDate].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                            detail: [update.manifest.ipa.size.byteString, update.manifest.publishedDate?.shortDate].compactMap { $0 }.joined(separator: " \u{00B7} ")
                                 + "\nYou have \(isNewVersion ? "\(installedVersion), " : "")build \(UpdateRules.installedBuild)", height: 64)
             .onGround()
     }

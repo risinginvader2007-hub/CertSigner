@@ -80,6 +80,8 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
                 .onEnded { _ in withAnimation(motion) { held = nil } }
         )
         .animation(held == nil ? motion : nil, value: index)
+        // When the page moves it at the same time, it goes as one thing: without this the chosen word arrives before its track.
+        .geometryGroup()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityTitle)
     }

@@ -12,9 +12,10 @@ class AppTaps: XCTestCase {
     }
 
     func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, _ arguments: [String] = []) {
-        app.launchEnvironment = ["CS_DEMO_CERTIFICATES": "\(certificates)", "CS_DEMO_SIGNED": "\(signed)", "CS_DEMO_PACE": "\(pace)"]
+        app.launchEnvironment = ["CS_DEMO_CERTIFICATES": "\(certificates)", "CS_DEMO_SIGNED": "\(signed)", "CS_DEMO_PACE": "\(pace)",
+                                 "CS_DEMO_APPEARANCE": dark ? "dark" : "light"]
         if fails { app.launchEnvironment["CS_DEMO_FAILS"] = "1" }
-        app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO", "-settings.appearance", dark ? "dark" : "light"] + arguments
+        app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO"] + arguments
         app.launch()
         XCTAssertTrue((certificates == 0 ? app.buttons["Add Certificate"].firstMatch : front).waitForExistence(timeout: 30), "the app opens on its certificate")
         settle(1.5)
@@ -79,7 +80,12 @@ class AppTaps: XCTestCase {
         return row
     }
 
-    func back() { button("Back").tap() }
+    /// Our own back button, or the system's, which is named after the page it goes to.
+    func back() {
+        let found = app.buttons.matching(NSPredicate(format: "label == 'Back' OR identifier == 'BackButton'"))
+        wait("there is a way back", 12) { found.allElementsBoundByIndex.contains { $0.isHittable } }
+        (found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch).tap()
+    }
 
     func assertSame(_ a: CGRect, _ b: CGRect, _ what: String, vertical: Bool = true) {
         XCTAssertEqual(a.minX, b.minX, accuracy: 1, "\(what): left")
@@ -177,7 +183,7 @@ final class CertSignerUITests: AppTaps {
 
         // Expired: it can be looked at, but never becomes the default.
         tapBehind(2)
-        wait("its page opens") { self.app.buttons["Replace Certificate"].firstMatch.isHittable && self.app.buttons["Back"].firstMatch.isHittable }
+        wait("its page opens") { self.app.buttons["Replace Certificate"].firstMatch.isHittable }
         settle()
         save("ExpiredPage")
         back()
@@ -250,8 +256,11 @@ final class CertSignerUITests: AppTaps {
         assertSigns("home")
         app.tabBars.buttons["Library"].tap()
         settle()
-        button("Re-sign", beginning: true).tap()
+        // The app that has stopped is the last in the list.
+        scrollTo("Re-sign").tap()
         assertSigns("library")
+        app.swipeDown(velocity: .fast)
+        settle()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pixel Forge'")).firstMatch.tap()
         settle()
         button("Re-sign").tap()
@@ -401,9 +410,12 @@ final class CertSignerUITests: AppTaps {
         save("AppearanceDark")
         button("Blended", beginning: true).tap()
         settle(0.6)
-        button("Galaxy").tap()
+        XCTAssertTrue(button("Dark").isSelected, "what was chosen stays chosen")
+        scrollTo("Galaxy").tap()
         settle(0.8)
         save("AppearanceBlend")
+        app.swipeDown()
+        settle()
         button("Light").tap()
         settle(0.8)
         back()

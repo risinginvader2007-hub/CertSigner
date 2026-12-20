@@ -72,6 +72,7 @@ struct SearchView: View {
                         }
                     }
                 }
+                .padding(.top, Space.x3)
                 .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: trimmed.isEmpty)
             }
             .scrollDismissesKeyboard(.immediately)

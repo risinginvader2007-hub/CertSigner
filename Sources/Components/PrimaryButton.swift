@@ -51,6 +51,7 @@ private struct AppButtonBody: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.prismKeyBacking) private var backing
+    @Environment(\.prismKeyIsTight) private var isTight
 
     private var isText: Bool { kind == .text || kind == .quiet || kind == .destructiveText }
     private var active: Bool { isEnabled || isLoading }
@@ -93,7 +94,7 @@ private struct AppButtonBody: View {
 
     private func key(pressed: Bool) -> some View {
         configuration.label
-            .labelStyle(KeyLabelStyle(disc: disc, symbol: size == .regular ? 18 : size == .medium ? 16 : 14, gap: size == .regular ? 12 : 8, isActive: active))
+            .labelStyle(KeyLabelStyle(disc: disc, symbol: size == .regular ? 18 : size == .medium ? 16 : 14, gap: size == .regular && !isTight ? 12 : 8, edge: (size == .regular ? 8 : 6) - sides, isActive: active))
             .prismText(size == .regular ? .button : size == .medium ? .keyMedium : .keySmall)
             .lineLimit(isLarge ? 3 : 1)
             .minimumScaleFactor(0.8)
@@ -115,7 +116,7 @@ private struct AppButtonBody: View {
 
     private var sides: CGFloat {
         switch size {
-        case .regular: return 20
+        case .regular: return isTight ? 13 : 20
         case .medium: return 16
         case .compact: return 14
         }
@@ -157,6 +158,8 @@ private struct KeyLabelStyle: LabelStyle {
     var disc: CGFloat?
     let symbol: CGFloat
     let gap: CGFloat
+    /// From the words' margin to the disc's: the disc is as far from the key's end as from its sides.
+    var edge: CGFloat = 0
     var isActive = true
 
     func makeBody(configuration: Configuration) -> some View {
@@ -167,7 +170,7 @@ private struct KeyLabelStyle: LabelStyle {
                     .foregroundStyle(isActive ? Prism.onSolid : Prism.ink3)
                     .frame(width: disc, height: disc)
                     .background { KeyDisc(isActive: isActive) }
-                    .padding(.leading, -12)
+                    .padding(.leading, edge)
             } else {
                 configuration.icon.font(.system(size: symbol, weight: .semibold))
             }
@@ -203,6 +206,8 @@ extension ButtonStyle where Self == AppButtonStyle {
 extension EnvironmentValues {
     /// The key a symbol stands on is down.
     @Entry var prismKeyIsPressed = false
+    /// Beside another key where there is little room.
+    @Entry var prismKeyIsTight = false
 }
 
 /// The two symbols of Home's pair, drawn on one 24 pt grid so they weigh the same. Each answers the press
@@ -361,6 +366,8 @@ struct KeyPair<Lead: View, Other: View>: View {
         } else {
             ViewThatFits(in: .horizontal) {
                 WeightedRow(weights: [weights.0, weights.1], spacing: Space.x3) { lead; other }
+                // A narrow iPhone: less air in the keys before one goes under the other.
+                WeightedRow(weights: [weights.0, weights.1], spacing: 10) { lead; other }.environment(\.prismKeyIsTight, true)
                 stacked
             }
         }

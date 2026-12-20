@@ -179,8 +179,9 @@ struct CertificateStack<Actions: View>: View {
         } label: {
             PrismLiveCertificate(face: face, active: isLive && isFront && order.isSettled, isTucked: isTucked)
                 .background { if face.material == .crystal, certificates.count > 1 { CardBacking() } }
-                // One face goes as the other comes, while the card is on its way.
-                .animation(.easeOut(duration: 0.2).delay(reduceMotion ? 0 : isTucked ? 0.13 : 0.05), value: isTucked)
+                // One face goes as the other comes, while the card is on its way. The line of a card laid
+                // behind waits until the front one is clear of it, so no edge crosses the words.
+                .animation(.easeOut(duration: 0.2).delay(reduceMotion ? 0 : isTucked ? 0.24 : 0.05), value: isTucked)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
         .scaleEffect(isLifted ? 1.012 : 1)

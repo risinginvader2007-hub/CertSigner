@@ -41,7 +41,7 @@ final class StorageServiceTests: XCTestCase {
         ], calculatedAt: Date(), deviceAvailable: nil, deviceTotal: nil)
         XCTAssertEqual(report.total, 10_001_000)
         XCTAssertEqual(report.share(.cache), 6_000_000 / 10_001_000, accuracy: 0.0001)
-        XCTAssertEqual(report.largestItem?.name, "tmp")
+        XCTAssertEqual(report.largestItem?.name, "A", "a cache folder's name says nothing to anyone")
         XCTAssertEqual(report.oldestSignedApp?.name, "A")
         XCTAssertEqual(report.oldLogs.map(\.name), ["old"])
         XCTAssertEqual(StorageService.format(0), "Empty")

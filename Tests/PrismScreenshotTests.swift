@@ -76,6 +76,8 @@ final class PrismScreenshotTests: XCTestCase {
     private var output: URL!
     private var documents: URL!
     private var suite = ""
+    /// What the next windows are told about the person's settings.
+    private var adapt: ((UIWindow) -> Void)?
 
     override func setUp() async throws {
         guard let path = ProcessInfo.processInfo.environment["CS_SCREENSHOTS"], !path.isEmpty else {
@@ -161,7 +163,7 @@ final class PrismScreenshotTests: XCTestCase {
         typed.text = "https://lantern.example.com/apps.json\nhttps://orchard.example.org/source.json"
         try await both(sheet(typed), "AddSourcesTyped", settle: 3)
 
-        let addresses = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["notes.txt"]).joined(separator: "\n")
+        let addresses = (["lantern", "orchard", "harbour", "gone", "page", "slow1", "slow2", "slow3"].map { "https://\($0).example.com/apps.json" } + ["not an address"]).joined(separator: "\n")
         let half = SourceDraft()
         half.text = addresses
         half.start(store, single: false, animation: nil)
@@ -205,7 +207,7 @@ final class PrismScreenshotTests: XCTestCase {
         }
         try await shoot(world.around(NavigationStack { CertificateDetailView(certificateID: certificate) }), "CertificateDetail-Compact", .dark, end: true, size: small)
         try await shoot(world.around(NavigationStack { AppearanceView() }), "Appearance-Compact", .light, end: true, size: small)
-        try await shoot(world.around(SignAppSheet(app: app)), "ReviewAndSign-Compact", .light, end: true, size: small)
+        try await shoot(world.around(SignAppSheet(app: app).background(Prism.ground)), "ReviewAndSign-Compact", .light, end: true, size: small)
     }
 
     /// The real signing screen, driven by the real queue: held while signing, then stopped, then finished.
@@ -312,6 +314,25 @@ final class PrismScreenshotTests: XCTestCase {
         }
     }
 
+    /// Higher contrast, bold text and right to left, the way people set them.
+    func testOtherWaysOfReading() async throws {
+        defer { adapt = nil }
+        let world = try makeWorld()
+        await world.library.load()
+        let app = try XCTUnwrap(world.library.apps.first), certificate = try XCTUnwrap(world.certificates.active?.id)
+        let ways: [(String, (UIWindow) -> Void)] = [("Contrast", { $0.traitOverrides.accessibilityContrast = .high }), ("Bold", { $0.traitOverrides.legibilityWeight = .bold }),
+                                                    ("RTL", { $0.traitOverrides.layoutDirection = .rightToLeft })]
+        for (name, way) in ways {
+            adapt = way
+            for (tab, page) in [(AppTab.home, "Home"), (.library, "Library"), (.settings, "Settings")] {
+                world.router.tab = tab
+                try await both(world.around(RootView()), "\(page)-\(name)")
+            }
+            try await both(world.around(NavigationStack { CertificateDetailView(certificateID: certificate) }.prismBars()), "CertificateDetail-\(name)")
+            try await shoot(world.sheet(SignAppSheet(app: app)), "ReviewAndSign-\(name)-Light", .light, settle: 3)
+        }
+    }
+
     func testComponentGallery() async throws {
         let gallery = ScrollView {
             VStack(alignment: .leading, spacing: Space.x4) {
@@ -372,8 +393,8 @@ final class PrismScreenshotTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
-        // The rows: a banner may still be moving at the top.
-        let rows = (88 * 84)...
+        // The rows: not the bar at the top, nor the message that comes in above the key at the foot.
+        let rows = (88 * 40)..<(88 * 146)
         let first = try Self.small(window)[rows]
         try await Task.sleep(nanoseconds: 2_000_000_000)
         let last = try Self.small(window)[rows]
@@ -471,6 +492,7 @@ final class PrismScreenshotTests: XCTestCase {
         window.frame = size.map { CGRect(origin: .zero, size: $0) } ?? scene.screen.bounds
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
+        adapt?(window)
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         return window

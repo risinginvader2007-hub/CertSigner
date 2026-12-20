@@ -166,7 +166,9 @@ final class PrismOpticsTests: XCTestCase {
     func testANumberBecomesTheNextFromWhereverItIs() {
         let a = LineGlyphs.columns("99", pitch: 0.12), b = LineGlyphs.columns("212", pitch: 0.12), c = LineGlyphs.columns("7", pitch: 0.12)
         let first = LineMorph(from: a, origin: 0, to: b, start: 10)
-        XCTAssertEqual(first.columns(at: first.end).suffix(b.count).map { $0.filter { $0.bottom - $0.top > 0.001 } }, b, "it ends as the new number")
+        let end = first.columns(at: first.end).suffix(b.count).map { $0.filter { $0.bottom - $0.top > 0.001 } }
+        XCTAssertEqual(end.map(\.count), b.map(\.count), "it ends as the new number")
+        for (p, q) in zip(end.joined(), b.joined()) { XCTAssertEqual(p.top, q.top, accuracy: 1e-9); XCTAssertEqual(p.bottom, q.bottom, accuracy: 1e-9) }
         XCTAssertEqual(first.origin(at: 10), CGFloat(a.count - max(a.count, b.count)), accuracy: 0.001)
         let middle = 10.2, second = LineMorph(from: first.columns(at: middle), origin: first.origin(at: middle), to: c, start: middle)
         for (x, y) in zip(first.columns(at: middle), second.columns(at: middle).suffix(first.columns(at: middle).count)) {

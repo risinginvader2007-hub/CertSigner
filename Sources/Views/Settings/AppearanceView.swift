@@ -298,7 +298,7 @@ struct AccentPicker: View {
             Text("Today").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(current.onFill)
                 .padding(.horizontal, Space.x2).frame(height: 20).background(current.fill, in: Capsule())
                 .fixedSize()
-            Toggle("", isOn: .constant(true)).labelsHidden().allowsHitTesting(false)
+            PrismSwitch(isOn: .constant(true)).allowsHitTesting(false)
         }
         .padding(.top, 14)
         .overlay(alignment: .top) { PrismHairline() }
@@ -379,7 +379,7 @@ struct CustomBlendSheet: View {
                             ProgressBar(progress: 0.64, color: accent.fill)
                             Text("What can be tapped, and what is on").prismText(.detail).fontWeight(.medium).foregroundStyle(accent.text)
                         }
-                        Toggle("", isOn: .constant(true)).labelsHidden().allowsHitTesting(false)
+                        PrismSwitch(isOn: .constant(true)).allowsHitTesting(false)
                     }
                     .padding(Prism.Metrics.inset)
                     .prismTile()

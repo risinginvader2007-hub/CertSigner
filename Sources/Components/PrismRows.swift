@@ -580,11 +580,16 @@ private struct TodayMark: View {
     @Environment(\.prismAccent) private var accent
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .leading) {
             Rectangle().fill(Prism.unlit).frame(height: 1.25)
-            Rectangle().fill(accent.fill).frame(width: 1.5, height: 26)
+            Rectangle().fill(accent.fill).frame(width: 1.5, height: 36)
+                .overlay(alignment: .top) {
+                    Text("Today").font(.system(size: 11, weight: .semibold)).foregroundStyle(accent.text).fixedSize().offset(y: -16)
+                }
+                .padding(.leading, 60)
         }
-        .frame(width: 150, height: 26)
+        .frame(width: 300, height: 36)
+        .padding(.top, 16)
         .accessibilityHidden(true)
     }
 }

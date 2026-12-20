@@ -106,7 +106,8 @@ struct CertificateDetails: View {
             if certificate.profile != nil {
                 ShareLink(item: certificates.profileURL(for: certificate.id)) { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(.app(.secondary))
-                    .frame(width: 64)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 64)
                     .accessibilityLabel("Share provisioning profile")
             }
         }

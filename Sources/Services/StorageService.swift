@@ -79,8 +79,9 @@ struct StorageReport: Sendable {
         return total > 0 ? Double(bytes(category)) / Double(total) : 0
     }
 
+    /// Among what the owner knows by name. The cache and the logs have their own buttons.
     var largestItem: StorageEntry? {
-        entries.values.flatMap { $0 }.filter { $0.bytes > 0 }.max { $0.bytes < $1.bytes }
+        (entries(.signed) + entries(.imports)).filter { $0.bytes > 0 }.max { $0.bytes < $1.bytes }
     }
 
     var oldestSignedApp: StorageEntry? {

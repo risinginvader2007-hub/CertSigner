@@ -56,7 +56,7 @@ struct CertificateRow<Trailing: View>: View {
                         .prismText(.rowDetail)
                         .monospacedDigit()
                         .foregroundStyle(tone.color)
-                        .lineLimit(isLarge ? 3 : 1)
+                        .lineLimit(isLarge ? 3 : 2)
                 }
             }
             Spacer(minLength: 0)

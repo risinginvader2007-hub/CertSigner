@@ -240,9 +240,9 @@ struct ImportCertificateView: View {
         HStack(spacing: Space.x1) {
             Group {
                 if revealPassword {
-                    TextField("Password", text: $password, prompt: Text("Empty"))
+                    TextField("Password", text: $password, prompt: .prismPrompt("Empty"))
                 } else {
-                    SecureField("Password", text: $password, prompt: Text("Empty"))
+                    SecureField("Password", text: $password, prompt: .prismPrompt("Empty"))
                 }
             }
             .prismText(.detail)

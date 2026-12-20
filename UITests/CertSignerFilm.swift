@@ -19,12 +19,12 @@ final class CertSignerFilm: AppTaps {
         settle(8)
         front.tap()
         settle(11)
-        button("Back").tap()
+        back()
         settle(11)
         // Turned round half way, both ways.
         front.tap()
         settle(1.6)
-        button("Back").tap()
+        back()
         settle(10)
         tapBehind(1)
         settle(1.2)
@@ -76,7 +76,7 @@ final class CertSignerFilm: AppTaps {
         settle(8)
         button("Blended", beginning: true).tap()
         settle(6)
-        button("Back").tap()
+        back()
         settle(6)
     }
 

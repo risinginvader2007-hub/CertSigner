@@ -41,7 +41,30 @@ enum LineGlyphs {
 
     private static func digitColumns(_ pitch: CGFloat) -> Int { "0123456789".map { columns(String($0), pitch: pitch).count }.max() ?? 1 }
 
-    private static let font: UIFont = .systemFont(ofSize: CGFloat(sample) * 1.4, weight: .bold, width: .expanded)
+    private static let font: UIFont = {
+        let wide = UIFont.systemFont(ofSize: CGFloat(sample) * 1.4, weight: .bold, width: .expanded)
+        let even = [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]]
+        return UIFont(descriptor: wide.fontDescriptor.addingAttributes([.featureSettings: even]), size: 0)
+    }()
+
+    private static func line(_ text: String) -> CTLine {
+        CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+            // Without it the text is drawn black, whatever colour the context has: nothing to read back.
+            .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
+        ]))
+    }
+
+    /// Where a "1" stands in its cell, its stem's middle.
+    private static let stem: CGFloat = CTLineGetBoundsWithOptions(line("1"), .useGlyphPathBounds).maxX - font.capHeight * 0.11
+
+    /// The approved 1 has a foot and the system's wide face has none: cut into lines it would be a post
+    /// with a gap on either side.
+    private static func feet(_ text: String, in line: CTLine) -> [CGRect] {
+        text.enumerated().filter { $0.element == "1" }.map { index, _ in
+            let start = CTLineGetOffsetForStringIndex(line, index, nil), cell = CTLineGetOffsetForStringIndex(line, index + 1, nil) - start
+            return CGRect(x: start + stem - cell * 0.36, y: 0, width: cell * 0.72, height: font.capHeight * 0.155)
+        }
+    }
 
     private struct Bitmap {
         var width = 0
@@ -51,12 +74,9 @@ enum LineGlyphs {
     }
 
     private static func draw(_ text: String) -> Bitmap {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
-            // Without it the text is drawn black, whatever colour the context has: nothing to read back.
-            .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
-        ]))
-        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        guard bounds.width.isFinite, bounds.width > 0 else { return Bitmap() }
+        let line = Self.line(text), glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        guard glyphs.width.isFinite, glyphs.width > 0 else { return Bitmap() }
+        let feet = Self.feet(text, in: line), bounds = feet.reduce(glyphs) { $0.union($1) }
         var map = Bitmap(width: Int(bounds.width.rounded(.up)) + 4, height: Int(font.capHeight * 1.5))
         map.ink = [UInt8](repeating: 0, count: map.width * map.height)
         let base = font.capHeight * 0.25
@@ -66,6 +86,7 @@ enum LineGlyphs {
             context.setFillColor(gray: 1, alpha: 1)
             context.textPosition = CGPoint(x: 2 - bounds.minX, y: base)
             CTLineDraw(line, context)
+            for foot in feet { context.fill(foot.offsetBy(dx: 2 - bounds.minX, dy: base)) }
         }
         return map
     }

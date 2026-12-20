@@ -468,7 +468,7 @@ private struct EditRow: View {
                                                   : AnyLayout(HStackLayout(spacing: Space.x4))
         layout {
             Text(title).prismText(.row).foregroundStyle(Prism.ink).fixedSize()
-            TextField(placeholder, text: $text)
+            TextField(placeholder, text: $text, prompt: .prismPrompt(placeholder))
                 .prismText(identifier ? .identifier : .detail)
                 .foregroundStyle(focused ? Prism.ink : Prism.ink2)
                 .tint(accent.fill)

@@ -119,6 +119,7 @@ struct PrismChrome: ViewModifier {
                 passed = new
             }
             .modifier(ListHeading(title: overList ? title : nil, scrolled: scrolled))
+            .overlay(alignment: .top) { if !systemTitle { veil } }
             .background(PrismGround())
             .navigationTitle(standIn ?? title)
             .onChange(of: standIn, initial: true) { _, new in if let new { lastStandIn = new } }
@@ -148,6 +149,20 @@ struct PrismChrome: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+private extension PrismChrome {
+    /// A dark card that goes under the bar would take the title and the buttons with it: the page's own ground lies between them.
+    var veil: some View {
+        LinearGradient(stops: [.init(color: Prism.ground.opacity(0.92), location: 0), .init(color: Prism.ground.opacity(0.86), location: 0.7),
+                               .init(color: Prism.ground.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+            .frame(height: page.top + 20)
+            .opacity(passed ? 1 : 0)
+            .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: passed)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -271,6 +286,11 @@ private struct PrismField: ViewModifier {
     }
 }
 
+extension Text {
+    /// What a field says while it is empty: readable, the system's own is too faint on these grounds.
+    static func prismPrompt(_ words: String) -> Text { Text(words).foregroundStyle(Prism.ink3) }
+}
+
 extension View {
     /// Where something is typed. Wrap the field and whatever sits beside it.
     func prismField(focused: Bool, invalid: Bool = false, isSearch: Bool = false) -> some View {
@@ -317,7 +337,7 @@ struct PrismTextField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        TextField(placeholder, text: $text, prompt: .prismPrompt(placeholder))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(keyboard)
