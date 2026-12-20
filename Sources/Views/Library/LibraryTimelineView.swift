@@ -49,6 +49,8 @@ struct LibraryTimelineTile: View {
                 Text(words.date).prismText(.detail).foregroundStyle(words.isSoon ? Prism.signal : Prism.ink2).lineLimit(1).minimumScaleFactor(0.8)
             }
             .monospacedDigit()
+            // One name gives way to the next at once, under a finger and when the filter changes: never one over the other.
+            .contentTransition(.identity)
             Spacer(minLength: 0)
             if let figure = words.figure {
                 HStack(alignment: .bottom, spacing: 7) {

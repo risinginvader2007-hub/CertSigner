@@ -71,8 +71,12 @@ class AppTaps: XCTestCase {
         return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
     }
 
-    /// A row on this page by how its name begins.
-    func row(_ name: String) -> XCUIElement { button(name, beginning: true) }
+    /// A row on this page by its words.
+    func row(_ words: String...) -> XCUIElement {
+        let found = app.buttons.matching(NSCompoundPredicate(andPredicateWithSubpredicates: words.map { NSPredicate(format: "label CONTAINS %@", $0) }))
+        wait("the row \u{201C}\(words.joined(separator: " "))\u{201D} can be tapped", 12) { found.allElementsBoundByIndex.contains { $0.isHittable } }
+        return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
+    }
 
     /// A row that may be further down the page.
     func scrollTo(_ label: String) -> XCUIElement {
@@ -300,7 +304,7 @@ final class CertSignerUITests: AppTaps {
         wait("hidden") { !self.run.exists }
         app.tabBars.buttons["Library"].tap()
         settle()
-        row("Pixel Forge").tap()
+        scrollTo("Pixel Forge").tap()
         settle()
         button("Re-sign").tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
@@ -434,19 +438,19 @@ final class CertSignerUITests: AppTaps {
         launch()
         app.tabBars.buttons["Sources"].tap()
         settle(1.2)
-        row("Harbour").tap()
+        row("Harbour", "4 apps").tap()
         settle(1.2)
         save("Source")
-        row("Fieldclock").tap()
+        row("Harbour 2").tap()
         wait("the app's page") { self.app.buttons["Download and Review"].firstMatch.exists }
         settle()
         save("SourceApp")
         back()
         settle()
-        XCTAssertTrue(row("Fieldclock").isHittable, "back on the source")
+        XCTAssertTrue(row("Harbour 2").isHittable, "back on the source")
         back()
         settle()
-        XCTAssertTrue(row("Harbour").isHittable, "back on the sources")
+        XCTAssertTrue(row("Harbour", "4 apps").isHittable, "back on the sources")
     }
 
     /// Some addresses fail: one is put right, the others are asked again, and what was ready stays ready.
@@ -457,16 +461,16 @@ final class CertSignerUITests: AppTaps {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Source address'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 12))
         field.tap()
-        field.typeText(["https://lantern.example.org/apps.json", "https://gone.example.org/apps.json", "wrong"].joined(separator: "\n"))
+        field.typeText(["https://lantern.example.org/apps.json", "https://gone.example.org/apps.json", "not an address"].joined(separator: "\n"))
         button("Check", beginning: true).tap()
         _ = button("Add Source")
         settle()
         save("Failed")
-        button("Edit wrong").tap()
+        button("Edit not an address").tap()
         let address = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Address'")).firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 8))
         settle()
-        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "https://meadow.example.org/apps.json")
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "https://meadow.example.org/apps.json")
         button("Check Again").tap()
         _ = button("Add 2 Sources")
         button("Check the 1 failed source again").tap()

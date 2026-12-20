@@ -165,10 +165,10 @@ struct DemoWorld {
                            versions: [RepoVersion(version: "4.2.0", date: now.addingTimeInterval(-days * day), downloadURL: link, size: 24_800_000, minOSVersion: "17.0", notes: notes),
                                       RepoVersion(version: "4.1.2", date: now.addingTimeInterval(-(days + 30) * day), downloadURL: link, size: 24_100_000, minOSVersion: "17.0")])
         }
-        let harbour = Repository(id: UUID(), url: URL(string: "https://example.org/harbour.json")!, name: "Harbour", subtitle: "Small tools by the sea",
+        let harbour = Repository(id: UUID(), url: URL(string: "https://harbour.example.org/apps.json")!, name: "Harbour", subtitle: "Small tools by the sea",
                                  apps: [try listed(4, days: 1, notes: "The map opens where you left it."), try listed(0, days: 3), try listed(2, days: 5), try listed(3, days: 9)],
                                  lastUpdated: now.addingTimeInterval(-300), dateAdded: now)
-        let workshop = Repository(id: UUID(), url: URL(string: "https://example.org/workshop.json")!, name: "Workshop", subtitle: nil,
+        let workshop = Repository(id: UUID(), url: URL(string: "https://workshop.example.org/apps.json")!, name: "Workshop", subtitle: nil,
                                   apps: [try listed(1, days: 2), try listed(5, days: 20, plain: true)], lastUpdated: now.addingTimeInterval(-7200), dateAdded: now)
         try encoder.encode([harbour, workshop]).write(to: folder("Sources").appendingPathComponent("sources.json"))
     }
