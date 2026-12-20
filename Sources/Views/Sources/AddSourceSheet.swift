@@ -298,6 +298,21 @@ private struct SourceImportList: View {
     @State private var arrived = false
 
     var body: some View {
+        ScrollViewReader { reader in
+            page
+                // An address being put right is shown with the keys under it, over the keyboard.
+                .onChange(of: draft.openEntry) { show(reader) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in show(reader) }
+        }
+    }
+
+    private func show(_ reader: ScrollViewProxy) {
+        guard let open = draft.openEntry else { return }
+        withAnimation(PrismMotion.animation(.sheetContent, reduceMotion: reduceMotion)) { reader.scrollTo(open) }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         let rows = run.rows, counts = run.counts
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -684,9 +699,15 @@ private struct ImportRow: View {
                     .frame(minHeight: 44)
                     .prismRecess(radius: Prism.Radius.small)
                     .accessibilityLabel("Address")
+                    // Return would begin a second line; there is one address here.
+                    .onChange(of: text) { old, new in
+                        guard new.hasSuffix("\n"), new.count == old.count + 1 else { return }
+                        text = old
+                        save(old)
+                    }
                 if let problem { PrismNote(text: problem) }
                 HStack(spacing: Space.x2) {
-                    Button("Check Again", action: save).buttonStyle(.app(.secondary, size: .compact))
+                    Button("Check Again") { save(text) }.buttonStyle(.app(.secondary, size: .compact))
                     Button("Remove") {
                         Haptics.impact(.light)
                         isOpen = false
@@ -707,7 +728,7 @@ private struct ImportRow: View {
         }
     }
 
-    private func save() {
+    private func save(_ text: String) {
         if text == entry.text {
             run.retry(row.id)
         } else if let refusal = run.edit(row.id, text) {

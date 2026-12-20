@@ -156,6 +156,13 @@ final class PrismOpticsTests: XCTestCase {
     }
 
     func testADigitThatStaysDoesntMove() {
+        for pitch in [0.1, 0.11, 0.12, 0.13] {
+            let zero = LineGlyphs.columns("0", pitch: pitch)
+            for (left, right) in zip(zero, zero.reversed()) {
+                XCTAssertEqual(left.count, right.count, "a zero is the same left and right")
+                for (one, other) in zip(left, right) { XCTAssertEqual(one.bottom - one.top, other.bottom - other.top, accuracy: 0.06) }
+            }
+        }
         let a = LineGlyphs.cells("212", pitch: 0.12), b = LineGlyphs.cells("211", pitch: 0.12)
         XCTAssertEqual(a.map(\.count), b.map(\.count))
         XCTAssertEqual(a[0], b[0])

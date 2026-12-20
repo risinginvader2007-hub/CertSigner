@@ -312,8 +312,9 @@ final class CertSignerUITests: AppTaps {
         settle()
         save("Queued")
         button("Hide").tap()
+        // The signed app is being replaced, so its page has gone back to Library.
         wait("hidden") { !self.run.exists }
-        back()
+        app.swipeDown(velocity: .fast)
         settle()
         save("LibraryQueued")
         let working = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Signing Pixel Forge'"))

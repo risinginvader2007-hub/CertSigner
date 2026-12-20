@@ -102,9 +102,11 @@ enum LineGlyphs {
         let map = draw(text), rows = rows, height = CGFloat(rows.count)
         let inked = (0..<map.width).filter { x in rows.contains { map.isInk(x, $0) } }
         guard let first = inked.first, let last = inked.last else { return [] }
-        let count = max(1, Int((CGFloat(last - first + 1) / height / pitch).rounded()))
+        let width = CGFloat(last - first + 1), step = pitch * height, count = max(1, Int((width / step).rounded()))
+        // Centred, so what doesn't divide evenly is shared by both sides: an 8 stays the same left and right.
+        let edge = CGFloat(first) + (width - CGFloat(count) * step) / 2
         return (0..<count).map { index in
-            let x = min(map.width - 1, first + Int((CGFloat(index) + 0.5) * pitch * height))
+            let x = min(last, max(first, Int(edge + (CGFloat(index) + 0.5) * step)))
             var runs: Column = [], start: Int?
             for y in rows.lowerBound...(rows.upperBound + 1) {
                 let on = y <= rows.upperBound && map.isInk(x, y)
