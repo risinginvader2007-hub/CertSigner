@@ -296,12 +296,14 @@ private struct SourceImportList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var headingFocused: Bool
     @State private var arrived = false
+    /// Of the row whose address is shown: it grows with what is typed.
+    @State private var openHeight: CGFloat = 0
 
     var body: some View {
         ScrollViewReader { reader in
             page
                 // An address being put right is shown with the keys under it, over the keyboard.
-                .onChange(of: draft.openEntry) { show(reader) }
+                .onChange(of: openHeight) { show(reader) }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in show(reader) }
         }
     }
@@ -457,6 +459,7 @@ private struct SourceImportList: View {
                         ImportRow(run: run, row: row, isOpen: Binding(get: { draft.openEntry == row.id }, set: { draft.openEntry = $0 ? row.id : nil }))
                     }
                     .padding(.horizontal, Prism.Metrics.inset)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if draft.openEntry == row.id { openHeight = $0 } }
                     // The lines that were written become the rows: each starts where its line was.
                     .offset(y: arrived || reduceMotion || index > 8 ? 0 : -120 - CGFloat(index) * 44)
                     .opacity(arrived ? 1 : 0)
