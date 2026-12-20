@@ -103,7 +103,7 @@ struct PrismSwitch: View {
     /// The light in the knob comes on once it has arrived.
     @State private var isLit: Bool
     @State private var pull: CGFloat = 0
-    @GestureState private var isHeld = false
+    @State private var isHeld = false
 
     init(isOn: Binding<Bool>) {
         _isOn = isOn
@@ -132,15 +132,15 @@ struct PrismSwitch: View {
         .frame(width: 58, height: 34)
         .contentShape(Rectangle().inset(by: -6))
         .onTapGesture { flip(to: !isOn) }
-        .gesture(
-            DragGesture(minimumDistance: 8)
-                .updating($isHeld) { _, held, _ in held = true }
-                .onChanged { pull = $0.translation.width }
-                .onEnded { value in
-                    let end = (isOn ? Self.travel : 0) + value.predictedEndTranslation.width
-                    flip(to: end > Self.travel / 2)
-                }
-        )
+        .gesture(SidewaysPan { finger in
+            isHeld = true
+            pull = finger.translation
+        } onEnd: { finger in
+            isHeld = false
+            // Where a flick would have taken it.
+            let end = finger.map { (isOn ? Self.travel : 0) + $0.translation + $0.velocity * 0.1 }
+            flip(to: end.map { $0 > Self.travel / 2 } ?? isOn)
+        })
         .onChange(of: isOn) { _, on in
             guard on else { isLit = false; return }
             withAnimation(.easeOut(duration: reduceMotion ? 0 : 0.16).delay(reduceMotion ? 0 : 0.18)) { isLit = true }

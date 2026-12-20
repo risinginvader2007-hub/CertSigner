@@ -426,6 +426,40 @@ final class CertSignerUITests: AppTaps {
         settle()
     }
 
+    /// A finger that happens to start on a control still scrolls the page, and the control stays as it was.
+    /// Drawn sideways, the same control follows it.
+    func testAPageScrollsFromItsControls() {
+        launch()
+        let card = front.frame.minY
+        pull(front.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)), up: 240)
+        XCTAssertLessThan(front.frame.minY, card - 100, "from the certificate")
+
+        app.tabBars.buttons["Settings"].tap()
+        settle()
+        let mode = button("Compatibility"), strict = button("Strict")
+        XCTAssertTrue(mode.isSelected)
+        var top = mode.frame.minY
+        pull(mode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), up: 240)
+        XCTAssertLessThan(mode.frame.minY, top - 100, "from a choice among a few")
+        XCTAssertTrue(mode.isSelected, "which stays as it was")
+
+        mode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: strict.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        settle()
+        XCTAssertTrue(strict.isSelected, "drawn along it, the thumb follows")
+
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Install after signing'")).firstMatch, was = toggle.value as? String
+        top = toggle.frame.minY
+        pull(spot(toggle.frame.maxX - 29, toggle.frame.midY), up: 200)
+        XCTAssertLessThan(toggle.frame.minY, top - 80, "from a switch")
+        XCTAssertEqual(toggle.value as? String, was, "which stays as it was")
+    }
+
+    private func pull(_ start: XCUICoordinate, up distance: CGFloat) {
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: 4, dy: -distance)), withVelocity: .default, thenHoldForDuration: 0.1)
+        settle()
+    }
+
     /// As far as a simulator goes: the app is served and iOS is asked. Installing needs an iPhone.
     func testInstallingOpensItsScreenAndCanBeHidden() {
         launch()

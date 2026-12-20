@@ -239,6 +239,8 @@ struct LineFigure: View {
             try? await Task.sleep(for: .seconds(max(0, morph.end - Self.now)))
             if !Task.isCancelled { self.morph = nil }
         }
+        // Digits read the same in every language.
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement()
         .accessibilityLabel(unit.map { "\(value) \($0)" } ?? value)
         .accessibilityAddTraits(.isStaticText)

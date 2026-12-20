@@ -69,16 +69,14 @@ struct SlidingSegmentedControl<Value: Hashable>: View {
         .prismRecess(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10)
-                .onChanged { value in
-                    guard segment > 0, abs(value.translation.width) > abs(value.translation.height) || held != nil else { return }
-                    let place = min(CGFloat(options.count - 1), max(0, (value.location.x - inset) / segment - 0.5))
-                    withAnimation(held == nil ? PrismMotion.animation(.press) : nil) { held = place }
-                    choose(options[Int(place.rounded())].value, animated: false)
-                }
-                .onEnded { _ in withAnimation(motion) { held = nil } }
-        )
+        .gesture(SidewaysPan { finger in
+            guard segment > 0 else { return }
+            let place = min(CGFloat(options.count - 1), max(0, (finger.x - inset) / segment - 0.5))
+            withAnimation(held == nil ? PrismMotion.animation(.press) : nil) { held = place }
+            choose(options[Int(place.rounded())].value, animated: false)
+        } onEnd: { _ in
+            withAnimation(motion) { held = nil }
+        })
         .animation(held == nil ? motion : nil, value: index)
         // When the page moves it at the same time, it goes as one thing: without this the chosen word arrives before its track.
         .geometryGroup()

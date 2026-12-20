@@ -70,7 +70,7 @@ struct LibraryTimelineTile: View {
             .frame(height: TimelineChart.height(timeline))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .contentShape(Rectangle())
-            .gesture(ScrubPan { x in scrub(x.map { $0 - gutter }, stops) })
+            .gesture(SidewaysPan(slope: 1) { scrub($0.x - gutter, stops) } onEnd: { _ in scrub(nil, stops) })
             .onTapGesture(coordinateSpace: .local) { point in
                 // A place with several dates can't be told apart by a finger: the list of them can.
                 if let stop = LibraryTimeline.pick(stops, at: point.x - gutter), stop.groups.count > 1 { onDates(stop.groups[0].id) }
@@ -88,6 +88,8 @@ struct LibraryTimelineTile: View {
                 selection = .stop(.init(x0: x, x1: x, groups: [groups[index]]))
             }
             .accessibilityIdentifier("library-timeline")
+            // Time runs to the right, whichever way the words do.
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     private var showAll: some View {
@@ -363,37 +365,6 @@ private struct TimelineLane: View, Equatable {
             } else {
                 label(title, color, at: CGPoint(x: end - 8, y: y - 2), anchor: .bottomTrailing)
             }
-        }
-    }
-}
-
-/// A finger drawn sideways over the chart. Up and down stays the page's.
-private struct ScrubPan: UIGestureRecognizerRepresentable {
-    /// Where the finger is, or `nil` once it has left.
-    let onMove: (CGFloat?) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        switch pan.state {
-        case .began, .changed: onMove(context.converter.localLocation.x)
-        case .ended, .cancelled, .failed: onMove(nil)
-        default: break
-        }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y)
         }
     }
 }

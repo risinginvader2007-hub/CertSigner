@@ -182,7 +182,9 @@ The theme notes above describe builds 67–118. From 2.0:
   (`SegmentGestureLayer`): a tap recognizer, and a pan recognizer whose `gestureRecognizerShouldBegin`
   declines a pan that isn't predominantly horizontal (`ScrubIntent`, 1.5×) before it begins; the
   form's scroll-view pan is required to wait for it, so a scrub doesn't also move the page. A
-  cancelled scrub restores the highlight.
+  cancelled scrub restores the highlight. The Line rewrite brought the fault back with a simultaneous
+  SwiftUI drag; the tap tests found it (2026-12-20). Every control drawn sideways (choices, switches,
+  the stop dates) now uses `SidewaysPan`, and `testAPageScrollsFromItsControls` holds it.
 - **No empty tab badges on the system tab bar** (build 102 → owner saw no dot on iOS 27): `.badge(Text(""))`
   is not guaranteed to draw anything on the iOS 26+ tab bar. Use a count badge (`.badge(1)`), the same
   API as the Library count; the custom iOS 16–25 bar draws its own dot.

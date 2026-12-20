@@ -118,10 +118,19 @@ private struct SourceField: View {
     @State private var choosesFile = false
     @State private var refusals = 0
     /// Counted when the text changes, not while it is drawn.
-    @State private var addresses = 0
+    @State private var addresses: Int
     @State private var refusal: String?
 
     private var isChecking: Bool { draft.run != nil }
+
+    /// What was typed before is counted before the first frame, so the sheet opens as it will stay.
+    init(draft: SourceDraft, onAdded: @escaping (String?) -> Void) {
+        self.draft = draft
+        self.onAdded = onAdded
+        let found = Self.read(draft.text)
+        _addresses = State(initialValue: found.addresses)
+        _refusal = State(initialValue: found.refusal)
+    }
 
     var body: some View {
         ScrollView {
@@ -175,10 +184,7 @@ private struct SourceField: View {
                 .disabled(addresses == 0 || refusal != nil)
                 .keyboardShortcut(.return, modifiers: .command)
         }
-        .onAppear {
-            count()
-            focused = true
-        }
+        .onAppear { focused = true }
         .onChange(of: draft.text) {
             draft.problem = nil
             count()
@@ -201,9 +207,11 @@ private struct SourceField: View {
         return "\(addresses.formatted()) addresses" + (addresses > SourceLimits.perRound ? ". \(SourceLimits.perRound) are checked at a time; the rest are kept" : "")
     }
 
-    private func count() {
-        refusal = SourceImport.refusal(of: draft.text)
-        addresses = refusal == nil ? SourceAddress.list(draft.text).count : 0
+    private func count() { (addresses, refusal) = Self.read(draft.text) }
+
+    private static func read(_ text: String) -> (addresses: Int, refusal: String?) {
+        let refusal = SourceImport.refusal(of: text)
+        return (refusal == nil ? SourceAddress.list(text).count : 0, refusal)
     }
 
     /// What is pasted or read from a file comes after what is already there. Too much of it is left where

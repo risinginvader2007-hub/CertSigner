@@ -487,6 +487,7 @@ private struct CertificateFingerprint: View {
                     }
                 }
             }
+            .environment(\.layoutDirection, .leftToRight)
         }
         .padding(.vertical, Prism.Metrics.inset)
         .contentShape(Rectangle())

@@ -207,7 +207,7 @@ final class PrismScreenshotTests: XCTestCase {
         }
         try await shoot(world.around(NavigationStack { CertificateDetailView(certificateID: certificate) }), "CertificateDetail-Compact", .dark, end: true, size: small)
         try await shoot(world.around(NavigationStack { AppearanceView() }), "Appearance-Compact", .light, end: true, size: small)
-        try await shoot(world.around(SignAppSheet(app: app).background(Prism.ground)), "ReviewAndSign-Compact", .light, end: true, size: small)
+        try await shoot(world.sheet(SignAppSheet(app: app)), "ReviewAndSign-Compact", .light, settle: 3, size: small)
     }
 
     /// The real signing screen, driven by the real queue: held while signing, then stopped, then finished.
@@ -385,6 +385,10 @@ final class PrismScreenshotTests: XCTestCase {
         try Data([0x30]).write(to: file)
         guard case .certificateFile = world.importer.handleIncoming(file) else { return XCTFail("the file is taken") }
         try await assertStill(world.around(ImportCertificateView()), "Import Certificate")
+
+        let typed = SourceDraft()
+        typed.text = "https://lantern.example.com/apps.json\nhttps://orchard.example.org/source.json"
+        try await assertStill(world.around(AddSourceSheet(draft: typed)), "Add Source")
     }
 
     private func assertStill<V: View>(_ view: V, _ name: String) async throws {

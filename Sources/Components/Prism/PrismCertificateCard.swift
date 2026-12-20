@@ -214,6 +214,8 @@ private struct CardDrawing: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background { slab }
             .background { shadow }
+            // A made thing: its lens is on the right wherever it is read.
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     private var slab: some View {

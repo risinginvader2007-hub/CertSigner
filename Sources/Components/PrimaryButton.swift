@@ -223,6 +223,7 @@ enum KeySymbol {
                 Polygon([(9.2, 21.8), (19.2, 9.6), (14.5, 9.6), (11, 13.8)]).fill().offset(x: isPressed ? -0.4 : 0, y: isPressed ? -0.33 : 0)
             }
             .frame(width: 19, height: 19)
+            .environment(\.layoutDirection, .leftToRight)
         }
     }
 

@@ -61,7 +61,7 @@ struct SigningLogSheet: View {
                 VStack(spacing: 0) {
                     heading
                     Group {
-                        let size = min(typeSize.isAccessibilitySize ? 236 : 316, proxy.size.width - 72)
+                        let size = max(1, min(typeSize.isAccessibilitySize ? 236 : 316, proxy.size.width - 72))
                         if let job {
                             LiveSigningInstrument(job: job, icon: icon, name: appName, size: size)
                         } else {
