@@ -170,7 +170,7 @@ jobs:
           pick=(-only-testing:CertSignerTests -skip-testing:CertSignerTests/PrismScreenshotTests)
           if [ -n "${ONLY:-}" ]; then
             pick=(); IFS=, read -ra names <<< "$ONLY"
-            for n in "${names[@]}"; do if [[ "$n" != PrismScreenshotTests* && "$n" != CertSignerUITests* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
+            for n in "${names[@]}"; do if [[ "$n" != PrismScreenshotTests* && "$n" != CertSignerUITests* && "$n" != CertSignerFilm* ]]; then pick+=("-only-testing:CertSignerTests/$n"); fi; done
             [ ${#pick[@]} -gt 0 ] || { echo "Nothing here was asked for."; exit 0; }
           fi
           bash .github/scripts/run-tests.sh tests "$UDID" 420 "${pick[@]}"
@@ -202,11 +202,18 @@ jobs:
           RECORD: "1"
           TEST_RUNNER_CS_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: |
-          pick=(-only-testing:CertSignerUITests)
+          pick=(-only-testing:CertSignerUITests/CertSignerUITests)
           if [ -n "${ONLY:-}" ]; then
             pick=(); IFS=, read -ra names <<< "$ONLY"
-            for n in "${names[@]}"; do if [[ "$n" == CertSignerUITests* ]]; then pick+=("-only-testing:CertSignerUITests/$n"); fi; done
+            for n in "${names[@]}"; do if [[ "$n" == CertSignerUITests* || "$n" == CertSignerFilm* ]]; then pick+=("-only-testing:CertSignerUITests/$n"); fi; done
             [ ${#pick[@]} -gt 0 ] || { echo "No taps were asked for."; exit 0; }
+          fi
+          # The simulator's own "Slow Animations", ten times slower: the film then shows how things move.
+          if [[ "${ONLY:-}" == CertSignerFilm* ]]; then
+            slow=com.apple.UIKit.SimulatorSlowMotionAnimationState
+            (xcrun simctl spawn "$UDID" notifyutil -w $slow >/dev/null 2>&1 &)
+            sleep 2; xcrun simctl spawn "$UDID" notifyutil -s $slow 1; xcrun simctl spawn "$UDID" notifyutil -p $slow; xcrun simctl spawn "$UDID" notifyutil -g $slow
+            export TEST_RUNNER_CS_SLOW=1
           fi
           bash .github/scripts/run-tests.sh taps "$UDID" 420 "${pick[@]}"
       - name: Keep the screenshots

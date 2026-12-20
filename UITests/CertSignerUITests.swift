@@ -3,15 +3,15 @@ import XCTest
 /// Taps through the real app, filled with made-up data (`DemoWorld`). The certificates and every way of
 /// signing go through the same screens people use; only the signer itself is a stand-in that takes a
 /// known time. Runs in .github/workflows/signing-test.yml, which films it.
-final class CertSignerUITests: XCTestCase {
-    private var app: XCUIApplication!
+class AppTaps: XCTestCase {
+    var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
     }
 
-    private func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, _ arguments: [String] = []) {
+    func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, _ arguments: [String] = []) {
         app.launchEnvironment = ["CS_DEMO_CERTIFICATES": "\(certificates)", "CS_DEMO_SIGNED": "\(signed)", "CS_DEMO_PACE": "\(pace)"]
         if fails { app.launchEnvironment["CS_DEMO_FAILS"] = "1" }
         app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO", "-settings.appearance", dark ? "dark" : "light"] + arguments
@@ -20,36 +20,36 @@ final class CertSignerUITests: XCTestCase {
         settle(1.5)
     }
 
-    private var front: XCUIElement { app.buttons["certificate-front"].firstMatch }
-    private var behind: XCUIElementQuery { app.buttons.matching(identifier: "certificate-behind") }
-    private func card(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'certificate-' AND label CONTAINS %@", name)).firstMatch }
-    private var run: XCUIElement { app.scrollViews["signing-run"].firstMatch }
-    private var isOpen: XCUIElement { app.buttons["Sign an App"].firstMatch }
+    var front: XCUIElement { app.buttons["certificate-front"].firstMatch }
+    var behind: XCUIElementQuery { app.buttons.matching(identifier: "certificate-behind") }
+    func card(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'certificate-' AND label CONTAINS %@", name)).firstMatch }
+    var run: XCUIElement { app.scrollViews["signing-run"].firstMatch }
+    var isOpen: XCUIElement { app.buttons["Sign an App"].firstMatch }
 
-    private func settle(_ seconds: Double = 0.9) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+    func settle(_ seconds: Double = 0.9) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
-    private func tap(_ element: XCUIElement, _ x: Double, _ y: Double) {
+    func tap(_ element: XCUIElement, _ x: Double, _ y: Double) {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 
     /// A place on the screen, so a finger that stays where it is doesn't follow a moving card.
-    private func spot(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+    func spot(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
 
     /// The part of a card that shows above the ones lying on it. 1: right behind the front one. Ask while the stack rests.
-    private func spotBehind(_ place: Int) -> XCUICoordinate {
+    func spotBehind(_ place: Int) -> XCUICoordinate {
         let frame = front.frame
         return spot(frame.minX + 0.35 * frame.width, frame.minY + (22 - 44 * Double(place)) * frame.width / 358)
     }
 
-    private func tapBehind(_ place: Int) { spotBehind(place).tap() }
+    func tapBehind(_ place: Int) { spotBehind(place).tap() }
 
     /// What VoiceOver points at is where the card is drawn.
-    private func assertBehind(_ name: String, at place: Int) {
+    func assertBehind(_ name: String, at place: Int) {
         let frame = front.frame
         XCTAssertEqual(card(name).frame.minY, frame.minY - 44 * Double(place) * frame.width / 358, accuracy: 2, "\(name) is \(place) behind")
     }
 
-    private func wait(_ what: String, _ seconds: Double = 8, _ condition: @escaping () -> Bool) {
+    func wait(_ what: String, _ seconds: Double = 8, _ condition: @escaping () -> Bool) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if condition() { return }
@@ -58,20 +58,20 @@ final class CertSignerUITests: XCTestCase {
         XCTFail("waited \(Int(seconds)) s: \(what)")
     }
 
-    private func save(_ name: String) {
+    func save(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["CS_SCREENSHOTS"], !folder.isEmpty else { return }
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("Tap-\(name).png"))
     }
 
     /// A button with this label that can be tapped now.
-    private func button(_ label: String, beginning: Bool = false) -> XCUIElement {
+    func button(_ label: String, beginning: Bool = false) -> XCUIElement {
         let found = app.buttons.matching(NSPredicate(format: beginning ? "label BEGINSWITH %@" : "label == %@", label))
         wait("\u{201C}\(label)\u{201D} can be tapped", 12) { found.allElementsBoundByIndex.contains { $0.isHittable } }
         return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
     }
 
     /// A row that may be further down the page.
-    private func scrollTo(_ label: String) -> XCUIElement {
+    func scrollTo(_ label: String) -> XCUIElement {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         // Clear of the tab bar, which takes the taps that land on it.
         for _ in 0..<6 where !row.isHittable || row.frame.maxY > app.frame.height - 110 { app.swipeUp(velocity: .slow); settle(0.4) }
@@ -79,15 +79,17 @@ final class CertSignerUITests: XCTestCase {
         return row
     }
 
-    private func back() { button("Back").tap() }
+    func back() { button("Back").tap() }
 
-    private func assertSame(_ a: CGRect, _ b: CGRect, _ what: String, vertical: Bool = true) {
+    func assertSame(_ a: CGRect, _ b: CGRect, _ what: String, vertical: Bool = true) {
         XCTAssertEqual(a.minX, b.minX, accuracy: 1, "\(what): left")
         XCTAssertEqual(a.width, b.width, accuracy: 1, "\(what): width")
         XCTAssertEqual(a.height, b.height, accuracy: 1, "\(what): height")
         if vertical { XCTAssertEqual(a.minY, b.minY, accuracy: 1, "\(what): top") }
     }
+}
 
+final class CertSignerUITests: AppTaps {
     // MARK: The certificate
 
     /// Regression: only the drawn words and figures took taps; most of the card did nothing.
