@@ -56,6 +56,9 @@ final class ImportCoordinator: ObservableObject {
     @Published var choice: CertificateChoice?
     @Published var picking: IPAPick?
 
+    /// Whether something still covers the app. A test answers for itself.
+    var isCovered: @MainActor () -> Bool = { PresentedSheet.isOpen }
+
     // MARK: What was reviewed
 
     private var signing: UUID?
@@ -139,6 +142,8 @@ final class ImportCoordinator: ObservableObject {
         do {
             let app = try await library.importIPA(from: url, originalName: name, moveSource: moveSource)
             Haptics.success()
+            // A small IPA is read before Files has closed, and iOS drops a sheet asked for in the middle of that.
+            while isCovered(), (try? await Task.sleep(nanoseconds: 50_000_000)) != nil { }
             review = ReviewRequest(app: app, quickSign: quickSign, installWhenDone: installWhenDone, certificateID: certificateID)
         } catch {
             if moveSource { try? FileManager.default.removeItem(at: url) }

@@ -372,6 +372,26 @@ final class SigningIntentTests: XCTestCase {
         XCTAssertNil(importer.carryOn(), "once")
     }
 
+    /// Regression: a small IPA was read before Files had closed. Its review was asked for in the middle of
+    /// that, and iOS never showed it.
+    func testTheReviewWaitsUntilNothingCoversTheApp() async throws {
+        let documents = FileManager.default.temporaryDirectory.appendingPathComponent("review-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: documents) }
+        let picked = try DemoWorld(documents: documents, defaults: .standard, pace: 0).pickedIPA()
+        let importer = ImportCoordinator()
+        var asked = 0, early = false
+        importer.isCovered = { [weak importer] in
+            asked += 1
+            if importer?.review != nil { early = true }
+            return asked < 4
+        }
+        await importer.importIPA(from: picked, name: "Tidepool.ipa", moveSource: true, quickSign: false,
+                                 library: LibraryStore(documents: documents), toasts: ToastCenter())
+        XCTAssertEqual(asked, 4, "asked until nothing covers it")
+        XCTAssertFalse(early)
+        XCTAssertEqual(importer.review?.app.bundleID, "org.example.tidepool")
+    }
+
     /// Regression: the IPA was deleted when iOS swapped the review for another sheet, so signing it failed.
     func testOnlyAnAppWhoseReviewClosedUnsignedIsGivenUpAndOnlyOnce() {
         let importer = ImportCoordinator()

@@ -64,6 +64,8 @@ struct AddSourceSheet: View {
     @ObservedObject private var connectivity = Connectivity.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The lines were here before the list: only then the list grows out of them.
+    @State private var showedField = false
 
     private var list: SourceImport? { draft.isSingle ? nil : draft.run }
     private var hasSomething: Bool { draft.run != nil ? !draft.isSingle : !draft.text.isEmpty }
@@ -73,9 +75,11 @@ struct AddSourceSheet: View {
             // A stack of its own: at the root of the navigation a transition on a group is not used.
             ZStack {
                 if let list {
-                    SourceImportList(draft: draft, run: list, onDone: finish).transition(.handover)
+                    SourceImportList(draft: draft, run: list, growsFromField: showedField, onDone: finish).transition(.handover)
                 } else {
-                    SourceField(draft: draft, onAdded: finish).transition(.handover)
+                    SourceField(draft: draft, onAdded: finish)
+                        .onAppear { showedField = true }
+                        .transition(.handover)
                 }
             }
             .navigationTitle(list == nil ? "Add Source" : "Add Sources")
@@ -296,9 +300,16 @@ private struct SourceImportList: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var headingFocused: Bool
-    @State private var arrived = false
+    @State private var arrived: Bool
     /// Of the row whose address is shown: it grows with what is typed.
     @State private var openHeight: CGFloat = 0
+
+    init(draft: SourceDraft, run: SourceImport, growsFromField: Bool, onDone: @escaping (String?) -> Void) {
+        self.draft = draft
+        self.run = run
+        self.onDone = onDone
+        _arrived = State(initialValue: !growsFromField)
+    }
 
     var body: some View {
         ScrollViewReader { reader in
