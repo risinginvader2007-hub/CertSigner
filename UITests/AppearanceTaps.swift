@@ -70,7 +70,7 @@ extension CertSignerUITests {
                     tracks.places[to]?.tap()
                     let seen = watch(5), way = "\(from) to \(to)", track = tracks.edge(from, to)
                     guard let end = seen.last else { return XCTFail("no pictures") }
-                    for (n, picture) in seen.enumerated() { picture.save("Look-\(name)-\(from)-\(to)-\(String(format: "%02d", n))") }
+                    for (n, picture) in seen.enumerated() { picture.save("Look-\(name)-\(from)-\(to)-\(attempt)\(String(format: "%02d", n))") }
                     // How far a place has come from the old look to the new one.
                     func come(_ place: CGPoint, _ picture: Pixels) -> Double {
                         let a = start.gray(place), b = end.gray(place)
@@ -89,7 +89,10 @@ extension CertSignerUITests {
                             XCTAssertGreaterThan(track, min(before, page) - 0.12, "\(way), picture \(n): the \(name)'s track keeps up with the page")
                             XCTAssertLessThan(track, page + 0.15, "\(way), picture \(n): the \(name)'s track isn't ahead of the page")
                         }
-                        XCTAssertEqual(thumbs.count, 1, "\(way), picture \(n): there is one choice")
+                        // Half way the thumb is hardly brighter than its track. In a picture where the track is that one frame
+                        // behind there can be nothing between them to see: then none may be found, but never two.
+                        if thumbs.isEmpty { XCTAssertGreaterThan(page - one, 0.08, "\(way), picture \(n): there is one choice") }
+                        XCTAssertLessThan(thumbs.count, 2, "\(way), picture \(n): there is one choice, not two")
                         XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "\(way), picture \(n): it isn't drawn twice")
                         XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")
                         before = page
