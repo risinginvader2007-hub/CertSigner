@@ -69,14 +69,15 @@ final class PerformanceTests: XCTestCase {
                 let ticks = Ticks()
                 ticks.start()
                 try await Task.sleep(for: .milliseconds(150))
-                let start = CACurrentMediaTime()
+                let start = CACurrentMediaTime(), work = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
                 change(window, style)
                 let tap = (CACurrentMediaTime() - start) * 1000
-                try await Task.sleep(for: .milliseconds(800))
+                try await Task.sleep(for: .milliseconds(600))
+                let spent = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - work) / 1e6
                 ticks.stop()
                 let after = zip(ticks.times, ticks.times.dropFirst()).filter { $1 > start }
                 let slow = after.filter { $1 - $0 > 0.025 }.map { String(format: "%.0f@%.0f", ($1 - $0) * 1000, ($0 - start) * 1000) }
-                print(String(format: "PERF look %@ %d: tap %.1f ms, %d frames in 350 ms, slow:", name, n, tap, after.filter { $1 < start + 0.35 }.count), slow.joined(separator: " "))
+                print(String(format: "PERF look %@ %d: tap %.1f ms, main thread at work %.0f ms, %d frames in 350 ms, slow:", name, n, tap, spent, after.filter { $1 < start + 0.35 }.count), slow.joined(separator: " "))
             }
         }
         for round in 1...2 {
@@ -88,7 +89,7 @@ final class PerformanceTests: XCTestCase {
             }
             try await measure("now\(round)", .relit) { AppearanceSwitch.set($1, on: $0, animated: true) }
             try await measure("words-at-once\(round)", .wordsAtOnce) { $0.overrideUserInterfaceStyle = $1 }
-            try await measure("always-interpolate\(round)", .interpolate) { $0.overrideUserInterfaceStyle = $1 }
+            try await measure("nothing\(round)", .relit) { _, _ in }
             try await measure("no-animation\(round)", .plain) { $0.overrideUserInterfaceStyle = $1 }
             try await measure("no-certificate\(round)", .noCertificate) { AppearanceSwitch.set($1, on: $0, animated: true) }
         }
