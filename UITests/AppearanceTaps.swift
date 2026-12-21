@@ -59,36 +59,46 @@ extension CertSignerUITests {
         slowly {
             let tracks = Tracks(self)
             for (from, to) in ways {
-                guard let start = Pixels(XCUIScreen.main.screenshot()) else { return XCTFail("no picture") }
-                tracks.places[to]?.tap()
-                let seen = watch(5), way = "\(from) to \(to)", track = tracks.edge(from, to)
-                guard let end = seen.last else { return XCTFail("no pictures") }
-                for (n, picture) in seen.enumerated() { picture.save("Look-\(name)-\(from)-\(to)-\(String(format: "%02d", n))") }
-                // How far a place has come from the old look to the new one.
-                func come(_ place: CGPoint, _ picture: Pixels) -> Double {
-                    let a = start.gray(place), b = end.gray(place)
-                    return abs(b - a) < 1 ? -9 : (picture.gray(place) - a) / (b - a)
-                }
-                // The simulator on CI draws a few frames a second, and what Metal draws can be one behind: a track may
-                // stand where the page stood in the picture before, never further back.
-                var between = 0, before = 0.0
-                for (n, picture) in seen.enumerated() {
-                    let page = come(tracks.ground, picture), one = come(track, picture), two = come(tracks.other, picture)
-                    let thumbs = picture.runs(tracks)
-                    print("LOOK \(name) \(way) \(n): page \(String(format: "%.2f", page)) theme \(String(format: "%.2f", one)) accent \(String(format: "%.2f", two)) thumbs \(thumbs.map { "\(Int($0.width))@\(Int($0.x))\($0.isEven ? "" : "!")" })")
-                    if page > 0.08, page < 0.92 { between += 1 }
-                    for (name, track) in [("theme", one), ("accent", two)] {
-                        XCTAssertGreaterThan(track, min(before, page) - 0.12, "\(way), picture \(n): the \(name)'s track keeps up with the page")
-                        XCTAssertLessThan(track, page + 0.15, "\(way), picture \(n): the \(name)'s track isn't ahead of the page")
+                // A busy simulator can be too slow to be caught on the way: then it is done again, and every time is judged.
+                var between = 0, attempt = 0
+                while between < 3, attempt < 5 {
+                    if attempt > 0 {
+                        tracks.places[from]?.tap()
+                        settle(5)
                     }
-                    XCTAssertEqual(thumbs.count, 1, "\(way), picture \(n): there is one choice")
-                    XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "\(way), picture \(n): it isn't drawn twice")
-                    XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")
-                    before = page
+                    guard let start = Pixels(XCUIScreen.main.screenshot()) else { return XCTFail("no picture") }
+                    tracks.places[to]?.tap()
+                    let seen = watch(5), way = "\(from) to \(to)", track = tracks.edge(from, to)
+                    guard let end = seen.last else { return XCTFail("no pictures") }
+                    for (n, picture) in seen.enumerated() { picture.save("Look-\(name)-\(from)-\(to)-\(String(format: "%02d", n))") }
+                    // How far a place has come from the old look to the new one.
+                    func come(_ place: CGPoint, _ picture: Pixels) -> Double {
+                        let a = start.gray(place), b = end.gray(place)
+                        return abs(b - a) < 1 ? -9 : (picture.gray(place) - a) / (b - a)
+                    }
+                    // The simulator on CI draws a few frames a second, and what Metal draws can be one behind: a track may
+                    // stand where the page stood in the picture before, never further back.
+                    var before = 0.0
+                    between = 0
+                    for (n, picture) in seen.enumerated() {
+                        let page = come(tracks.ground, picture), one = come(track, picture), two = come(tracks.other, picture)
+                        let thumbs = picture.runs(tracks)
+                        print("LOOK \(name) \(way) \(n): page \(String(format: "%.2f", page)) theme \(String(format: "%.2f", one)) accent \(String(format: "%.2f", two)) thumbs \(thumbs.map { "\(Int($0.width))@\(Int($0.x))\($0.isEven ? "" : "!")" })")
+                        if page > 0.08, page < 0.92 { between += 1 }
+                        for (name, track) in [("theme", one), ("accent", two)] {
+                            XCTAssertGreaterThan(track, min(before, page) - 0.12, "\(way), picture \(n): the \(name)'s track keeps up with the page")
+                            XCTAssertLessThan(track, page + 0.15, "\(way), picture \(n): the \(name)'s track isn't ahead of the page")
+                        }
+                        XCTAssertEqual(thumbs.count, 1, "\(way), picture \(n): there is one choice")
+                        XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "\(way), picture \(n): it isn't drawn twice")
+                        XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")
+                        before = page
+                    }
+                    let rest = end.gray(tracks.ground)
+                    XCTAssertTrue(to == "Dark" ? rest < 30 : rest > 200, "\(way): it ends in the new look")
+                    attempt += 1
                 }
-                XCTAssertGreaterThan(between, 2, "\(way): it was seen on its way, or this proves nothing")
-                let rest = end.gray(tracks.ground)
-                XCTAssertTrue(to == "Dark" ? rest < 30 : rest > 200, "\(way): it ends in the new look")
+                XCTAssertGreaterThan(between, 2, "\(from) to \(to): it was seen on its way, or this proves nothing")
             }
         }
     }
