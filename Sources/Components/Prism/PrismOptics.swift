@@ -275,7 +275,6 @@ struct SigningInstrument: View {
     @State private var join: Double
     @State private var sweep = 1.0
     @State private var jewel: Double
-    @State private var share: Double
 
     init(state: InstrumentState, icon: UIImage?, name: String, size: CGFloat = 316) {
         self.state = state
@@ -285,11 +284,10 @@ struct SigningInstrument: View {
         // Opened on a run that is over: it stands finished, nothing plays again.
         _join = State(initialValue: state.phase == .done ? 1 : 0)
         _jewel = State(initialValue: state.phase == .done || state.phase == .stopped ? 1 : 0)
-        _share = State(initialValue: state.share)
     }
 
     private func optics(reflection: Bool) -> InstrumentOptics {
-        InstrumentOptics(state: state, share: share, join: join, sweep: sweep, jewel: jewel, darkness: scheme == .dark ? 1 : 0, accent: accent, isReflection: reflection)
+        InstrumentOptics(state: state, join: join, sweep: sweep, jewel: jewel, darkness: scheme == .dark ? 1 : 0, accent: accent, isReflection: reflection)
     }
 
     var body: some View {
@@ -302,24 +300,24 @@ struct SigningInstrument: View {
                 .animation(PrismMotion.animation(.failure, reduceMotion: reduceMotion), value: stopped)
             optics(reflection: true)
         }
+        // The light goes to what was measured, from wherever it is. A run that stops, stops where it is.
+        .animation(stopped ? nil : PrismMotion.animation(.progress, reduceMotion: reduceMotion), value: state.share)
         .frame(width: size, height: size)
         .background {
             Circle().fill(.black).padding(size * 0.03)
                 .shadow(color: .black.opacity(dark ? 0.6 : 0.22), radius: size * 0.062, y: size * 0.07)
                 .shadow(color: .black.opacity(dark ? 0 : 0.18), radius: size * 0.008, y: size * 0.01)
         }
-        .onChange(of: state) { old, new in follow(old, new) }
+        // Only the phase. SwiftUI drops a change that comes several times in one frame, and the measure does when a small
+        // app is signed in a moment: the last news, that it is saved, was lost with it.
+        .onChange(of: state.phase) { _, phase in follow(phase) }
         .accessibilityHidden(true)
     }
 
-    private func follow(_ old: InstrumentState, _ new: InstrumentState) {
-        guard old.phase != new.phase else {
-            return withAnimation(PrismMotion.animation(.progress, reduceMotion: reduceMotion)) { share = new.share }
-        }
-        switch new.phase {
+    private func follow(_ phase: InstrumentState.Phase) {
+        switch phase {
         case .done:
             // The four parts join into one ring, one light goes round it, and the jewel sets.
-            withAnimation(PrismMotion.animation(.progress, reduceMotion: reduceMotion)) { share = 1 }
             guard !reduceMotion else {
                 join = 1
                 return withAnimation(.easeOut(duration: 0.24)) { jewel = 1 }
@@ -329,12 +327,11 @@ struct SigningInstrument: View {
             withAnimation(.linear(duration: 0.56).delay(0.22)) { sweep = 1 }
             withAnimation(.easeOut(duration: 0.24).delay(0.76)) { jewel = 1 }
         case .stopped:
-            share = new.share
             withAnimation(.easeOut(duration: 0.22)) { jewel = 1 }
         case .waiting, .running:
             // Again from the start: the light goes back the way it came.
             sweep = 1
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.34)) { (join, jewel, share) = (0, 0, new.share) }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.34)) { (join, jewel) = (0, 0) }
         }
     }
 }
