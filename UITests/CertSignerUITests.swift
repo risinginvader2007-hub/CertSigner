@@ -5,6 +5,7 @@ import XCTest
 /// known time. Runs in .github/workflows/signing-test.yml, which films it.
 class AppTaps: XCTestCase {
     var app: XCUIApplication!
+    var extra: [String: String] = [:]
     private let hold = FileManager.default.temporaryDirectory.appendingPathComponent("hold-\(UUID().uuidString)", isDirectory: true)
 
     override func setUp() {
@@ -17,6 +18,7 @@ class AppTaps: XCTestCase {
                                  "CS_DEMO_APPEARANCE": dark ? "dark" : "light"]
         if fails { app.launchEnvironment["CS_DEMO_FAILS"] = "1" }
         if held { app.launchEnvironment["CS_DEMO_HOLD"] = hold.path }
+        app.launchEnvironment.merge(extra) { $1 }
         app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO"] + arguments
         app.launch()
         XCTAssertTrue((certificates == 0 ? app.buttons["Add Certificate"].firstMatch : front).waitForExistence(timeout: 30), "the app opens on its certificate")

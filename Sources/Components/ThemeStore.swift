@@ -57,12 +57,52 @@ enum AppearanceSwitch {
             window.overrideUserInterfaceStyle = style
             return
         }
+        #if DEBUG
+        switch trial {
+        case 1:
+            return UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
+                window.overrideUserInterfaceStyle = style
+                window.layoutIfNeeded()
+            }
+        case 2:
+            return UIView.animate(PrismMotion.animation(.appearance)) {
+                window.overrideUserInterfaceStyle = style
+                window.layoutIfNeeded()
+            }
+        case 3:
+            window.overrideUserInterfaceStyle = style
+            return
+        default: break
+        }
+        #endif
         UIView.transition(with: window, duration: duration,
                           options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
             window.overrideUserInterfaceStyle = style
             window.layoutIfNeeded()
         }
     }
+}
+
+#if DEBUG
+/// Which way of changing the look is tried out.
+let trial = ProcessInfo.processInfo.environment["CS_LOOK"].flatMap(Int.init) ?? 0
+#endif
+
+/// The colours go over from one look to the other on what is there, all in one movement.
+private struct Relit: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content.animation(trial == 3 ? PrismMotion.animation(.appearance) : nil, value: trial == 3 ? scheme : .light)
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    func relit() -> some View { modifier(Relit()) }
 }
 
 /// Gives a window its stored appearance before its first frame, so a forced Light or Dark never starts

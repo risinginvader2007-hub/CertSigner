@@ -89,18 +89,18 @@ static float2 around(float share) { float a = share * 2.0 * kPi; return float2(s
 /// Distance to the stretch from `x` to `y` of a ring; round at both ends.
 static float ring(float2 uv, float at, float x, float y, float r) { return length(uv - around(clamp(at, x, y)) * r); }
 
-static float4 gauge(float2 uv, float texel, thread const Gauge& g, float dark) {
+static float4 gauge(float2 uv, float texel, thread const Gauge& g) {
     float4 m = float4(0);
     float r = length(uv), at = fract(atan2(uv.x, -uv.y) / (2.0 * kPi) + 1.0), w = 0.75 * texel;
-    float3 faint = g.line; float faintness = mix(0.32, 0.20, dark);
+    float3 faint = g.line; const float faintness = 0.20;
     const float4 from = float4(0.0, 0.30, 0.40, 0.85), to = float4(0.30, 0.40, 0.85, 1.0), counts = float4(18, 6, 27, 9);
     int part = at < 0.30 ? 0 : at < 0.40 ? 1 : at < 0.85 ? 2 : 3;
     float gap = 0.0105 * (1.0 - g.join), a = from[part] + gap * 0.5, b = to[part] - gap * 0.5;
     const float outer = 0.855 * kTexels, inner = 0.705 * kTexels, unlit = 0.765 * kTexels;
     if (g.small) {
-        float rr = (outer + inner) * 0.5, reached = g.phase == 2 ? 1.0 : g.share;
+        float rr = (outer + inner) * 0.5;
         ink(m, faint, faintness * ramp(w, -w, ring(uv, at, a, b, rr) - 11.0));
-        float end = min(b, reached);
+        float end = min(b, g.share);
         if (end > a) ink(m, g.phase == 3 && g.share < to[part] && g.share > from[part] ? g.stop : g.line, ramp(w, -w, ring(uv, at, a, end, rr) - 13.0));
         if (g.phase == 1 && g.estimated) {
             float f = 0.40 + gap * 0.5 + (0.45 - gap) * (fmod(g.activity, 27.0) + 0.5) / 27.0;
@@ -110,31 +110,38 @@ static float4 gauge(float2 uv, float texel, thread const Gauge& g, float dark) {
         float n = counts[part], j = clamp(floor((at - a) / (b - a) * n), 0.0, n - 1.0);
         float stands = a + (j + 0.5) / n * (b - a), share = from[part] + (j + 0.5) / n * (to[part] - from[part]);
         float2 d = around(stands);
-        // Every mark is a sixtieth of the run. The first one that isn't lit is where the work is.
-        bool lit = g.phase == 2 || share < g.share, leads = !lit && share - 1.0 / 60.0 <= g.share + 1e-5;
-        float3 color = faint; float alpha = faintness, from0 = unlit, width = mix(3.8, 3.4, dark), glow = 0.0; bool engraved = false;
-        if (lit) { color = g.line; alpha = 1.0; from0 = inner; width = mix(5.2, 4.6, dark); engraved = true; }
+        // Every mark is a sixtieth of the run. The first one that isn't lit is where the work is; the light
+        // passes from one to the next as the share does, so it never jumps. `ahead`: marks from this one to the share.
+        float ahead = (g.share - share) * 60.0;
+        bool lit = ahead > 0.0, leads = !lit && ahead >= -1.0 - 1e-3;
+        float3 color = faint; float alpha = faintness, from0 = unlit, width = 3.4, glow = 0.0;
+        if (lit) {
+            float fresh = g.phase == 1 && !g.estimated ? ramp(0.5, 0.15, ahead) : 0.0;
+            color = mix(g.line, g.accent, fresh); alpha = 1.0; from0 = inner; width = mix(4.6, 5.2, fresh); glow = 10.0 * fresh;
+        }
         if (g.phase == 1 && g.estimated && part == 2) {
-            color = faint; alpha = faintness; from0 = unlit; width = 3.4; engraved = false;
+            color = faint; alpha = faintness; from0 = unlit; width = 3.4; glow = 0.0;
             if (abs(j - fmod(g.activity, 27.0)) < 0.5) {
                 from0 = inner; width = 5.2;
-                if (g.quiet) { color = g.line; alpha = mix(0.50, 0.55, dark); } else { color = g.accent; alpha = 1.0; glow = 10.0; }
+                if (g.quiet) { color = g.line; alpha = 0.55; } else { color = g.accent; alpha = 1.0; glow = 10.0; }
             }
-        } else if (g.phase == 1 && leads && !g.estimated) { color = g.accent; alpha = 1.0; from0 = inner; width = 5.2; glow = 10.0; }
+        } else if (g.phase == 1 && leads && !g.estimated) {
+            float k = ramp(-1.0, -0.65, ahead);
+            color = mix(faint, g.accent, k); alpha = mix(faintness, 1.0, k); from0 = mix(unlit, inner, k); width = mix(3.4, 5.2, k); glow = 10.0 * k;
+        }
         if (g.phase == 3 && leads) { color = g.stop; alpha = 1.0; from0 = inner; width = 5.4; glow = 8.0; }
         if (g.phase == 2 && g.sweep < 1.0) {
-            float light = g.sweep * 1.15 - stands, behind = fract(light + 1.0);
-            if (light >= 0.0 && behind < 0.14) { float k = 1.0 - behind / 0.14; color = mix(g.line, g.good, k); width = 4.6 + k * 1.2; glow = 12.0 * k; engraved = false; }
+            // Once round: its tail has left the last mark when it ends.
+            float behind = g.sweep * 1.15 - stands;
+            if (behind >= 0.0 && behind < 0.14) { float k = 1.0 - behind / 0.14; color = mix(g.line, g.good, k); alpha = 1.0; from0 = inner; width = 4.6 + k * 1.2; glow = 12.0 * k; }
         }
         float away = segment(uv, d * from0, d * outer);
-        if (glow > 0.0) ink(m, color, 0.75 * exp(-pow(max(away - width * 0.5, 0.0) / (glow * 0.55), 2.0)));
-        // In a light room the marks are engraved: a pale lip under each, so ink still reads on dark metal.
-        if (dark < 0.5 && engraved && glow <= 0.0) ink(m, float3(1), 0.5 * ramp(w, -w, segment(uv - float2(0, 1.4), d * from0, d * outer) - (width + 1.6) * 0.5));
+        if (glow > 0.01) ink(m, color, 0.75 * min(glow / 6.0, 1.0) * exp(-pow(max(away - width * 0.5, 0.0) / (glow * 0.55), 2.0)));
         ink(m, color, alpha * ramp(w, -w, away - width * 0.5));
     }
     if (g.jewel > 0.0 && g.phase >= 2) {
         float size = 0.082 * kTexels * (0.86 + 0.14 * g.jewel); float2 c = uv - float2(0, 0.565 * kTexels);
-        float3 color = g.phase == 2 ? g.good : g.stop, sign = mix(float3(1), float3(0.043, 0.047, 0.051), dark); float away = length(c) - size;
+        float3 color = g.phase == 2 ? g.good : g.stop, sign = float3(0.043, 0.047, 0.051); float away = length(c) - size;
         ink(m, color, g.jewel * 0.6 * exp(-pow(max(away, 0.0) / 8.0, 2.0)));
         ink(m, color, g.jewel * ramp(w, -w, away));
         float stroke = g.phase == 2
@@ -167,9 +174,9 @@ static float3 dial(float2 q, float R, thread const Scene& s, thread const Gauge*
     float3 tint = s.material == 0 ? mix(float3(0.62, 0.74, 1.0), float3(1.0, 0.80, 0.66), 0.5 + 0.5 * dot(d, across)) : float3(1.0);
     float3 c = (base + tint * bow * grain * lit * ramp(0.0, 0.35, r / R)) * mix(0.55, 1.0, ramp(0.0, 0.62, r / R));
     if (g) {
-        // A smoked dial so the marks read; the floor under the icon is darker still.
-        c *= mix(1.18, 0.62, s.dark) * (1.0 - mix(0.22, 0.38, s.dark) * ramp(R * 0.64, R * 0.58, r));
-        float4 m = gauge(float2(q.x, -q.y) / R * kTexels, kTexels / R * s.pixel, *g, s.dark);
+        // A smoked dial, the same in every room, so the lit marks read; the floor under the icon is darker still.
+        c *= 0.62 * (1.0 - 0.38 * ramp(R * 0.64, R * 0.58, r));
+        float4 m = gauge(float2(q.x, -q.y) / R * kTexels, kTexels / R * s.pixel, *g);
         return mix(c, seen(m.rgb), m.a);
     }
     float3 ink = s.material == 0 ? float3(0.93, 0.92, 0.88) : mix(float3(0.03, 0.032, 0.04), float3(0.93, 0.93, 0.95), s.dark);
@@ -311,11 +318,15 @@ static float2 centred(float2 position, float2 size, float unit) {
                                prism::hash(floor(position / unit * scale)), s, nullptr, printed));
 }
 
+/// How much of a light room's brightness the instrument takes: 1 none, 0 all of it.
+constant float kInstrumentLightRoom = 0.80;
+
 /// `run`: share, lines from the signer, joined, completion light. `sign`: phase, flags (1 estimated, 2 quiet, 4 small), jewel.
 [[ stitchable ]] half4 prismInstrument(float2 position, half4 color, float2 size, float scale, float unit, float2 light, float dark,
                                        float lens, float4 run, float3 sign, float3 accent, float3 good, float3 stop, float3 line,
                                        float plain, float over) {
-    prism::Scene s { light, 0, dark, 1.0f, float3(0), 1.0f / scale };
+    // One object in two rooms: a light one shows in its rim and its glass, never in the dial or the marks.
+    prism::Scene s { light, 0, mix(kInstrumentLightRoom, 1.0f, dark), 1.0f, float3(0), 1.0f / scale };
     int flags = int(sign.y + 0.5);
     prism::Gauge g { run.x, run.y, run.z, run.w, sign.z, int(sign.x + 0.5), (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, accent, good, stop, line };
     prism::Blank blank;

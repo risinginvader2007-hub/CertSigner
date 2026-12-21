@@ -103,7 +103,7 @@ final class AppearanceSwitchTests: XCTestCase {
         return pixels
     }
 
-    private enum Setting: String, CaseIterable { case page, sheet, signing, navigating }
+    private enum Setting: String, CaseIterable { case page, sheet, signing, navigating, typing }
 
     /// A window showing one setting in `style`. `.navigating` returns its navigation controller to push on.
     private func stage(_ setting: Setting, _ style: UIUserInterfaceStyle) async throws -> (window: UIWindow, navigation: UINavigationController?) {
@@ -121,6 +121,13 @@ final class AppearanceSwitchTests: XCTestCase {
             let state = InstrumentState(phase: .running, share: 0.5)
             window.rootViewController = UIHostingController(rootView: SigningInstrument(state: state, icon: nil, name: "Tidepool", size: 316)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround()))
+        case .typing:
+            let page = UIHostingController(rootView: rows), field = UITextField(frame: CGRect(x: 20, y: 60, width: 200, height: 40))
+            field.placeholder = "Name"
+            // The caret would be a difference of its own.
+            field.tintColor = .clear
+            page.view.addSubview(field)
+            window.rootViewController = page
         case .navigating:
             let made = UINavigationController(rootViewController: UIHostingController(rootView: rows))
             window.rootViewController = made
@@ -128,6 +135,10 @@ final class AppearanceSwitchTests: XCTestCase {
         }
         window.isHidden = false
         window.layoutIfNeeded()
+        if setting == .typing {
+            window.makeKey()
+            window.rootViewController?.view.subviews.compactMap { $0 as? UITextField }.first?.becomeFirstResponder()
+        }
         if setting == .sheet {
             window.rootViewController?.present(UIHostingController(rootView: PrismStatement("A sheet", message: "It changes with the rest.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(PrismGround())), animated: false)

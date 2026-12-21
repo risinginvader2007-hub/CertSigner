@@ -44,17 +44,18 @@ struct DemoWorld {
         let pace = pace, runs = Runs(), failsOnce = failsOnce, heldBy = heldBy
         return { input, emit in
             let number = runs.next(), fails = failsOnce && number == 1
-            for (step, from, to) in [(SigningStep.unpacking, 0.0, 0.38), (.patching, 0.38, 0.45), (.signing, 0.45, 0.45), (.packaging, 0.6, 1.0)] {
+            let throttle = ProgressThrottle { emit(.progress($0)) }
+            for step in SigningStep.allCases {
                 if step == .packaging, let go = heldBy?.appendingPathComponent("\(number)").path {
                     while !FileManager.default.fileExists(atPath: go) { Thread.sleep(forTimeInterval: 0.05) }
                 }
                 emit(.step(step))
                 emit(.log(step.sentence, isError: false))
-                for part in 1...10 {
-                    Thread.sleep(forTimeInterval: pace / 10)
-                    if step == .signing { emit(.log("Signing Frameworks/Module\(part).framework", isError: false)) }
-                    emit(.progress(from + (to - from) * Double(part) / 10))
-                    if fails, step == .packaging, part == 5 { throw Stop() }
+                for part in 1...100 {
+                    Thread.sleep(forTimeInterval: pace / 100)
+                    if step == .signing, part % 10 == 0 { emit(.log("Signing Frameworks/Module\(part / 10).framework", isError: false)) }
+                    throttle.report(step, Double(part) / 100)
+                    if fails, step == .packaging, part == 50 { throw Stop() }
                 }
             }
             try Data("SIGNED".utf8).write(to: input.outputURL)

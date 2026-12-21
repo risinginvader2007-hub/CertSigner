@@ -224,27 +224,27 @@ struct InstrumentOptics: View, Animatable, Equatable {
         return copy
     }
 
-    /// Sixty marks: mark `i` is lit once the share passes its middle, and nothing changes between two.
+    /// Sixty marks. The light passes from one to the next in twelve steps, and nothing is drawn between two of them.
+    static let steps = 60.0 * 12
     static func ticks(_ share: Double) -> Double {
-        let t = (share.isFinite ? min(1, max(0, share)) : 0) * 60
-        return min(1, (t + 0.5).rounded(.down) / 60)
+        ((share.isFinite ? min(1, max(0, share)) : 0) * steps).rounded() / steps
     }
 
     func shader(size: CGSize, scale: CGFloat, plain: Bool = false) -> Shader {
-        let side = min(size.width, size.height), dark = darkness > 0.5
+        let side = min(size.width, size.height)
         func seen(_ c: RGBA) -> Shader.Argument { .float3(c.r, c.g, c.b) }
         let flags = (state.isEstimated ? 1 : 0) + (state.isQuiet ? 2 : 0) + (side < Self.smallest ? 4 : 0)
         return ShaderLibrary.prismInstrument(
             .float2(size), .float(scale), .float(1), .float2(light), .float(darkness), .float(side * Self.lens),
             .float4(share, Double(state.activity % 27), join, sweep), .float3(Double(state.phase.rawValue), Double(flags), jewel),
-            seen(dark ? accent.resolved.fillDark : accent.resolved.fillLight), seen(Self.good(dark)), seen(Self.stop(dark)), seen(Self.line(dark)),
+            seen(accent.resolved.fillDark), seen(Self.good), seen(Self.stop), seen(Self.line),
             .float(plain ? 1 : 0), .float(isReflection ? 1 : 0))
     }
 
-    // As they are seen on the dial, which is darker than the page in a dark room and paler in a light one.
-    static func good(_ dark: Bool) -> RGBA { RGBA(hex: dark ? "#58D394" : "#1E8A55") ?? .clear }
-    static func stop(_ dark: Bool) -> RGBA { RGBA(hex: dark ? "#FF6A3D" : "#D23F14") ?? .clear }
-    static func line(_ dark: Bool) -> RGBA { RGBA(hex: dark ? "#EEEDE8" : "#15161A") ?? .clear }
+    // As they are seen on the dial. It is one dark instrument in every room, so its lights are the same in all of them.
+    static let good = RGBA(hex: "#58D394") ?? .clear
+    static let stop = RGBA(hex: "#FF6A3D") ?? .clear
+    static let line = RGBA(hex: "#EEEDE8") ?? .clear
 
     private struct Drawing: View, Equatable {
         let optics: InstrumentOptics

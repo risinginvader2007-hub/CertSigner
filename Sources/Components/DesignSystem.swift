@@ -121,6 +121,7 @@ struct PrismChrome: ViewModifier {
             .modifier(ListHeading(title: overList ? title : nil, scrolled: scrolled))
             .overlay(alignment: .top) { if !systemTitle { veil } }
             .background(PrismGround())
+            .relit()
             .navigationTitle(standIn ?? title)
             .onChange(of: standIn, initial: true) { _, new in if let new { lastStandIn = new } }
             .toolbarTitleDisplayMode(systemTitle ? .inlineLarge : .inline)

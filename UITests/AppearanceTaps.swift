@@ -1,0 +1,190 @@
+import notify
+import XCTest
+
+/// Changing between Light, Dark and System, looked at while it happens. The simulator's animations are ten
+/// times slower meanwhile, and what is judged are the pixels of the screen itself: on a phone the tracks of the
+/// controls kept the old look until the page had long changed, then jumped, and the thumb was there twice.
+extension CertSignerUITests {
+    func testChangingTheLookIsOneMovement() { followTheLook() }
+    func testLookTrial1() { extra = ["CS_LOOK": "1"]; followTheLook(judged: false, name: "t1") }
+    func testLookTrial2() { extra = ["CS_LOOK": "2"]; followTheLook(judged: false, name: "t2") }
+    func testLookTrial3() { extra = ["CS_LOOK": "3"]; followTheLook(judged: false, name: "t3") }
+
+    /// Turned round half way: it goes back from where it is.
+    func testTheLookCanChangeItsMind() {
+        launch()
+        openAppearance()
+        slowly {
+            let tracks = Tracks(self)
+            tracks.places["Dark"]?.tap()
+            settle(0.8)
+            tracks.places["Light"]?.tap()
+            let seen = watch(4)
+            XCTAssertGreaterThan(seen.count, 6, "it was seen on its way, or this proves nothing")
+            for (n, picture) in seen.enumerated() {
+                picture.save("Look-mind-\(String(format: "%02d", n))")
+                let thumbs = picture.runs(tracks)
+                XCTAssertEqual(thumbs.count, 1, "picture \(n): there is one choice")
+                XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "picture \(n): it isn't drawn twice")
+            }
+            for (one, next) in zip(seen, seen.dropFirst()) {
+                XCTAssertLessThan(abs(next.gray(tracks.ground) - one.gray(tracks.ground)), 110, "the page jumps")
+            }
+            guard let last = seen.last else { return }
+            XCTAssertGreaterThan(last.gray(tracks.ground), 200)
+            XCTAssertGreaterThan(last.gray(tracks.edge("Light", "Dark")), 200)
+        }
+    }
+
+    func openAppearance() {
+        app.tabBars.buttons["Settings"].tap()
+        scrollTo("Appearance").tap()
+        _ = button("Dark")
+        settle(1.5)
+    }
+
+    func followTheLook(judged: Bool = true, name: String = "look") {
+        continueAfterFailure = true
+        launch()
+        openAppearance()
+        slowly {
+            let tracks = Tracks(self)
+            for (from, to) in [("Light", "Dark"), ("Dark", "System"), ("System", "Dark"), ("Dark", "Light")] {
+                guard let start = Pixels(XCUIScreen.main.screenshot()) else { return XCTFail("no picture") }
+                tracks.places[to]?.tap()
+                let seen = watch(5), way = "\(from) to \(to)", track = tracks.edge(from, to)
+                guard let end = seen.last else { return XCTFail("no pictures") }
+                for (n, picture) in seen.enumerated() { picture.save("Look-\(name)-\(from)-\(to)-\(String(format: "%02d", n))") }
+                // How far a place has come from the old look to the new one.
+                func come(_ place: CGPoint, _ picture: Pixels) -> Double {
+                    let a = start.gray(place), b = end.gray(place)
+                    return abs(b - a) < 1 ? -9 : (picture.gray(place) - a) / (b - a)
+                }
+                var between = 0, before = 0.0
+                for (n, picture) in seen.enumerated() {
+                    let page = come(tracks.ground, picture), one = come(track, picture), two = come(tracks.other, picture)
+                    let thumbs = picture.runs(tracks)
+                    print("LOOK \(name) \(way) \(n): page \(String(format: "%.2f", page)) theme \(String(format: "%.2f", one)) accent \(String(format: "%.2f", two)) thumbs \(thumbs.map { "\(Int($0.width))@\(Int($0.x))\($0.isEven ? "" : "!")" })")
+                    if page > 0.08, page < 0.92 { between += 1 }
+                    guard judged else { continue }
+                    XCTAssertEqual(one, page, accuracy: 0.2, "\(way), picture \(n): the theme's track keeps to the page")
+                    XCTAssertEqual(two, page, accuracy: 0.2, "\(way), picture \(n): the accent's track keeps to the page")
+                    XCTAssertEqual(thumbs.count, 1, "\(way), picture \(n): there is one choice")
+                    XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "\(way), picture \(n): it isn't drawn twice")
+                    XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")
+                    before = page
+                }
+                guard judged else { continue }
+                XCTAssertGreaterThan(between, 2, "\(way): it was seen on its way, or this proves nothing")
+                let rest = end.gray(tracks.ground)
+                XCTAssertTrue(to == "Dark" ? rest < 30 : rest > 200, "\(way): it ends in the new look")
+            }
+        }
+    }
+
+    /// The simulator's own Slow Animations, for as long as `work` lasts.
+    func slowly(_ work: () -> Void) {
+        let name = "com.apple.UIKit.SimulatorSlowMotionAnimationState"
+        var token: Int32 = 0
+        XCTAssertEqual(notify_register_check(name, &token), 0)
+        func set(_ on: Bool) {
+            notify_set_state(token, on ? 1 : 0)
+            notify_post(name)
+            settle(0.5)
+        }
+        set(true)
+        work()
+        set(false)
+        notify_cancel(token)
+    }
+
+    func watch(_ seconds: Double) -> [Pixels] {
+        let end = Date().addingTimeInterval(seconds)
+        var shots: [XCUIScreenshot] = []
+        while Date() < end { shots.append(XCUIScreen.main.screenshot()) }
+        return shots.compactMap { Pixels($0) }
+    }
+
+    /// Where to look, found while the page rests.
+    struct Tracks {
+        let places: [String: XCUICoordinate]
+        let first: CGRect
+        let last: CGRect
+        /// In the track of the control below, where its thumb isn't.
+        let other: CGPoint
+        var ground: CGPoint { CGPoint(x: 6, y: first.midY) }
+        var segment: CGFloat { first.width }
+
+        init(_ taps: AppTaps) {
+            var places: [String: XCUICoordinate] = [:], frames: [String: CGRect] = [:]
+            for name in ["System", "Light", "Dark"] {
+                let frame = taps.button(name).frame
+                frames[name] = frame
+                places[name] = taps.spot(frame.midX, frame.midY)
+            }
+            let free = ["Solid", "Blended"].map { taps.button($0, beginning: true) }.first { !$0.isSelected }?.frame ?? .zero
+            self.places = places
+            first = frames["System"] ?? .zero
+            last = frames["Dark"] ?? .zero
+            other = CGPoint(x: free.minX + 14, y: free.midY)
+        }
+
+        /// The edge of the theme's track, on the side the choice isn't.
+        func edge(_ one: String, _ two: String) -> CGPoint {
+            one == "System" || two == "System" ? CGPoint(x: last.maxX + 2, y: last.midY) : CGPoint(x: first.minX - 2, y: first.midY)
+        }
+    }
+
+    struct Pixels {
+        struct Run { let x: CGFloat, width: CGFloat, isEven: Bool }
+        private let width: Int, height: Int, bytes: [UInt8], image: UIImage
+
+        /// One pixel a point.
+        init?(_ shot: XCUIScreenshot) {
+            image = shot.image
+            guard let picture = image.cgImage else { return nil }
+            width = Int(image.size.width); height = Int(image.size.height)
+            var bytes = [UInt8](repeating: 0, count: width * height)
+            let (w, h) = (width, height)
+            let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                context.interpolationQuality = .low
+                context.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard drawn else { return nil }
+            self.bytes = bytes
+        }
+
+        func gray(_ place: CGPoint) -> Double {
+            let x = min(width - 1, max(0, Int(place.x))), y = min(height - 1, max(0, Int(place.y)))
+            return Double(bytes[y * width + x])
+        }
+
+        /// What is brighter than the theme's track over the pictures and words in it: the thumb, once.
+        func runs(_ tracks: Tracks) -> [Run] {
+            let y = tracks.first.minY + 6, from = Int(tracks.first.minX) - 2, to = Int(tracks.last.maxX) + 2
+            let values = (from...to).map { gray(CGPoint(x: CGFloat($0), y: y)) }
+            // The track's own colour: what most of the line is.
+            let track = values.sorted()[values.count / 3]
+            var runs: [Run] = [], start: Int?
+            for (n, value) in (values + [track]).enumerated() {
+                if value > track + 9 { start = start ?? n; continue }
+                if let begin = start, n - begin > 12 {
+                    let inside = values[(begin + 5)..<(n - 5)]
+                    runs.append(Run(x: CGFloat(from + begin), width: CGFloat(n - begin), isEven: (inside.max() ?? 0) - (inside.min() ?? 0) < 12))
+                }
+                start = nil
+            }
+            return runs
+        }
+
+        func save(_ name: String) {
+            guard let folder = ProcessInfo.processInfo.environment["CS_SCREENSHOTS"], !folder.isEmpty else { return }
+            let size = CGSize(width: 330, height: 330 * image.size.height / image.size.width)
+            let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            try? small.jpegData(compressionQuality: 0.85)?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).jpg"))
+        }
+    }
+}

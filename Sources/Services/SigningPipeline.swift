@@ -108,19 +108,24 @@ struct SigningOutput: Sendable {
 typealias SigningWorkerRun = @Sendable (SigningInput, @escaping (SigningEvent) -> Void) throws -> SigningOutput
 
 /// Thread-safe "only report meaningful changes" helper for progress callbacks.
-private final class ProgressThrottle: @unchecked Sendable {
-    private var last = -1.0
+final class ProgressThrottle: @unchecked Sendable {
+    private var last: (step: SigningStep, share: Double)?
     private let lock = NSLock()
     private let emit: (Double) -> Void
 
     init(_ emit: @escaping (Double) -> Void) { self.emit = emit }
 
-    func report(_ value: Double) {
+    /// How much of `step` is done. Told once for each percent of the step, which is what the screen says: packaging
+    /// is 15% of the run, so a percent of the run was seven of its own.
+    func report(_ step: SigningStep, _ share: Double) {
         lock.lock()
         defer { lock.unlock() }
-        guard value - last >= 0.01 || value >= 1 else { return }
-        last = value
-        emit(value)
+        guard share.isFinite else { return }
+        if let last, last.step == step {
+            guard share > last.share, share - last.share >= 0.01 - 1e-9 || share >= 1 else { return }
+        }
+        last = (step, share)
+        emit(step.progress(share))
     }
 }
 
@@ -139,7 +144,7 @@ enum SigningWorker {
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             let progress = Progress()
-            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(SigningStep.unpacking.progress(p.fractionCompleted)) }
+            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(.unpacking, p.fractionCompleted) }
             defer { observation.invalidate() }
             try fm.unzipItem(at: input.ipaURL, to: work, progress: progress)
         } catch {
@@ -152,7 +157,7 @@ enum SigningWorker {
         // 0555); zsign then skips them as "non-Mach-O" and fails the whole app.
         let unlocked = AppBundlePatcher.makeWritable(work)
         if unlocked > 0 { log("Made \(unlocked) read-only item\(unlocked == 1 ? "" : "s") writable for signing") }
-        throttle.report(SigningStep.unpacking.progress(1))
+        throttle.report(.unpacking, 1)
 
         // 2. Patching (30 – 40%)
         emit(.step(.patching))
@@ -207,7 +212,7 @@ enum SigningWorker {
         let items = AppBundlePatcher.signableItems(in: appURL)
         log("Items to sign (\(items.count)):")
         for item in items { log("  \(item.description)") }
-        throttle.report(SigningStep.patching.progress(1))
+        throttle.report(.patching, 1)
 
         // 3. Signing (40 – 85%): zsign signs nested frameworks/dylibs/appex first, main binary last.
         emit(.step(.signing))
@@ -226,9 +231,9 @@ enum SigningWorker {
                 emit(.signerLog(text, isError: isError))
                 counterLock.lock()
                 lines += 1
-                let value = SigningStep.signing.progress(1 - exp(-lines / 25))
+                let share = min(1 - exp(-lines / 25), SigningStep.signing.share(of: 0.84))
                 counterLock.unlock()
-                throttle.report(min(value, 0.84))
+                throttle.report(.signing, share)
             }
         } catch {
             throw SigningError.sign(error.localizedDescription)
@@ -240,12 +245,12 @@ enum SigningWorker {
         for line in SignedIdentity.summaryLines(appURL: appURL) { log("  \(line)") }
         // 4. Packaging (85 – 100%)
         emit(.step(.packaging))
-        throttle.report(SigningStep.packaging.progress(0))
+        throttle.report(.packaging, 0)
         log("Compressing Payload…")
         do {
             try? fm.removeItem(at: input.outputURL)
             let progress = Progress()
-            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(SigningStep.packaging.progress(p.fractionCompleted)) }
+            let observation = progress.observe(\.fractionCompleted) { p, _ in throttle.report(.packaging, p.fractionCompleted) }
             defer { observation.invalidate() }
             try fm.zipItem(
                 at: work.appendingPathComponent("Payload", isDirectory: true),
@@ -259,7 +264,7 @@ enum SigningWorker {
         }
         let size = (try? fm.attributesOfItem(atPath: input.outputURL.path)[.size] as? NSNumber)?.int64Value ?? 0
         log("Wrote \(input.outputURL.lastPathComponent) (\(size.byteString))")
-        throttle.report(1)
+        throttle.report(.packaging, 1)
 
         return SigningOutput(bundleID: summary.bundleID, displayName: summary.displayName, version: summary.version, size: size)
     }

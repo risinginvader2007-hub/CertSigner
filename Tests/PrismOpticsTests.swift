@@ -126,12 +126,63 @@ final class PrismOpticsTests: XCTestCase {
 
     // MARK: Instrument
 
-    /// The marks are lit one by one: nothing is drawn again between two of them.
-    func testTheInstrumentIsDrawnOncePerMark() {
-        XCTAssertEqual(Set((0...6000).map { InstrumentOptics.ticks(Double($0) / 6000) }).count, 61)
+    /// The light passes from mark to mark in a few steps; nothing is drawn again between two of them.
+    func testTheInstrumentIsDrawnAFewTimesPerMark() {
+        XCTAssertEqual(Set((0...7200).map { InstrumentOptics.ticks(Double($0) / 7200) }).count, 60 * 12 + 1)
         XCTAssertEqual(InstrumentOptics.ticks(0), 0)
         XCTAssertEqual(InstrumentOptics.ticks(1), 1)
         for odd in [-1, 2, .nan, .infinity] as [Double] { XCTAssertTrue((0...1).contains(InstrumentOptics.ticks(odd))) }
+    }
+
+    /// Regression, from an iPhone: in a light room the same run had dark engraved marks on a pale dial and a dull
+    /// green light. It is one instrument: only its rim and its glass know which room it stands in.
+    func testTheInstrumentIsTheSameObjectInBothRooms() async throws {
+        let side = 316, shows: [(String, InstrumentOptics)] = [0.0, 1].flatMap { room in
+            [("running-\(Int(room))", InstrumentOptics(state: InstrumentState(phase: .running, share: 0.62), darkness: room, accent: Accent(.aurora))),
+             ("sweep-\(Int(room))", InstrumentOptics(state: .finished, join: 1, sweep: 0.5, darkness: room, accent: Accent(.aurora))),
+             ("done-\(Int(room))", InstrumentOptics(state: .finished, join: 1, jewel: 1, darkness: room, accent: Accent(.aurora)))]
+        }
+        var seen: [String: [UInt8]] = [:]
+        for (name, optics) in shows {
+            // On the same page, so only the instrument can differ.
+            let view = optics.frame(width: CGFloat(side), height: CGFloat(side)).background(Color.black)
+            seen[name] = try pixels(try await snapshot(view, size: CGSize(width: side, height: side), style: .dark))
+        }
+        let wide = side * 3
+        /// Brightness (or how much greener than red) between two shares of the ring, on the marks' own radius.
+        func ring(_ name: String, _ from: Double, _ to: Double, green: Bool = false) throws -> [Double] {
+            let bytes = try XCTUnwrap(seen[name])
+            XCTAssertEqual(bytes.count, wide * wide * 4)
+            var found: [Double] = []
+            for step in 0..<4000 {
+                let angle = (from + (to - from) * Double(step % 400) / 400) * 2 * .pi, radius = Double(wide) * 0.44 * (0.73 + 0.011 * Double(step / 400))
+                let at = (Int(Double(wide) / 2 - cos(angle) * radius) * wide + Int(Double(wide) / 2 + sin(angle) * radius)) * 4
+                let r = Double(bytes[at]), g = Double(bytes[at + 1]), b = Double(bytes[at + 2])
+                found.append(green ? g - r : 0.3 * r + 0.59 * g + 0.11 * b)
+            }
+            return found.sorted()
+        }
+        for room in [0, 1] {
+            let lit = try ring("running-\(room)", 0.03, 0.27), waiting = try ring("running-\(room)", 0.72, 0.82)
+            print("INSTRUMENT room \(room): marks \(Int(lit[3800])) dial \(Int(lit[1600])), waiting \(Int(waiting[3800])) on \(Int(waiting[1600]))")
+            XCTAssertGreaterThan(lit[3800], 200, "room \(room): lit marks are bright")
+            XCTAssertLessThan(lit[1600], 120, "room \(room): on a dark dial")
+            XCTAssertLessThan(waiting[3800], lit[3800] - 60, "room \(room): marks that wait are plainly different")
+            XCTAssertGreaterThan(waiting[3800], waiting[1600] + 10, "room \(room): and can be seen")
+            XCTAssertGreaterThan(try ring("sweep-\(room)", 0.50, 0.57, green: true)[3600], 60, "room \(room): the last light is a strong green")
+        }
+        for show in ["running", "sweep", "done"] {
+            let light = try XCTUnwrap(seen["\(show)-0"]), dark = try XCTUnwrap(seen["\(show)-1"])
+            var sum = 0, count = 0
+            for y in stride(from: 0, to: wide, by: 3) {
+                for x in stride(from: 0, to: wide, by: 3) where hypot(Double(x - wide / 2), Double(y - wide / 2)) < Double(wide) * 0.42 {
+                    let at = (y * wide + x) * 4
+                    sum += abs(Int(light[at + 1]) - Int(dark[at + 1])); count += 1
+                }
+            }
+            print("INSTRUMENT \(show): \(Double(sum) / Double(count)) of 255 between the rooms")
+            XCTAssertLessThan(Double(sum) / Double(count), 10, "\(show): the dial and the marks are the same in both rooms")
+        }
     }
 
     func testTheReflectionIsTheSameThroughoutARun() {
