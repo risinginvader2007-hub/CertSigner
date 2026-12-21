@@ -77,6 +77,7 @@ struct AddSourceSheet: View {
                     SourceField(draft: draft, onAdded: finish)
                 }
             }
+            .transition(.handover)
             .navigationTitle(list == nil ? "Add Source" : "Add Sources")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

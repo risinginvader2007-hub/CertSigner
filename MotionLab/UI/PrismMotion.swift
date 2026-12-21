@@ -82,3 +82,8 @@ enum PrismFeedback {
         }
     }
 }
+
+extension AnyTransition {
+    /// What was said goes before the next is there: two lines of words never lie over each other.
+    static let handover = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.24).delay(0.13)), removal: .opacity.animation(.easeOut(duration: 0.12)))
+}

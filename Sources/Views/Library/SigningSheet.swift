@@ -172,21 +172,25 @@ struct SigningLogSheet: View {
     @ViewBuilder
     private var words: some View {
         ZStack(alignment: .top) {
-            if stage == .signed, let app = signedApp {
-                SignedWords(app: app, installFollows: installFollows).transition(.handover)
-            } else if result?.signedAppID != nil, task == nil, signedApp == nil {
-                SigningWords(headline: "Signed", context: "The signed app was deleted from this iPhone since.")
-            } else if stage == .failed, let failure {
-                SigningWords(eyebrow: stopLine, headline: failure, context: stopNote).transition(.handover)
-            } else if let job {
-                LiveSigningWords(job: job).transition(.handover)
-            } else if task?.status == .queued {
-                SigningWords(eyebrow: "Queued", headline: "Waiting its turn", context: "Apps are signed one at a time. You can hide this; it starts by itself.")
-            } else if task != nil {
-                SigningWords(headline: "Starting")
-            } else if !isOver {
-                SigningWords(headline: "This run is over", context: "Look for the app in Library, or sign it again.")
+            // On all of them: words without it would lie over the ones that take their place.
+            Group {
+                if stage == .signed, let app = signedApp {
+                    SignedWords(app: app, installFollows: installFollows)
+                } else if result?.signedAppID != nil, task == nil, signedApp == nil {
+                    SigningWords(headline: "Signed", context: "The signed app was deleted from this iPhone since.")
+                } else if stage == .failed, let failure {
+                    SigningWords(eyebrow: stopLine, headline: failure, context: stopNote)
+                } else if let job {
+                    LiveSigningWords(job: job)
+                } else if queue.waits(taskID) {
+                    SigningWords(eyebrow: "Queued", headline: "Waiting its turn", context: "Apps are signed one at a time. You can hide this; it starts by itself.")
+                } else if task != nil {
+                    SigningWords(headline: "Starting")
+                } else if !isOver {
+                    SigningWords(headline: "This run is over", context: "Look for the app in Library, or sign it again.")
+                }
             }
+            .transition(.handover)
         }
     }
 
@@ -257,11 +261,6 @@ struct SigningLogSheet: View {
         }
         .onGround()
     }
-}
-
-private extension AnyTransition {
-    /// What was said goes before the next is there: two lines of words never lie over each other.
-    static let handover = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.24).delay(0.13)), removal: .opacity.animation(.easeOut(duration: 0.12)))
 }
 
 /// The instrument comes up out of the page as the sheet opens.

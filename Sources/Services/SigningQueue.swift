@@ -116,6 +116,12 @@ final class SigningQueue: ObservableObject {
 
     var hasWork: Bool { !tasks.isEmpty }
 
+    /// Another app is signed first. A run that only just joined and starts at once doesn't wait for anything.
+    func waits(_ id: UUID) -> Bool {
+        guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .queued else { return false }
+        return tasks.contains { $0.status == .running } || tasks[..<index].contains { $0.status == .queued }
+    }
+
     func watch(_ id: UUID) { watched.insert(id) }
     func unwatch(_ id: UUID) {
         watched.remove(id)

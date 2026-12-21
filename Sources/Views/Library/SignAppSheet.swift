@@ -115,9 +115,9 @@ private struct SignAppForm: View {
     var body: some View {
         ZStack {
             if let run {
-                SigningLogSheet(taskID: run).transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.94)))
+                SigningLogSheet(taskID: run).transition(autoStart ? .identity : .handover.combined(with: .scale(scale: reduceMotion ? 1 : 0.94)))
             } else {
-                review.transition(.opacity)
+                review.transition(autoStart ? .identity : .handover)
             }
         }
         .prismSheetSurface()

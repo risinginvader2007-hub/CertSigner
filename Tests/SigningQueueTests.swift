@@ -251,6 +251,24 @@ final class SigningQueueTests: XCTestCase {
         XCTAssertNotEqual(fixture.signedApps.apps.first?.id, signed.id)
     }
 
+    /// Regression: a run with nothing before it said for a moment that it waits its turn.
+    func testOnlyARunBehindAnotherOneWaits() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.cleanup() }
+        let first = fixture.enqueue()
+        XCTAssertFalse(fixture.queue.waits(first.id), "nothing is before it")
+        await fixture.queue.process()
+        XCTAssertFalse(fixture.queue.waits(first.id), "it is over")
+        let signed = try XCTUnwrap(fixture.signedApps.apps.first)
+        let again = fixture.queue.enqueueResign(signed, certificateID: fixture.selected)
+        let behind = fixture.enqueue()
+        XCTAssertNotEqual(behind.id, again.id)
+        XCTAssertFalse(fixture.queue.waits(again.id))
+        XCTAssertTrue(fixture.queue.waits(behind.id))
+        await fixture.queue.process()
+        XCTAssertFalse(fixture.queue.waits(behind.id))
+    }
+
     /// Regression: the second app to finish replaced the first one's install offer.
     func testEveryAppThatFinishesIsOfferedOnceInOrder() async throws {
         let fixture = try await makeFixture()
