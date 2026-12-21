@@ -70,14 +70,14 @@ struct AddSourceSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            // A stack of its own: at the root of the navigation a transition on a group is not used.
+            ZStack {
                 if let list {
-                    SourceImportList(draft: draft, run: list, onDone: finish)
+                    SourceImportList(draft: draft, run: list, onDone: finish).transition(.handover)
                 } else {
-                    SourceField(draft: draft, onAdded: finish)
+                    SourceField(draft: draft, onAdded: finish).transition(.handover)
                 }
             }
-            .transition(.handover)
             .navigationTitle(list == nil ? "Add Source" : "Add Sources")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
