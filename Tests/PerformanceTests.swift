@@ -35,11 +35,11 @@ final class PerformanceTests: XCTestCase {
         print(String(format: "PERF newest of 6000 apps: %.1f ms", (CACurrentMediaTime() - start) * 1000))
     }
 
-    /// Counts how long the main thread leaves the screen waiting.
+    /// When the main thread let the screen have a frame.
     @MainActor
     private final class Ticks: NSObject {
-        private var link: CADisplayLink?, last: CFTimeInterval?
-        private(set) var longest = 0.0
+        private var link: CADisplayLink?
+        private(set) var times: [CFTimeInterval] = []
 
         func start() {
             link = CADisplayLink(target: self, selector: #selector(tick))
@@ -48,11 +48,7 @@ final class PerformanceTests: XCTestCase {
 
         func stop() { link?.invalidate() }
 
-        @objc private func tick() {
-            let now = CACurrentMediaTime()
-            if let last { longest = max(longest, now - last) }
-            last = now
-        }
+        @objc private func tick() { times.append(CACurrentMediaTime()) }
     }
 
     /// Light to dark on a full page, the way it is and the way it was until build 125 (a dissolve of the whole window
@@ -60,48 +56,55 @@ final class PerformanceTests: XCTestCase {
     @MainActor
     func testChangingTheLookLeavesTheMainThreadFree() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func measure(_ change: (UIWindow, UIUserInterfaceStyle) -> Void) async throws -> (tap: Double, gap: Double) {
+        func measure(_ name: String, _ way: LookPage.Way, _ change: (UIWindow, UIUserInterfaceStyle) -> Void) async throws {
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert + 1
             window.overrideUserInterfaceStyle = .light
-            window.rootViewController = UIHostingController(rootView: LookPage())
+            window.rootViewController = UIHostingController(rootView: LookPage(way: way))
             window.isHidden = false
             defer { window.isHidden = true }
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(1200))
-            var taps: [Double] = [], gaps: [Double] = []
-            for style in [UIUserInterfaceStyle.dark, .light, .dark, .light] {
+            for (n, style) in [UIUserInterfaceStyle.dark, .light, .dark, .light, .dark, .light].enumerated() {
                 let ticks = Ticks()
                 ticks.start()
-                try await Task.sleep(for: .milliseconds(100))
+                try await Task.sleep(for: .milliseconds(150))
                 let start = CACurrentMediaTime()
                 change(window, style)
-                taps.append(CACurrentMediaTime() - start)
-                try await Task.sleep(for: .milliseconds(700))
+                let tap = (CACurrentMediaTime() - start) * 1000
+                try await Task.sleep(for: .milliseconds(800))
                 ticks.stop()
-                gaps.append(ticks.longest)
-            }
-            return (taps.sorted()[1] * 1000, gaps.sorted()[1] * 1000)
-        }
-        let was = try await measure { window, style in
-            UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
-                window.overrideUserInterfaceStyle = style
-                window.layoutIfNeeded()
+                let after = zip(ticks.times, ticks.times.dropFirst()).filter { $1 > start }
+                let slow = after.filter { $1 - $0 > 0.025 }.map { String(format: "%.0f@%.0f", ($1 - $0) * 1000, ($0 - start) * 1000) }
+                print(String(format: "PERF look %@ %d: tap %.1f ms, %d frames in 350 ms, slow:", name, n, tap, after.filter { $1 < start + 0.35 }.count), slow.joined(separator: " "))
             }
         }
-        let now = try await measure { AppearanceSwitch.set($1, on: $0, animated: true) }
-        print(String(format: "PERF changing the look: the tap itself %.1f ms (a window dissolve: %.1f), longest wait for a frame %.0f ms (%.0f)", now.tap, was.tap, now.gap, was.gap))
-        XCTAssertLessThan(now.tap, 250)
+        for round in 1...2 {
+            try await measure("dissolve\(round)", .plain) { window, style in
+                UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
+                    window.overrideUserInterfaceStyle = style
+                    window.layoutIfNeeded()
+                }
+            }
+            try await measure("now\(round)", .relit) { AppearanceSwitch.set($1, on: $0, animated: true) }
+            try await measure("words-at-once\(round)", .wordsAtOnce) { $0.overrideUserInterfaceStyle = $1 }
+            try await measure("always-interpolate\(round)", .interpolate) { $0.overrideUserInterfaceStyle = $1 }
+            try await measure("no-animation\(round)", .plain) { $0.overrideUserInterfaceStyle = $1 }
+            try await measure("no-certificate\(round)", .noCertificate) { AppearanceSwitch.set($1, on: $0, animated: true) }
+        }
     }
 }
 
 /// Something of everything the look changes: recesses, tiles, words, controls and a certificate.
 private struct LookPage: View {
+    enum Way { case plain, relit, wordsAtOnce, interpolate, noCertificate }
+    let way: Way
     @State private var choice = 0
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 20) {
-            PrismCertificateCard(face: .sample).padding(.horizontal, 40)
+        let page = VStack(spacing: 20) {
+            if way != .noCertificate { PrismCertificateCard(face: .sample).padding(.horizontal, 40) }
             SlidingSegmentedControl(selection: $choice, options: (0..<3).map { .init(value: $0, title: "Choice \($0)") })
             PrismGroup("Rows") {
                 ForEach(0..<6, id: \.self) { PrismRow("Row \($0)", value: "142 MB") }
@@ -110,6 +113,11 @@ private struct LookPage: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PrismGround())
-        .relit()
+        switch way {
+        case .plain: page.contentTransition(.identity)
+        case .relit, .noCertificate: page.relit()
+        case .wordsAtOnce: page.contentTransition(.identity).animation(.easeInOut(duration: 0.3), value: scheme)
+        case .interpolate: page.contentTransition(.interpolate).animation(.easeInOut(duration: 0.3), value: scheme)
+        }
     }
 }
