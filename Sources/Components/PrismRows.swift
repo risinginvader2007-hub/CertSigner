@@ -485,7 +485,7 @@ struct PrismFacts: View {
 }
 
 /// A number in lines, what it counts at its foot, and what it is part of at the far end. With a detail
-/// the words stand beside it instead, two lines of them.
+/// the words stand beside it instead, two lines of them, and the number is a name (a build), not a count.
 struct PrismReadout: View {
     let figure: String
     var unit: String?
@@ -501,7 +501,7 @@ struct PrismReadout: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
                                                   : AnyLayout(HStackLayout(alignment: detail == nil ? .bottom : .center, spacing: detail == nil ? Space.x2 : 14))
         layout {
-            LineFigure(figure, unit: unit, height: height, color: color).layoutPriority(1)
+            LineFigure(figure, unit: unit, height: height, color: color, isFixed: detail != nil).layoutPriority(1)
             if let detail {
                 VStack(alignment: .leading, spacing: Space.hair) {
                     Text(title).prismText(.row).foregroundStyle(color)

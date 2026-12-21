@@ -70,6 +70,11 @@ jobs:
 
   sign-multi-extension-app:
     if: ${{ !inputs.icon_bundles && !inputs.check }}
+    # Everything = three machines at once, each with its own simulator; chosen tests share one.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.only && '["chosen"]' || '["tests", "screens", "taps"]') }}
     runs-on: ${{ inputs.ios == '27' && 'xcode-27' || 'macos-latest' }}
     # The steps' own limits are shorter and leave time to keep the logs; this one is the last resort.
     timeout-minutes: 90
@@ -159,7 +164,7 @@ jobs:
         run: xcrun simctl bootstatus "$UDID" -b
       # Two runs of the same build, so a screen that can't be drawn never hides a failing signing test.
       - name: Tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (matrix.part == 'tests' || matrix.part == 'chosen') }}
         timeout-minutes: 35
         env:
           RESULTS: ${{ runner.temp }}/results
@@ -175,7 +180,7 @@ jobs:
           fi
           bash .github/scripts/run-tests.sh tests "$UDID" 420 "${pick[@]}"
       - name: Screens
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (matrix.part == 'screens' || matrix.part == 'chosen') }}
         timeout-minutes: 30
         env:
           RESULTS: ${{ runner.temp }}/results
@@ -193,7 +198,7 @@ jobs:
           bash .github/scripts/run-tests.sh screens "$UDID" 420 "${pick[@]}"
       # The app as people use it, filmed: certificates, the stack on Home, and every way of signing.
       - name: Taps
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (matrix.part == 'taps' || matrix.part == 'chosen') }}
         timeout-minutes: 30
         env:
           RESULTS: ${{ runner.temp }}/results
@@ -221,7 +226,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
-          name: prism-screenshots
+          name: prism-screenshots-${{ matrix.part }}
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: ignore
       - name: Keep the logs
@@ -229,7 +234,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
-          name: test-logs
+          name: test-logs-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/results
             !${{ runner.temp }}/results/**/*.xcresult/**
@@ -240,11 +245,11 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
-          name: test-xcresult
+          name: test-xcresult-${{ matrix.part }}
           path: ${{ runner.temp }}/results/**/*.xcresult
           if-no-files-found: ignore
       - name: Inspect the signed IPA (Compatibility)
-        if: ${{ !inputs.only }}
+        if: ${{ matrix.part == 'tests' }}
         run: |
           set -e
           F="$RUNNER_TEMP/fixtures"
@@ -265,7 +270,7 @@ jobs:
           done
           echo "=== embedded profiles ==="; find Payload -name embedded.mobileprovision
       - name: Inspect the signed release IPA (updater path, Strict and Compatibility)
-        if: ${{ !inputs.only }}
+        if: ${{ matrix.part == 'tests' }}
         run: |
           set -e
           F="$RUNNER_TEMP/fixtures"
@@ -284,7 +289,7 @@ jobs:
             done
           done
       - name: Signing logs (always)
-        if: ${{ always() && !inputs.only }}
+        if: ${{ always() && matrix.part == 'tests' }}
         run: |
           echo "=== Compatibility log ==="; cat "$RUNNER_TEMP/fixtures/compat.ipa.log" || true
           echo; echo "=== Strict log (expected to stop at the mismatch) ==="; cat "$RUNNER_TEMP/fixtures/strict.ipa.log" || true

@@ -208,8 +208,11 @@ struct LineFigure: View {
     var color: Color = Prism.ink
     var alignment: HorizontalAlignment = .leading
     var pitch: CGFloat = 1 / 9.5
+    /// A number that never changes while it is shown needs no equal cells: its digits stand evenly.
+    var isFixed = false
 
-    init(_ value: String, unit: String? = nil, height: CGFloat = 46, color: Color = Prism.ink, alignment: HorizontalAlignment = .leading) {
+    init(_ value: String, unit: String? = nil, height: CGFloat = 46, color: Color = Prism.ink, alignment: HorizontalAlignment = .leading, isFixed: Bool = false) {
+        self.isFixed = isFixed
         self.value = value
         self.unit = unit
         self.height = height
@@ -226,7 +229,7 @@ struct LineFigure: View {
     @ScaledMetric(relativeTo: .largeTitle) private var textScale: CGFloat = 1
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private func columns(_ text: String) -> [LineGlyphs.Column] { LineGlyphs.figure(text, pitch: pitch) }
+    private func columns(_ text: String) -> [LineGlyphs.Column] { isFixed ? LineGlyphs.columns(text, pitch: pitch) : LineGlyphs.figure(text, pitch: pitch) }
 
     var body: some View {
         let settled = columns(value), height = height * min(1.35, max(0.9, textScale)), step = height * pitch
