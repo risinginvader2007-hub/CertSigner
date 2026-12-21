@@ -191,6 +191,50 @@ final class PrismOpticsTests: XCTestCase {
         }
     }
 
+    private final class Feed: ObservableObject { @Published var state = InstrumentState() }
+
+    private struct Fed: View {
+        @ObservedObject var feed: Feed
+        var body: some View { SigningInstrument(state: feed.state, icon: nil, name: "Tidepool", size: 316).background(Color.black) }
+    }
+
+    /// Regression: a small app is signed in a moment and its news come several to a frame. The last of them, that the
+    /// app is saved, was the one that got lost: four open parts, a dark last mark, no light and no sign.
+    func testNewsFasterThanTheScreenStillEndsInTheClosedRing() async throws {
+        let size = CGSize(width: 316, height: 316)
+        for end in [InstrumentState.finished, .stopped(at: .packaging, share: 0.5)] {
+            let feed = Feed(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+            window.windowLevel = .alert + 1
+            window.overrideUserInterfaceStyle = .dark
+            let host = UIHostingController(rootView: Fed(feed: feed).ignoresSafeArea())
+            host.safeAreaRegions = []
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            for step in 0..<400 {
+                feed.state = InstrumentState(phase: .running, share: min(0.99, Double(step) / 400), activity: step)
+                if step % 7 == 0 { await Task.yield() }
+                if step % 50 == 0 { window.layoutIfNeeded() }
+            }
+            feed.state = end
+            try await Task.sleep(for: .milliseconds(2200))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3; format.opaque = false; format.preferredRange = .standard
+            let seen = try pixels(UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                _ = window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+            })
+            // Opened on a run that is over, it stands finished.
+            let expected = try pixels(try await snapshot(Fed(feed: feed), size: size, style: .dark))
+            let far = zip(seen, expected).filter { abs(Int($0) - Int($1)) > 40 }.count
+            print("INSTRUMENT after a rush, \(end.phase): \(far) of \(seen.count) values are elsewhere")
+            XCTAssertLessThan(far, 300, "\(end.phase): it ends as if it had been watched all along")
+        }
+    }
+
     func testTheReflectionIsTheSameThroughoutARun() {
         let light = Accent(.aurora)
         let a = InstrumentOptics(state: InstrumentState(phase: .running, share: 0.2), darkness: 1, accent: light, isReflection: true)

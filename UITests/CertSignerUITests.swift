@@ -265,6 +265,30 @@ final class CertSignerUITests: AppTaps {
         assertSigns("quick-sign")
     }
 
+    /// Signed before anyone can look: the green sign of the end is there all the same, in both looks.
+    func testAnInstantRunEndsLikeAnyOther() {
+        for dark in [false, true] {
+            launch(pace: 0.02, dark: dark)
+            button("Quick Sign", beginning: true).tap()
+            wait("it ends", 40) { self.app.buttons["Share IPA"].firstMatch.exists }
+            settle(2.5)
+            save("Instant-\(dark ? "dark" : "light")")
+            XCTAssertGreaterThan(greenPoints(), 150, dark ? "dark" : "light")
+        }
+    }
+
+    /// Points of the screen that are plainly green.
+    private func greenPoints() -> Int {
+        guard let picture = XCUIScreen.main.screenshot().image.cgImage else { return 0 }
+        let width = picture.width / 3, height = picture.height / 3
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return stride(from: 0, to: bytes.count, by: 4).filter { Int(bytes[$0 + 1]) - Int(bytes[$0]) > 60 && Int(bytes[$0 + 1]) - Int(bytes[$0 + 2]) > 30 }.count
+    }
+
     func testReSigningShowsTheSigningScreenFromEveryPlace() {
         launch()
         button("Re-sign", beginning: true).tap()
