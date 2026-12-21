@@ -286,7 +286,12 @@ final class CertSignerUITests: AppTaps {
             CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
-        return stride(from: 0, to: bytes.count, by: 4).filter { Int(bytes[$0 + 1]) - Int(bytes[$0]) > 60 && Int(bytes[$0 + 1]) - Int(bytes[$0 + 2]) > 30 }.count
+        var count = 0
+        for at in stride(from: 0, to: bytes.count, by: 4) {
+            let red = Int(bytes[at]), green = Int(bytes[at + 1]), blue = Int(bytes[at + 2])
+            if green - red > 60, green - blue > 30 { count += 1 }
+        }
+        return count
     }
 
     func testReSigningShowsTheSigningScreenFromEveryPlace() {
