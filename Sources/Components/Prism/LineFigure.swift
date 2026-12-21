@@ -19,8 +19,14 @@ enum LineGlyphs {
     /// The height digits are read at.
     private static let sample = 240
 
-    /// `text` as one word, trimmed to its ink.
+    /// `text` as one word, trimmed to its ink. Each character is read by itself and stands one line's width
+    /// from the next, so the same digit is always the same lines.
     static func columns(_ text: String, pitch: CGFloat) -> [Column] {
+        guard text.count > 1 else { return character(text, pitch: pitch) }
+        return Array(text.map { character(String($0), pitch: pitch) }.joined(separator: [[]]))
+    }
+
+    private static func character(_ text: String, pitch: CGFloat) -> [Column] {
         let key = Key(text: text, pitch: pitch)
         if let known = cache[key] { return known }
         if cache.count > 400 { cache.removeAll() }

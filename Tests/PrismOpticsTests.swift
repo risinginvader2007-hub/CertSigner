@@ -156,6 +156,9 @@ final class PrismOpticsTests: XCTestCase {
     }
 
     func testADigitThatStaysDoesntMove() {
+        let twice = LineGlyphs.columns("212", pitch: CrystalFigures.pitch), two = LineGlyphs.columns("2", pitch: CrystalFigures.pitch)
+        XCTAssertEqual(Array(twice.prefix(two.count)), two, "the same digit is the same lines")
+        XCTAssertEqual(Array(twice.suffix(two.count)), two)
         for pitch in [0.1, 0.11, 0.12, 0.13] {
             let zero = LineGlyphs.columns("0", pitch: pitch)
             for (left, right) in zip(zero, zero.reversed()) {
