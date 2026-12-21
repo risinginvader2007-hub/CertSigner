@@ -147,7 +147,9 @@ final class PrismOpticsTests: XCTestCase {
         var seen: [String: [UInt8]] = [:]
         for (name, optics) in shows {
             // On the same page, so only the instrument can differ.
-            let view = optics.frame(width: CGFloat(side), height: CGFloat(side)).background(Color.black)
+            var glass = optics
+            glass.isReflection = true
+            let view = ZStack { optics; glass }.frame(width: CGFloat(side), height: CGFloat(side)).background(Color.black)
             seen[name] = try pixels(try await snapshot(view, size: CGSize(width: side, height: side), style: .dark))
         }
         let wide = side * 3
@@ -184,7 +186,8 @@ final class PrismOpticsTests: XCTestCase {
                 }
             }
             print("INSTRUMENT \(show): \(Double(sum) / Double(count)) of 255 between the rooms")
-            XCTAssertLessThan(Double(sum) / Double(count), 10, "\(show): the dial and the marks are the same in both rooms")
+            XCTAssertLessThan(Double(sum) / Double(count), 12, "\(show): the dial and the marks are the same in both rooms")
+            XCTAssertGreaterThan(Double(sum) / Double(count), 0.5, "\(show): and the glass still shows which room it is in")
         }
     }
 

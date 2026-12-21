@@ -173,6 +173,22 @@ The theme notes above describe builds 67–118. From 2.0:
 - **Cloudflare deploy was done from the owner's PC with `wrangler login` OAuth.** Browser automation
   was blocked by Turnstile; no API token was created, so CI can't redeploy the Worker.
 
+- **A look is changed by animating the colours, not by dissolving the window** (2026-12-21, from recordings of build
+  125 on the owner's iPhone). `UIView.transition(.transitionCrossDissolve)` on the window lays a picture of the old
+  screen over the live one. The selection was still moving below it, so it was there twice, and what is drawn by
+  Metal (every recess with an inner shadow, the crystal) kept the old look until the dissolve had ended, then jumped.
+  Now the window has the new style at once and each page's colours go over in one SwiftUI animation (`relit`); only
+  the navigation and tab bars dissolve, each by itself.
+  - Rejected: `UIView.animate` around the style change (on the iOS 27 simulator three switches of four, and with
+    SwiftUI's own curve all four, showed nothing between the old colours and the new), a longer dissolve, a delay
+    before the thumb moves.
+  - `AppearanceTaps` watches it on the screen's own pixels, ten times slower. It fails on the window dissolve.
+- **The signing instrument is one dark object in both looks** (2026-12-21, the owner's choice). The light look had
+  engraved dark marks on a pale dial. The dial, the marks and the lights are now the same; only the rim, the glass
+  and the shadow around it take the room (`kInstrumentLightRoom`).
+- **Progress is said once per percent of the step, not of the run** (2026-12-21). Packaging is 15% of a run, so it
+  went forward in jumps of 7%. Nothing is estimated: `ProgressThrottle` passes on what was measured, more often.
+
 ## Pitfalls (don't repeat)
 - **No SwiftUI drag gestures across controls inside a scrolling form** (Settings stuck-scroll
   report, 2026-11-28): `.gesture(DragGesture(minimumDistance: 0))` claims the touch before the form

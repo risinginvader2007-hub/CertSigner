@@ -184,14 +184,16 @@ on mismatch (the original behaviour).
 ## 5. Theme, light and covers
 
 - `ThemeStore` publishes the accent once, inside one animation; nothing publishes per frame.
-- `AppearanceSwitch`: System / Light / Dark sets `overrideUserInterfaceStyle` on every window inside one
-  UIKit cross dissolve (0.30 s). The latest choice wins. `AppearanceAnchor` sets a new window's style
+- `AppearanceSwitch`: System / Light / Dark sets `overrideUserInterfaceStyle` on every window at once. The
+  colours of each page and sheet go over in one SwiftUI animation (`relit`, 0.30 s), only while a choice made in
+  the app is taking effect; the system's bars dissolve by themselves. Nothing is laid over the window and the
+  latest choice carries on from the colours on screen. `AppearanceAnchor` sets a new window's style
   before its first frame.
 - `PrismLight` holds where the light stands for one certificate. `TiltSource` owns the app's only
   `CMMotionManager` and feeds every live certificate: 120 Hz while the phone moves, 15 Hz once the
   phone and all lights have been still for 1.5 s, off when none is live (`PrismLiveliness`).
 - `PrismOptics` is drawn only when its picture changes: the lit share is rounded to the states its
-  52 marks can show (60 on the instrument), and the view is compared before drawing. Each redraw emits the "Optics redraw"
+  52 marks can show (on the instrument 60, with twelve steps from one to the next), and the view is compared before drawing. Each redraw emits the "Optics redraw"
   signpost.
 - `LibraryTimeline` works out groups, scale and places once for its apps; a finger only picks from them.
 - Pictures from sources (`RemoteImageCache`): at most 12 MB, counted as the bytes arrive; rows

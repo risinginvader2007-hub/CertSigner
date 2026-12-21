@@ -5,8 +5,14 @@ import XCTest
 /// times slower meanwhile, and what is judged are the pixels of the screen itself: on a phone the tracks of the
 /// controls kept the old look until the page had long changed, then jumped, and the thumb was there twice.
 extension CertSignerUITests {
-    func testChangingTheLookIsOneMovement() { followTheLook() }
-    func testLookTrial3() { extra = ["CS_LOOK": "3"]; followTheLook(judged: false, name: "t3") }
+    func testChangingTheLookIsOneMovement() {
+        followTheLook([("Light", "Dark"), ("Dark", "System"), ("System", "Dark"), ("Dark", "Light")])
+    }
+
+    /// The same with the blended accents open: another thumb, another track, a taller page.
+    func testChangingTheLookIsOneMovementWithBlendedAccents() {
+        followTheLook([("Light", "Dark"), ("Dark", "Light")], blended: true)
+    }
 
     /// Turned round half way: it goes back from where it is.
     func testTheLookCanChangeItsMind() {
@@ -41,13 +47,18 @@ extension CertSignerUITests {
         settle(1.5)
     }
 
-    func followTheLook(judged: Bool = true, name: String = "look") {
+    func followTheLook(_ ways: [(String, String)], blended: Bool = false) {
+        let name = blended ? "blended" : "solid"
         continueAfterFailure = true
         launch()
         openAppearance()
+        if blended {
+            button("Blended", beginning: true).tap()
+            settle(1.5)
+        }
         slowly {
             let tracks = Tracks(self)
-            for (from, to) in [("Light", "Dark"), ("Dark", "System"), ("System", "Dark"), ("Dark", "Light")] {
+            for (from, to) in ways {
                 guard let start = Pixels(XCUIScreen.main.screenshot()) else { return XCTFail("no picture") }
                 tracks.places[to]?.tap()
                 let seen = watch(5), way = "\(from) to \(to)", track = tracks.edge(from, to)
@@ -66,7 +77,6 @@ extension CertSignerUITests {
                     let thumbs = picture.runs(tracks)
                     print("LOOK \(name) \(way) \(n): page \(String(format: "%.2f", page)) theme \(String(format: "%.2f", one)) accent \(String(format: "%.2f", two)) thumbs \(thumbs.map { "\(Int($0.width))@\(Int($0.x))\($0.isEven ? "" : "!")" })")
                     if page > 0.08, page < 0.92 { between += 1 }
-                    guard judged else { continue }
                     for (name, track) in [("theme", one), ("accent", two)] {
                         XCTAssertGreaterThan(track, min(before, page) - 0.12, "\(way), picture \(n): the \(name)'s track keeps up with the page")
                         XCTAssertLessThan(track, page + 0.15, "\(way), picture \(n): the \(name)'s track isn't ahead of the page")
@@ -76,7 +86,6 @@ extension CertSignerUITests {
                     XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")
                     before = page
                 }
-                guard judged else { continue }
                 XCTAssertGreaterThan(between, 2, "\(way): it was seen on its way, or this proves nothing")
                 let rest = end.gray(tracks.ground)
                 XCTAssertTrue(to == "Dark" ? rest < 30 : rest > 200, "\(way): it ends in the new look")

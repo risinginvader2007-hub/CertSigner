@@ -80,9 +80,6 @@ final class AppearanceSwitch {
     }
 
     private static func dissolve(_ bar: UIView, to style: UIUserInterfaceStyle) {
-        #if DEBUG
-        guard ProcessInfo.processInfo.environment["CS_LOOK"] != "3" else { return }
-        #endif
         UIView.transition(with: bar, duration: duration, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
             bar.overrideUserInterfaceStyle = style
             bar.layoutIfNeeded()

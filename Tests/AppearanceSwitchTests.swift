@@ -147,10 +147,10 @@ final class AppearanceSwitchTests: XCTestCase {
         return (window, navigation)
     }
 
-    /// Light to dark and back with a sheet open, while signing and in the middle of a push. The flash
+    /// Light to dark and back with a sheet or the keyboard open, while signing and in the middle of a push. The flash
     /// came from a picture laid over the change, so nothing may be added to the window, and it has to
-    /// end as if it had always been that way (no veil). The frames in between are the system's own
-    /// dissolve; they were judged on a screen recording.
+    /// end as if it had always been that way (no veil). The frames in between are judged on the screen's
+    /// own pixels, in `AppearanceTaps`.
     func testTheAppearanceChangesCleanlyWhateverIsOnScreen() async throws {
         for setting in Setting.allCases {
             for (from, to) in [(UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark), (.dark, .light)] {

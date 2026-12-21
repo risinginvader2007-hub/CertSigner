@@ -104,7 +104,8 @@ be interrupted. Nothing moves for decoration.
 - A card behind is drawn out of the stack, the others close up, and it is laid in front. The front one opens
   where it lies and its page appears under it.
 - A finger on the timeline chooses; the page under it stays where it is. Numbers become each other line by line.
-- The instrument lights mark by mark. When the app is saved its four parts join and one light goes round once.
+- The instrument is one dark object in light and dark: dial, marks and lights are the same, only its rim, its
+  glass and its shadow take the room. It lights mark by mark. When the app is saved its four parts join and one light goes round once.
 - Haptics come from committed events, once: a choice that changed, a signed app, a failure.
 
 ## Performance
