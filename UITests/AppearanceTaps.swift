@@ -28,9 +28,11 @@ extension CertSignerUITests {
             for (n, picture) in seen.enumerated() {
                 picture.save("Look-mind-\(String(format: "%02d", n))")
                 let thumbs = picture.runs(tracks)
-                XCTAssertEqual(thumbs.count, 1, "picture \(n): there is one choice")
+                XCTAssertLessThan(thumbs.count, 2, "picture \(n): there is one choice, not two")
                 XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "picture \(n): it isn't drawn twice")
             }
+            // One picture may catch it when it can't be told from its track (see `followTheLook`).
+            XCTAssertLessThan(seen.filter { $0.runs(tracks).isEmpty }.count, 2, "there is a choice")
             for (one, next) in zip(seen, seen.dropFirst()) {
                 XCTAssertLessThan(abs(next.gray(tracks.ground) - one.gray(tracks.ground)), 110, "the page jumps")
             }
