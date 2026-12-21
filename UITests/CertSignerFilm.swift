@@ -80,6 +80,36 @@ final class CertSignerFilm: AppTaps {
         settle(6)
     }
 
+    /// Words and keys that others take the place of: one leaves before the next comes, everywhere.
+    func testWordsTakeTurns() {
+        launch(certificates: 1)
+        app.tabBars.buttons["Sources"].tap()
+        settle(4)
+        button("Add Source").tap()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Source address'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText("https://lost.example.org/apps.json")
+        app.buttons.matching(NSPredicate(format: "label == 'Add Source'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        wait("it closes", 40) { !field.exists }
+        settle(6)
+        button("More").tap()
+        button("Refresh All").tap()
+        wait("one can't be refreshed", 40) { self.app.buttons["Retry"].firstMatch.exists }
+        settle(8)
+        app.tabBars.buttons["Settings"].tap()
+        settle(8)
+        button("Strict").tap()
+        settle(6)
+        app.tabBars.buttons["Home"].tap()
+        settle(4)
+        front.tap()
+        settle(8)
+        scrollTo("Remove Certificate").tap()
+        app.alerts.buttons["Remove"].firstMatch.tap()
+        settle(12)
+    }
+
     func testSeveralSources() {
         launch()
         app.tabBars.buttons["Sources"].tap()

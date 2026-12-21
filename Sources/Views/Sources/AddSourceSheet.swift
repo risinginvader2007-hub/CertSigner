@@ -370,7 +370,6 @@ private struct SourceImportList: View {
                 .prismText(.name)
                 .monospacedDigit()
                 .foregroundStyle(Prism.ink)
-                .contentTransition(.opacity)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
             // Breaks between facts, never inside one.
@@ -620,7 +619,7 @@ private struct ImportRow: View {
                 .accessibilityLabel(spoken)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(isOpen ? "Hides its address" : "Shows its address")
-                control
+                Group { control }.transition(.handover)
             }
             .padding(.vertical, 10)
             .frame(minHeight: 66)

@@ -141,14 +141,14 @@ struct HomeView: View {
             } actions: {
                 menu(for: $0)
             }
-            .transition(.opacity)
+            .transition(.handover)
         } else {
             CertificateSlot("No certificate yet", message: "Add a .p12 and its provisioning profile to sign apps.") {
                 Button { importer.showCertificateImport = true } label: { Label("Add Certificate", systemImage: "plus") }
                     .buttonStyle(.app(.primary, size: .medium))
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .transition(.opacity)
+            .transition(.handover)
         }
     }
 

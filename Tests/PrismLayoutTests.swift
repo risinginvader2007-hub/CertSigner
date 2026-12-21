@@ -60,6 +60,15 @@ final class PrismLayoutTests: XCTestCase {
         XCTAssertEqual([over.end, over.today], [0.25, 1], "a life that is over ends before today")
     }
 
+    /// Regression: the row grew by a line when the sizes came, and everything under it in Settings moved.
+    func testMeasuringTheStorageMovesNothing() {
+        let entry = StorageEntry(category: .signed, key: "1", name: "Tidepool", date: nil, urls: [], bytes: 27_000_000)
+        let report = StorageReport(entries: [.signed: [entry]], calculatedAt: Date())
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            XCTAssertEqual(height(StorageRow(report: nil).dynamicTypeSize(size), offered: 900), height(StorageRow(report: report).dynamicTypeSize(size), offered: 900), accuracy: 0.5)
+        }
+    }
+
     /// Regression: "Version 5.41.7, 290.6\u{2026}, 39 versions" was cut in the middle of its figures.
     func testWhatASourceSaysAboutAnAppGetsShorterInsteadOfCut() {
         XCTAssertEqual(SourceAppRow.details(lead: nil, version: "5.41.7", size: "290.6 MB", versions: 39),

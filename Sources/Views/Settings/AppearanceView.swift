@@ -276,8 +276,7 @@ struct AccentPicker: View {
                     ForEach(visible) { chip($0) }
                     if group == .blended { addButton }
                 }
-                .id(group)
-                .transition(.opacity)
+                .handsOver(group)
                 preview
             }
             .padding(.vertical, Space.x4)

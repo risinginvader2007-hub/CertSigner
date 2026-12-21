@@ -225,11 +225,11 @@ struct RepositoryRow: View {
             SourceGlyph(url: repo.iconURL, name: repo.name)
         } trailing: {
             if refreshing {
-                PrismSpinner().accessibilityLabel("Refreshing").transition(.opacity)
+                PrismSpinner().accessibilityLabel("Refreshing").transition(.handover)
             } else if showsError, let onRetry {
-                Button("Retry", action: onRetry).buttonStyle(.app(.secondary, size: .compact)).transition(.opacity)
+                Button("Retry", action: onRetry).buttonStyle(.app(.secondary, size: .compact)).transition(.handover)
             } else {
-                PrismChevron()
+                PrismChevron().transition(.handover)
             }
         }
         .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: refreshing)

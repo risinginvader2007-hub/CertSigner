@@ -367,7 +367,7 @@ private struct SignedWords: View {
                     Text(days == 1 ? "day" : "days").prismText(.row).foregroundStyle(Prism.ink2).accessibilityHidden(true)
                 }
                 Text(installFollows ? "Signed. iOS will ask to install it." : "Opens until \(end.longDate)")
-                    .prismText(.detail).foregroundStyle(Prism.ink2).contentTransition(.opacity)
+                    .prismText(.detail).foregroundStyle(Prism.ink2).handsOver(installFollows)
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore)

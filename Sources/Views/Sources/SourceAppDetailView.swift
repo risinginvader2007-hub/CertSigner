@@ -71,7 +71,7 @@ struct SourceAppDetailView: View {
                     keys(app, repo: repo)
                 }
             }
-            .transition(.opacity)
+            .transition(.handover)
             .padding(.top, 14)
             if let mine = signedApps.apps.filter({ !app.bundleID.isEmpty && $0.bundleID == app.bundleID }).max(by: { $0.signedAt < $1.signedAt }) {
                 have(mine, of: app).padding(.top, 18)

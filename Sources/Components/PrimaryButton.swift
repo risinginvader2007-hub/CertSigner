@@ -319,13 +319,16 @@ struct PrimaryButton: View {
             if playsActivationHaptic { Haptics.impact(.medium) }
             action()
         } label: {
-            if isLoading {
-                Label { Text(title) } icon: { ProgressView().controlSize(.small).tint(kind == .primary ? Prism.onSolid : Prism.ink) }
-            } else if let systemImage {
-                Label(title, systemImage: systemImage)
-            } else {
-                Text(title)
+            Group {
+                if isLoading {
+                    Label { Text(title) } icon: { ProgressView().controlSize(.small).tint(kind == .primary ? Prism.onSolid : Prism.ink) }
+                } else if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
             }
+            .transition(.handover)
         }
         .buttonStyle(AppButtonStyle(kind: kind, size: size, isLoading: isLoading))
         .disabled(isLoading)

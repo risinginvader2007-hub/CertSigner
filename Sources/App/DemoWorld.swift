@@ -205,6 +205,8 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
 
     private let lock = NSLock()
     private var stopped = false
+    private static let lost = NSLock()
+    nonisolated(unsafe) private static var wasFound = false
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -223,6 +225,8 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
             }
             switch name {
             case "gone": answer(404, "")
+            // There when it is added, gone when it is refreshed.
+            case "lost" where Self.lost.withLock({ defer { Self.wasFound = true }; return Self.wasFound }): answer(404, "")
             case "page": answer(200, "<html>Not a list of apps</html>")
             default:
                 let apps = (1...4).map { #"{"name":"\#(name.capitalized) \#($0)","bundleIdentifier":"org.example.\#(name).\#($0)","version":"1.\#($0)","downloadURL":"https://example.org/\#(name)\#($0).ipa"}"# }

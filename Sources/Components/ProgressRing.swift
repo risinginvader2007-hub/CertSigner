@@ -135,7 +135,6 @@ struct PrismSteps: View {
                         .fontWeight(.medium)
                         .monospacedDigit()
                         .foregroundStyle(index == current ? Prism.ink : Prism.ink2)
-                        .contentTransition(.opacity)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 12)

@@ -240,7 +240,7 @@ struct PrismScreenTitle: View {
             .prismText(.title)
             .foregroundStyle(Prism.ink)
             .minimumScaleFactor(0.7)
-            .contentTransition(.opacity)
+            .handsOver(title)
             .frame(minHeight: Prism.Metrics.minTarget, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)

@@ -107,7 +107,6 @@ struct GetButton: View {
                 .monospacedDigit()
                 .fixedSize()
                 .frame(minWidth: 36)
-                .contentTransition(.opacity)
         }
         .buttonStyle(.app(kind, size: size))
         .fixedSize(horizontal: size != .regular, vertical: true)
@@ -119,20 +118,22 @@ struct GetButton: View {
         .animation(PrismMotion.animation(.selection, reduceMotion: reduceMotion), value: download?.importing)
     }
 
-    @ViewBuilder
     private func label(_ download: RepoDownload?) -> some View {
-        if let download {
-            if download.importing {
-                Text("Adding")
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "stop.fill").imageScale(.small).foregroundStyle(Prism.ink2)
-                    if let progress = download.progress { Text("\(Int(progress * 100))%").transaction { $0.animation = nil } }
+        Group {
+            if let download {
+                if download.importing {
+                    Text("Adding")
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "stop.fill").imageScale(.small).foregroundStyle(Prism.ink2)
+                        if let progress = download.progress { Text("\(Int(progress * 100))%").transaction { $0.animation = nil } }
+                    }
                 }
+            } else {
+                if saysVersion { Label("Get \(build.version)", systemImage: "arrow.down.to.line") } else { Text("Get") }
             }
-        } else {
-            if saysVersion { Label("Get \(build.version)", systemImage: "arrow.down.to.line") } else { Text("Get") }
         }
+        .transition(.handover)
     }
 
     private func spoken(_ download: RepoDownload?) -> String {

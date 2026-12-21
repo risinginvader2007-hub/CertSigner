@@ -134,7 +134,7 @@ struct StorageView: View {
         let parts = model.report.map { StorageFigure($0.total) }
         return AdaptiveRow(spacing: Space.x2, alignment: .bottom) {
             LineFigure(parts?.number ?? "0", height: 64, color: parts == nil ? Prism.unlit : Prism.ink)
-            Text(parts.map { "\($0.unit) used" } ?? "Measuring").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).contentTransition(.opacity).onFoot()
+            Text(parts.map { "\($0.unit) used" } ?? "Measuring").prismText(.detail).fontWeight(.medium).foregroundStyle(Prism.ink2).handsOver(parts == nil).onFoot()
             Spacer(minLength: 0)
             if let free = model.report?.deviceAvailable {
                 Text("\(StorageService.format(free)) free").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2).onFoot()

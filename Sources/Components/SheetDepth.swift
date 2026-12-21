@@ -33,6 +33,7 @@ private struct SheetChrome: ViewModifier {
             .tint(accent.text)
             // A sheet takes no styles from the page it was opened on.
             .toggleStyle(PrismToggleStyle())
+            .contentTransition(.identity)
             .presentationDragIndicator(.visible)
             .onAppear { SheetDepth.shared.appeared() }
             .onDisappear { SheetDepth.shared.disappeared() }

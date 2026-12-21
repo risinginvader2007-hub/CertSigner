@@ -90,8 +90,8 @@ struct CertificateSlot<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(title).prismText(.row).foregroundStyle(tone).contentTransition(.opacity)
-            if let message { Text(message).prismText(.detail).foregroundStyle(Prism.ink2).contentTransition(.opacity) }
+            Text(title).prismText(.row).foregroundStyle(tone).handsOver(title)
+            if let message { Text(message).prismText(.detail).foregroundStyle(Prism.ink2).handsOver(message) }
             actions.padding(.top, Space.x2)
         }
         .multilineTextAlignment(.center)

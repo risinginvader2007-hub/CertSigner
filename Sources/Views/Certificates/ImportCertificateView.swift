@@ -100,14 +100,14 @@ struct ImportCertificateView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let preview {
                         PrismCertificateCard(face: preview).accessibilityElement(children: .ignore).accessibilityLabel(preview.spoken)
-                            .transition(.opacity)
+                            .transition(.handover)
                     } else {
                         CertificateSlot(slot.title, message: slot.message) {
                             Button("Choose File") { openPicker(p12 == nil ? .p12 : .profile) }
                                 .buttonStyle(.app(.primary, size: .medium))
                                 .fixedSize(horizontal: true, vertical: false)
                         }
-                        .transition(.opacity)
+                        .transition(.handover)
                     }
                     Text("Read from the files. Nothing is saved until you import.\(next)")
                         .prismText(.detail)

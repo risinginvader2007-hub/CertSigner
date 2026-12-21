@@ -71,7 +71,7 @@ struct InstallSheet: View {
                             PrismSteps(steps: steps, current: step, curve: step == 2 ? session.motion.curve : nil).id(session.motion.attempt)
                         }
                     }
-                    .transition(.opacity)
+                    .transition(.handover)
                     .padding(.top, Space.x6)
                     VStack(alignment: .leading, spacing: Space.x2) {
                         if failure == nil, !isStalled { Text(advice).prismText(.detail).foregroundStyle(Prism.ink2) }
@@ -200,7 +200,7 @@ struct InstallSheet: View {
             AppIconView(image: signedApps.icons[app.id], name: app.name, size: 72).saturation(failure == nil ? 1 : 0.35)
             VStack(alignment: .leading, spacing: Space.x1) {
                 Text(eyebrow).prismText(.detail).fontWeight(.semibold).foregroundStyle(failure != nil || isStalled ? Prism.signal : phase.isSuccess ? Prism.ok : Prism.ink2)
-                    .contentTransition(.opacity)
+                    .handsOver(eyebrow)
                 Text(app.name).prismText(.name).foregroundStyle(Prism.ink).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 Text("Version \(app.version) \u{00B7} \(app.bundleID)").prismText(.caption).foregroundStyle(Prism.ink2).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)

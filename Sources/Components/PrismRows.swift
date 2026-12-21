@@ -413,16 +413,19 @@ struct AppRow<Trailing: View>: View {
 
     @ViewBuilder
     private var subtitle: some View {
-        if details.isEmpty || typeSize.isAccessibilitySize {
-            line(detail)
-        } else {
-            ViewThatFits(in: .horizontal) {
+        Group {
+            if details.isEmpty || typeSize.isAccessibilitySize {
                 line(detail)
-                ForEach(details, id: \.self) { line(Text($0)) }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    line(detail)
+                    ForEach(details, id: \.self) { line(Text($0)) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(detail)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(detail)
         }
+        .transition(.handover)
     }
 
     private func line(_ text: Text) -> some View {

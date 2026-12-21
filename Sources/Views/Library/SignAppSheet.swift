@@ -284,7 +284,7 @@ private struct SignAppForm: View {
         PrismRows {
             VStack(alignment: .leading, spacing: 10) {
                 SlidingSegmentedControl(selection: $mode, options: SigningMode.allCases.map { .init(value: $0, title: $0.title) }, accessibilityTitle: "Signing mode")
-                Text(modeSentence).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                Text(modeSentence).prismText(.detail).foregroundStyle(Prism.ink2).fixedSize(horizontal: false, vertical: true).handsOver(modeSentence)
             }
             .padding(.top, 14)
             .padding(.bottom, Space.x3)

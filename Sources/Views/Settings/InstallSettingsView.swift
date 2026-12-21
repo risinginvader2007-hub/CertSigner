@@ -64,8 +64,7 @@ struct InstallSettingsView: View {
                     .prismText(.caption)
                     .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .id(method)
-                    .transition(.opacity)
+                    .handsOver(method)
             }
             .padding(.vertical, 14)
             if method != .localHTTPS {

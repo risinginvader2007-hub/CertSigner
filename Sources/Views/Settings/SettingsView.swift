@@ -133,8 +133,7 @@ struct SettingsView: View {
                     .prismText(.caption)
                     .foregroundStyle(Prism.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .id(signingMode)
-                    .transition(.opacity)
+                    .handsOver(signingMode)
             }
             .padding(.vertical, 14)
             toggle("Install after signing", $autoInstall)
@@ -184,30 +183,8 @@ struct SettingsView: View {
                 }
             }
             .buttonStyle(RowPressStyle())
-            NavigationLink { StorageView() } label: { storageRow }.buttonStyle(RowPressStyle())
+            NavigationLink { StorageView() } label: { StorageRow(report: storage.report) }.buttonStyle(RowPressStyle())
         }
-    }
-
-    private var storageRow: some View {
-        HStack(spacing: 14) {
-            PrismWell(systemImage: "internaldrive")
-            VStack(alignment: .leading, spacing: 9) {
-                HStack {
-                    Text("Storage").prismText(.row).foregroundStyle(Prism.ink)
-                    Spacer(minLength: Space.x3)
-                    Text(storage.report.map { StorageService.format($0.total) } ?? "").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
-                }
-                StorageBar(report: storage.report, height: 6)
-                if let report = storage.report {
-                    Text(StorageView.order.prefix(2).map { "\($0.title) \(StorageService.format(report.bytes($0)))" }.joined(separator: " \u{00B7} "))
-                        .prismText(.caption).monospacedDigit().foregroundStyle(Prism.ink2).lineLimit(2)
-                }
-            }
-            PrismChevron()
-        }
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
     private var logBytes: Int64 {
@@ -313,6 +290,36 @@ struct DeviceIDView: View {
             .padding(.top, Space.x3)
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+// MARK: - Storage
+
+/// How much CertSigner takes, on Settings.
+struct StorageRow: View {
+    let report: StorageReport?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            PrismWell(systemImage: "internaldrive")
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text("Storage").prismText(.row).foregroundStyle(Prism.ink)
+                    Spacer(minLength: Space.x3)
+                    Text(report.map { StorageService.format($0.total) } ?? "").prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2)
+                }
+                StorageBar(report: report, height: 6)
+                // Its room is there while it is measured, so nothing below moves when the sizes come.
+                Text(StorageView.order.prefix(2).map { kind in "\(kind.title) \(report.map { StorageService.format($0.bytes(kind)) } ?? "10 MB")" }.joined(separator: " \u{00B7} "))
+                    .prismText(.caption).monospacedDigit().foregroundStyle(Prism.ink2).lineLimit(2)
+                    .opacity(report == nil ? 0 : 1)
+                    .accessibilityHidden(report == nil)
+            }
+            PrismChevron()
+        }
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

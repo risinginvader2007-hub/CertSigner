@@ -36,41 +36,44 @@ struct SearchView: View {
         NavigationStack {
             PrismScreen("Search", style: .system) {
                 VStack(alignment: .leading, spacing: 26) {
-                    if trimmed.isEmpty && !recent.isEmpty {
-                        section("Signed last") {
-                            ForEach(recent) { app in
-                                appRow(app) { Text(app.signedAt.recentText()).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2) }
-                            }
-                        }
-                    } else if trimmed.isEmpty {
-                        PrismStatement("Find anything here", message: "Signed apps by name or bundle ID, certificates by name or team, and every app in your sources.")
-                            .padding(.top, Space.x6)
-                            .emptyStateEntrance()
-                    } else if apps.isEmpty && found.isEmpty && entries.isEmpty && sourceSearch.answeredQuery == trimmed {
-                        PrismStatement("Nothing found", message: "No app, certificate or source matches \u{201C}\(trimmed)\u{201D}.")
-                            .padding(.top, Space.x6)
-                    }
-                    if !apps.isEmpty {
-                        section("Signed apps", count: apps.count) {
-                            ForEach(apps) { app in appRow(app) { PrismChevron() } }
-                        }
-                    }
-                    if !found.isEmpty {
-                        section("Certificates", count: found.count) {
-                            ForEach(found) { certificate in
-                                NavigationLink { CertificateDetailView(certificateID: certificate.id) } label: {
-                                    CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone) { PrismChevron() }
+                    Group {
+                        if trimmed.isEmpty && !recent.isEmpty {
+                            section("Signed last") {
+                                ForEach(recent) { app in
+                                    appRow(app) { Text(app.signedAt.recentText()).prismText(.detail).monospacedDigit().foregroundStyle(Prism.ink2) }
                                 }
-                                .buttonStyle(RowPressStyle())
+                            }
+                        } else if trimmed.isEmpty {
+                            PrismStatement("Find anything here", message: "Signed apps by name or bundle ID, certificates by name or team, and every app in your sources.")
+                                .padding(.top, Space.x6)
+                                .emptyStateEntrance()
+                        } else if apps.isEmpty && found.isEmpty && entries.isEmpty && sourceSearch.answeredQuery == trimmed {
+                            PrismStatement("Nothing found", message: "No app, certificate or source matches \u{201C}\(trimmed)\u{201D}.")
+                                .padding(.top, Space.x6)
+                        }
+                        if !apps.isEmpty {
+                            section("Signed apps", count: apps.count) {
+                                ForEach(apps) { app in appRow(app) { PrismChevron() } }
+                            }
+                        }
+                        if !found.isEmpty {
+                            section("Certificates", count: found.count) {
+                                ForEach(found) { certificate in
+                                    NavigationLink { CertificateDetailView(certificateID: certificate.id) } label: {
+                                        CertificateRow(certificate, detail: certificate.validityLine, tone: certificate.validityTone) { PrismChevron() }
+                                    }
+                                    .buttonStyle(RowPressStyle())
+                                }
+                            }
+                        }
+                        if !entries.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                PrismGroupTitle("In your sources", note: "\(entries.count)")
+                                SourceAppRows(entries: entries, showsSource: true, highlight: trimmed)
                             }
                         }
                     }
-                    if !entries.isEmpty {
-                        VStack(alignment: .leading, spacing: 0) {
-                            PrismGroupTitle("In your sources", note: "\(entries.count)")
-                            SourceAppRows(entries: entries, showsSource: true, highlight: trimmed)
-                        }
-                    }
+                    .transition(.handover)
                 }
                 .padding(.top, Space.x3)
                 .animation(PrismMotion.animation(.appearance, reduceMotion: reduceMotion), value: trimmed.isEmpty)

@@ -486,7 +486,7 @@ final class PrismScreenshotTests: XCTestCase {
     /// `settle`: seconds before the picture. A cover is made from an icon the first time it is shown.
     private func both<V: View>(_ view: V, _ name: String, end: Bool = false, settle: Double = 1.6) async throws {
         try await shoot(view, "\(name)-Light", .light, end: end, settle: settle)
-        try await shoot(view, "\(name)-Dark", .dark, end: end)
+        try await shoot(view, "\(name)-Dark", .dark, end: end, settle: settle)
     }
 
     private func present<V: View>(_ view: V, _ style: UIUserInterfaceStyle, size: CGSize? = nil) throws -> UIWindow {

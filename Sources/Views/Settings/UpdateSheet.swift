@@ -60,6 +60,7 @@ struct UpdateSheet: View {
                         .onGround()
                     }
                 }
+                .transition(.handover)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Prism.Metrics.margin)
                 .padding(.top, Space.x4)
