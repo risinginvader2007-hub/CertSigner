@@ -297,8 +297,8 @@ final class CertSignerUITests: AppTaps {
 
     /// Two at once: the second says it waits, starts by itself, and both end without being looked at.
     func testSeveralRunsWaitForEachOther() {
-        // Long enough to reach the second app while the first is being signed.
-        launch(pace: 25)
+        // Four steps of 14 s: long enough to reach the second app while the first is being signed.
+        launch(pace: 14)
         button("Re-sign", beginning: true).tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
         button("Hide").tap()
@@ -320,7 +320,7 @@ final class CertSignerUITests: AppTaps {
         save("LibraryQueued")
         let working = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Signing Pixel Forge'"))
         wait("the second starts by itself", 60) { working.firstMatch.exists }
-        wait("and ends", 60) { !working.firstMatch.exists }
+        wait("and ends", 90) { !working.firstMatch.exists }
         settle(1.5)
         save("LibraryAfterBoth")
     }

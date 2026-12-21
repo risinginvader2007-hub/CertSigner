@@ -156,6 +156,9 @@ final class PrismOpticsTests: XCTestCase {
     }
 
     func testADigitThatStaysDoesntMove() {
+        let wide = LineGlyphs.figure("60", pitch: 1 / 9.5), cell = LineGlyphs.cells("60", pitch: 1 / 9.5)[0].count
+        XCTAssertEqual(wide.count, cell * 2 + 1)
+        XCTAssertTrue(wide[cell].isEmpty, "two wide digits have room between them")
         let twice = LineGlyphs.columns("212", pitch: CrystalFigures.pitch), two = LineGlyphs.columns("2", pitch: CrystalFigures.pitch)
         XCTAssertEqual(Array(twice.prefix(two.count)), two, "the same digit is the same lines")
         XCTAssertEqual(Array(twice.suffix(two.count)), two)

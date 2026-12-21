@@ -45,6 +45,9 @@ enum LineGlyphs {
         }
     }
 
+    /// The cells side by side with one line's room between them: two wide digits never read as one shape.
+    static func figure(_ text: String, pitch: CGFloat) -> [Column] { Array(cells(text, pitch: pitch).joined(separator: [[]])) }
+
     private static func digitColumns(_ pitch: CGFloat) -> Int { "0123456789".map { columns(String($0), pitch: pitch).count }.max() ?? 1 }
 
     private static let font: UIFont = {
@@ -223,7 +226,7 @@ struct LineFigure: View {
     @ScaledMetric(relativeTo: .largeTitle) private var textScale: CGFloat = 1
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private func columns(_ text: String) -> [LineGlyphs.Column] { LineGlyphs.cells(text, pitch: pitch).flatMap { $0 } }
+    private func columns(_ text: String) -> [LineGlyphs.Column] { LineGlyphs.figure(text, pitch: pitch) }
 
     var body: some View {
         let settled = columns(value), height = height * min(1.35, max(0.9, textScale)), step = height * pitch
