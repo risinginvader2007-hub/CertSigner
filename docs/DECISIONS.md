@@ -182,10 +182,19 @@ The theme notes above describe builds 67–118. From 2.0:
   - Rejected: `UIView.animate` around the style change (on the iOS 27 simulator three switches of four, and with
     SwiftUI's own curve all four, showed nothing between the old colours and the new), a longer dissolve, a delay
     before the thumb moves.
+  - Measured on the CI simulator (it compares the two, it says nothing about an iPhone): the dissolve ran over colours
+    SwiftUI was animating too and drew 3 to 5 pictures in 350 ms, the longest wait 134 to 279 ms. Now it is 8 to 13
+    in most switches (5 and 8 once each), longest 48 to 147 ms, and the tap itself costs under 1 ms instead of 8 or
+    more. The main thread does more in total (about 230 ms a change, before 90): it draws the way between. To be
+    checked on the iPhone.
   - `AppearanceTaps` watches it on the screen's own pixels, ten times slower. It fails on the window dissolve.
 - **The signing instrument is one dark object in both looks** (2026-12-21, the owner's choice). The light look had
   engraved dark marks on a pale dial. The dial, the marks and the lights are now the same; only the rim, the glass
   and the shadow around it take the room (`kInstrumentLightRoom`).
+- **The instrument's `onChange` listens to the phase, never to the whole state** (2026-12-21). SwiftUI drops an
+  `onChange` that fires several times in one frame ("tried to update multiple times per frame"). A small app is signed
+  in a moment, its news come faster than frames, and the last one, saved, was lost: no green light, no sign. The
+  measured share is now animated by `.animation(_:value:)`, which can't be dropped.
 - **Progress is said once per percent of the step, not of the run** (2026-12-21). Packaging is 15% of a run, so it
   went forward in jumps of 7%. Nothing is estimated: `ProgressThrottle` passes on what was measured, more often.
 

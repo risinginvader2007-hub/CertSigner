@@ -51,21 +51,23 @@ final class PerformanceTests: XCTestCase {
         @objc private func tick() { times.append(CACurrentMediaTime()) }
     }
 
-    /// Light to dark on a full page, the way it is and the way it was until build 125 (a dissolve of the whole window
-    /// with a forced layout inside it).
+    /// Light to dark on a full page, the way it is and the way it was until build 125: a dissolve of the whole window
+    /// with a forced layout inside it, over colours SwiftUI was animating as well.
     @MainActor
     func testChangingTheLookLeavesTheMainThreadFree() async throws {
+        struct Cost { var tap = 0.0, work = 0.0, longest = 0.0, frames = 0 }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func measure(_ name: String, _ way: LookPage.Way, _ change: (UIWindow, UIUserInterfaceStyle) -> Void) async throws {
+        func measure(_ name: String, relit: Bool, _ change: (UIWindow, UIUserInterfaceStyle) -> Void) async throws -> [Cost] {
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert + 1
             window.overrideUserInterfaceStyle = .light
-            window.rootViewController = UIHostingController(rootView: LookPage(way: way))
+            window.rootViewController = UIHostingController(rootView: LookPage(relit: relit))
             window.isHidden = false
             defer { window.isHidden = true }
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(1200))
-            for (n, style) in [UIUserInterfaceStyle.dark, .light, .dark, .light, .dark, .light].enumerated() {
+            var costs: [Cost] = []
+            for style in [UIUserInterfaceStyle.dark, .light, .dark, .light] {
                 let ticks = Ticks()
                 ticks.start()
                 try await Task.sleep(for: .milliseconds(150))
@@ -76,36 +78,33 @@ final class PerformanceTests: XCTestCase {
                 let spent = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - work) / 1e6
                 ticks.stop()
                 let after = zip(ticks.times, ticks.times.dropFirst()).filter { $1 > start }
-                let slow = after.filter { $1 - $0 > 0.025 }.map { String(format: "%.0f@%.0f", ($1 - $0) * 1000, ($0 - start) * 1000) }
-                print(String(format: "PERF look %@ %d: tap %.1f ms, main thread at work %.0f ms, %d frames in 350 ms, slow:", name, n, tap, spent, after.filter { $1 < start + 0.35 }.count), slow.joined(separator: " "))
+                costs.append(Cost(tap: tap, work: spent, longest: (after.map { $1 - $0 }.max() ?? 0) * 1000, frames: after.filter { $1 < start + 0.35 }.count))
+            }
+            for (n, cost) in costs.enumerated() {
+                print(String(format: "PERF look %@ %d: tap %.1f ms, main thread at work %.0f ms, %d frames in 350 ms, longest wait %.0f ms", name, n, cost.tap, cost.work, cost.frames, cost.longest))
+            }
+            return costs
+        }
+        _ = try await measure("dissolve", relit: false) { window, style in
+            UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
+                window.overrideUserInterfaceStyle = style
+                window.layoutIfNeeded()
             }
         }
-        for round in 1...2 {
-            try await measure("dissolve\(round)", .plain) { window, style in
-                UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
-                    window.overrideUserInterfaceStyle = style
-                    window.layoutIfNeeded()
-                }
-            }
-            try await measure("now\(round)", .relit) { AppearanceSwitch.set($1, on: $0, animated: true) }
-            try await measure("words-at-once\(round)", .wordsAtOnce) { $0.overrideUserInterfaceStyle = $1 }
-            try await measure("nothing\(round)", .relit) { _, _ in }
-            try await measure("no-animation\(round)", .plain) { $0.overrideUserInterfaceStyle = $1 }
-            try await measure("no-certificate\(round)", .noCertificate) { AppearanceSwitch.set($1, on: $0, animated: true) }
-        }
+        let now = try await measure("now", relit: true) { AppearanceSwitch.set($1, on: $0, animated: true) }
+        XCTAssertLessThan(now.map(\.tap).sorted()[1], 50, "the tap itself does nearly nothing")
+        XCTAssertLessThan(now.map(\.work).sorted()[1], 2500)
     }
 }
 
 /// Something of everything the look changes: recesses, tiles, words, controls and a certificate.
 private struct LookPage: View {
-    enum Way { case plain, relit, wordsAtOnce, interpolate, noCertificate }
-    let way: Way
+    let relit: Bool
     @State private var choice = 0
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let page = VStack(spacing: 20) {
-            if way != .noCertificate { PrismCertificateCard(face: .sample).padding(.horizontal, 40) }
+            PrismCertificateCard(face: .sample).padding(.horizontal, 40)
             SlidingSegmentedControl(selection: $choice, options: (0..<3).map { .init(value: $0, title: "Choice \($0)") })
             PrismGroup("Rows") {
                 ForEach(0..<6, id: \.self) { PrismRow("Row \($0)", value: "142 MB") }
@@ -114,11 +113,6 @@ private struct LookPage: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PrismGround())
-        switch way {
-        case .plain: page.contentTransition(.identity)
-        case .relit, .noCertificate: page.relit()
-        case .wordsAtOnce: page.contentTransition(.identity).animation(.easeInOut(duration: 0.3), value: scheme)
-        case .interpolate: page.contentTransition(.interpolate).animation(.easeInOut(duration: 0.3), value: scheme)
-        }
+        if relit { page.relit() } else { page.contentTransition(.identity) }
     }
 }
