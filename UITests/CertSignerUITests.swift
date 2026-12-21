@@ -5,20 +5,28 @@ import XCTest
 /// known time. Runs in .github/workflows/signing-test.yml, which films it.
 class AppTaps: XCTestCase {
     var app: XCUIApplication!
+    private let hold = FileManager.default.temporaryDirectory.appendingPathComponent("hold-\(UUID().uuidString)", isDirectory: true)
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
     }
 
-    func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, _ arguments: [String] = []) {
+    func launch(certificates: Int = 3, signed: Int = 7, pace: Double = 0.5, dark: Bool = false, fails: Bool = false, held: Bool = false, _ arguments: [String] = []) {
         app.launchEnvironment = ["CS_DEMO_CERTIFICATES": "\(certificates)", "CS_DEMO_SIGNED": "\(signed)", "CS_DEMO_PACE": "\(pace)",
                                  "CS_DEMO_APPEARANCE": dark ? "dark" : "light"]
         if fails { app.launchEnvironment["CS_DEMO_FAILS"] = "1" }
+        if held { app.launchEnvironment["CS_DEMO_HOLD"] = hold.path }
         app.launchArguments = ["-ui.introSeen", "YES", "-updates.autoCheck", "NO"] + arguments
         app.launch()
         XCTAssertTrue((certificates == 0 ? app.buttons["Add Certificate"].firstMatch : front).waitForExistence(timeout: 30), "the app opens on its certificate")
         settle(1.5)
+    }
+
+    /// Lets a held run go on to its end. Until then it is being signed, however slow the machine is.
+    func letGo(_ number: Int) {
+        XCTAssertNoThrow(try FileManager.default.createDirectory(at: hold, withIntermediateDirectories: true))
+        XCTAssertNoThrow(try Data().write(to: hold.appendingPathComponent("\(number)")))
     }
 
     var front: XCUIElement { app.buttons["certificate-front"].firstMatch }
@@ -284,7 +292,7 @@ final class CertSignerUITests: AppTaps {
 
     /// Hidden while it works, found again on Home and in Library, and it ends where it is looked at.
     func testAHiddenRunCanBeOpenedAgain() {
-        launch(pace: 8)
+        launch(pace: 4, held: true)
         button("Re-sign", beginning: true).tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
         button("Hide").tap()
@@ -292,13 +300,14 @@ final class CertSignerUITests: AppTaps {
         settle(0.5)
         save("HomeSigning")
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'step'")).firstMatch.tap()
+        XCTAssertTrue(run.waitForExistence(timeout: 12))
+        letGo(1)
         assertSigns("reopened")
     }
 
     /// Two at once: the second says it waits, starts by itself, and both end without being looked at.
     func testSeveralRunsWaitForEachOther() {
-        // Four steps of 14 s: long enough to reach the second app while the first is being signed.
-        launch(pace: 14)
+        launch(pace: 4, held: true)
         button("Re-sign", beginning: true).tap()
         XCTAssertTrue(run.waitForExistence(timeout: 12))
         button("Hide").tap()
@@ -318,8 +327,10 @@ final class CertSignerUITests: AppTaps {
         app.swipeDown(velocity: .fast)
         settle()
         save("LibraryQueued")
+        letGo(1)
         let working = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Signing Pixel Forge'"))
         wait("the second starts by itself", 60) { working.firstMatch.exists }
+        letGo(2)
         wait("and ends", 90) { !working.firstMatch.exists }
         settle(1.5)
         save("LibraryAfterBoth")

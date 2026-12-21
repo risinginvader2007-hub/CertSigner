@@ -14,6 +14,8 @@ struct DemoWorld {
     let pace: Double
     /// The first run stops while packaging, so trying again can be shown.
     var failsOnce = false
+    /// A folder: each run stops before its last step until the test puts a file named after its number there.
+    var heldBy: URL?
 
     /// Set when the app was started by a tapping test.
     static let current: DemoWorld? = {
@@ -32,16 +34,20 @@ struct DemoWorld {
             fatalError("demo data: \(error)")
         }
         return DemoWorld(documents: documents, defaults: defaults, pace: environment["CS_DEMO_PACE"].flatMap(Double.init) ?? 0.8,
-                         failsOnce: environment["CS_DEMO_FAILS"] != nil)
+                         failsOnce: environment["CS_DEMO_FAILS"] != nil,
+                         heldBy: environment["CS_DEMO_HOLD"].map { URL(fileURLWithPath: $0, isDirectory: true) })
     }()
 
     /// Reports every step as the signer does, then writes a file.
     var worker: SigningWorkerRun {
         struct Stop: LocalizedError { let errorDescription: String? = "The app couldn\u{2019}t be packed: not enough room on this iPhone" }
-        let pace = pace, runs = Runs(), failsOnce = failsOnce
+        let pace = pace, runs = Runs(), failsOnce = failsOnce, heldBy = heldBy
         return { input, emit in
-            let fails = failsOnce && runs.next() == 1
+            let number = runs.next(), fails = failsOnce && number == 1
             for (step, from, to) in [(SigningStep.unpacking, 0.0, 0.38), (.patching, 0.38, 0.45), (.signing, 0.45, 0.45), (.packaging, 0.6, 1.0)] {
+                if step == .packaging, let go = heldBy?.appendingPathComponent("\(number)").path {
+                    while !FileManager.default.fileExists(atPath: go) { Thread.sleep(forTimeInterval: 0.05) }
+                }
                 emit(.step(step))
                 emit(.log(step.sentence, isError: false))
                 for part in 1...10 {
