@@ -42,6 +42,19 @@ final class CertSignerFilm: AppTaps {
         settle(8)
     }
 
+    /// The same work in both looks, done at once and slowly, so the two can be laid beside each other.
+    func testTheSameRunsInBothLooks() {
+        for dark in [false, true] {
+            for pace in [0.02, 4] {
+                launch(pace: pace, dark: dark)
+                button("Quick Sign", beginning: true).tap()
+                XCTAssertTrue(run.waitForExistence(timeout: 20))
+                wait("it ends", 60) { self.app.buttons["Share IPA"].firstMatch.exists }
+                settle(10)
+            }
+        }
+    }
+
     func testImportReviewAndAFailure() {
         launch(pace: 3, fails: true)
         button("Import IPA").tap()

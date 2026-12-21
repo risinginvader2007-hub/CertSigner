@@ -38,66 +38,78 @@ struct RGBA: Equatable {
 
 /// System, Light and Dark.
 ///
-/// Every window switches inside one UIKit cross dissolve. Before 2.0 a snapshot of the old screen was
-/// laid over SwiftUI's own change: the picture held the selection mid-move, and `preferredColorScheme(nil)`
-/// did not always return to the system's appearance, so the screen flashed grey and stayed washed out.
+/// Nothing is laid over the screen. The window takes the new look at once, and every colour on the page goes
+/// over to it where it is, in one SwiftUI animation (`relit`): there is one thumb, one line of words, one track,
+/// and a new choice carries on from the colours that are there. A cross dissolve of the window, as before, showed
+/// the moving selection twice, and what Metal draws (recesses, crystal) kept the old look until it had ended.
+/// Only the system's own bars, which don't belong to the page, dissolve by themselves.
 @MainActor
-enum AppearanceSwitch {
+@Observable
+final class AppearanceSwitch {
+    static let shared = AppearanceSwitch()
     static let duration: TimeInterval = 0.30
+
+    /// The look is changing because someone chose it. When iOS changes it (its own switch, or the pictures it takes
+    /// of an app in the background) the colours are simply the new ones.
+    private(set) var isChanging = false
+    @ObservationIgnored private var rest: Task<Void, Never>?
 
     static func apply(_ option: AppearanceOption, animated: Bool = true) {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         for window in windows { set(option.interfaceStyle, on: window, animated: animated) }
     }
 
-    /// The latest choice wins: the style is the window's real state at once, only its picture dissolves.
+    /// The latest choice wins: the style is the window's real state at once.
     static func set(_ style: UIUserInterfaceStyle, on window: UIWindow, animated: Bool) {
         guard window.overrideUserInterfaceStyle != style else { return }
-        guard animated, !window.isHidden, window.windowScene?.activationState == .foregroundActive else {
-            window.overrideUserInterfaceStyle = style
-            return
+        if animated, !window.isHidden, let scene = window.windowScene, scene.activationState == .foregroundActive {
+            shared.begin()
+            let next = style == .unspecified ? scene.traitCollection.userInterfaceStyle : style
+            if next != window.traitCollection.userInterfaceStyle { for bar in bars(in: window) { dissolve(bar, to: next) } }
         }
+        window.overrideUserInterfaceStyle = style
+    }
+
+    private func begin() {
+        isChanging = true
+        rest?.cancel()
+        rest = Task {
+            try? await Task.sleep(for: .seconds(Self.duration * 1.5))
+            if !Task.isCancelled { isChanging = false }
+        }
+    }
+
+    private static func dissolve(_ bar: UIView, to style: UIUserInterfaceStyle) {
         #if DEBUG
-        switch trial {
-        case 1:
-            return UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
-                window.overrideUserInterfaceStyle = style
-                window.layoutIfNeeded()
-            }
-        case 2:
-            return UIView.animate(PrismMotion.animation(.appearance)) {
-                window.overrideUserInterfaceStyle = style
-                window.layoutIfNeeded()
-            }
-        case 3:
-            window.overrideUserInterfaceStyle = style
-            return
-        default: break
-        }
+        guard ProcessInfo.processInfo.environment["CS_LOOK"] != "3" else { return }
         #endif
-        UIView.transition(with: window, duration: duration,
-                          options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
-            window.overrideUserInterfaceStyle = style
-            window.layoutIfNeeded()
+        UIView.transition(with: bar, duration: duration, options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut]) {
+            bar.overrideUserInterfaceStyle = style
+            bar.layoutIfNeeded()
+        } completion: { _ in
+            // From here on it follows its window again, which has had this look since the start.
+            bar.overrideUserInterfaceStyle = .unspecified
         }
+    }
+
+    private static func bars(in view: UIView) -> [UIView] {
+        if view is UINavigationBar || view is UITabBar { return view.isHidden || view.alpha == 0 ? [] : [view] }
+        return view.subviews.flatMap { bars(in: $0) }
     }
 }
 
-#if DEBUG
-/// Which way of changing the look is tried out.
-let trial = ProcessInfo.processInfo.environment["CS_LOOK"].flatMap(Int.init) ?? 0
-#endif
-
-/// The colours go over from one look to the other on what is there, all in one movement.
+/// On every page and sheet, whose environments change on their own: colours go over to a look that was chosen.
 private struct Relit: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        #if DEBUG
-        content.animation(trial == 3 ? PrismMotion.animation(.appearance) : nil, value: trial == 3 ? scheme : .light)
-        #else
+        let changing = AppearanceSwitch.shared.isChanging
         content
-        #endif
+            // Left alone, iOS fades changed words over the old ones whenever something near them moves. Only while the
+            // look changes do words go from one colour to the other.
+            .contentTransition(changing ? .interpolate : .identity)
+            .animation(changing ? PrismMotion.animation(.appearance, reduceMotion: reduceMotion) : nil, value: scheme)
     }
 }
 

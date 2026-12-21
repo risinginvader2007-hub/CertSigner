@@ -41,8 +41,6 @@ struct RootView: View {
 
     var body: some View {
         TabShell()
-            // Left alone, iOS fades changed words over the old ones whenever something near them moves.
-            .contentTransition(.identity)
             .relit()
             .overlay {
                 if !introSeen {

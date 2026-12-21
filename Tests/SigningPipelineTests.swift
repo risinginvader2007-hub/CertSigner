@@ -97,3 +97,31 @@ final class SigningPipelineTests: XCTestCase {
         }
     }
 }
+
+/// What the real signer tells the screen while it works. Needs no fixtures.
+final class ProgressThrottleTests: XCTestCase {
+    /// Regression, from an iPhone: packaging went 27, 33, 40, 47% because news came once per percent of the whole
+    /// run, of which it is 15%. A step says every percent of its own, once, and never goes back.
+    func testEveryMeasuredStepSaysEachOfItsPercents() {
+        for step in SigningStep.allCases {
+            var said: [Double] = []
+            let throttle = ProgressThrottle { said.append($0) }
+            for part in 0...10_000 { throttle.report(step, Double(part) / 10_000) }
+            throttle.report(step, 0.4)
+            throttle.report(step, .nan)
+            XCTAssertEqual(said.map { Int((step.share(of: $0) * 100).rounded()) }, Array(0...100), "\(step)")
+            XCTAssertEqual(said, said.sorted())
+        }
+    }
+
+    /// A small app has a few files, each a big part of it: nothing is left out and nothing is made up.
+    func testBigStepsArePassedOnAsTheyAre() {
+        var said: [Double] = []
+        let throttle = ProgressThrottle { said.append($0) }
+        for share in [0.31, 0.32, 0.9, 1] { throttle.report(.unpacking, share) }
+        throttle.report(.patching, 1)
+        throttle.report(.packaging, 0)
+        XCTAssertEqual(said.count, 6)
+        for (now, expected) in zip(said, [0.093, 0.096, 0.27, 0.30, 0.40, 0.85]) { XCTAssertEqual(now, expected, accuracy: 1e-9) }
+    }
+}

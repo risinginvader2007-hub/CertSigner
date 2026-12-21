@@ -6,8 +6,6 @@ import XCTest
 /// controls kept the old look until the page had long changed, then jumped, and the thumb was there twice.
 extension CertSignerUITests {
     func testChangingTheLookIsOneMovement() { followTheLook() }
-    func testLookTrial1() { extra = ["CS_LOOK": "1"]; followTheLook(judged: false, name: "t1") }
-    func testLookTrial2() { extra = ["CS_LOOK": "2"]; followTheLook(judged: false, name: "t2") }
     func testLookTrial3() { extra = ["CS_LOOK": "3"]; followTheLook(judged: false, name: "t3") }
 
     /// Turned round half way: it goes back from where it is.
@@ -60,6 +58,8 @@ extension CertSignerUITests {
                     let a = start.gray(place), b = end.gray(place)
                     return abs(b - a) < 1 ? -9 : (picture.gray(place) - a) / (b - a)
                 }
+                // The simulator on CI draws a few frames a second, and what Metal draws can be one behind: a track may
+                // stand where the page stood in the picture before, never further back.
                 var between = 0, before = 0.0
                 for (n, picture) in seen.enumerated() {
                     let page = come(tracks.ground, picture), one = come(track, picture), two = come(tracks.other, picture)
@@ -67,8 +67,10 @@ extension CertSignerUITests {
                     print("LOOK \(name) \(way) \(n): page \(String(format: "%.2f", page)) theme \(String(format: "%.2f", one)) accent \(String(format: "%.2f", two)) thumbs \(thumbs.map { "\(Int($0.width))@\(Int($0.x))\($0.isEven ? "" : "!")" })")
                     if page > 0.08, page < 0.92 { between += 1 }
                     guard judged else { continue }
-                    XCTAssertEqual(one, page, accuracy: 0.2, "\(way), picture \(n): the theme's track keeps to the page")
-                    XCTAssertEqual(two, page, accuracy: 0.2, "\(way), picture \(n): the accent's track keeps to the page")
+                    for (name, track) in [("theme", one), ("accent", two)] {
+                        XCTAssertGreaterThan(track, min(before, page) - 0.12, "\(way), picture \(n): the \(name)'s track keeps up with the page")
+                        XCTAssertLessThan(track, page + 0.15, "\(way), picture \(n): the \(name)'s track isn't ahead of the page")
+                    }
                     XCTAssertEqual(thumbs.count, 1, "\(way), picture \(n): there is one choice")
                     XCTAssertTrue(thumbs.allSatisfy { $0.isEven && $0.width < tracks.segment * 1.1 }, "\(way), picture \(n): it isn't drawn twice")
                     XCTAssertGreaterThan(page, before - 0.04, "\(way), picture \(n): no flash back")

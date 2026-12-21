@@ -140,6 +140,8 @@ final class PrismOpticsTests: XCTestCase {
         let side = 316, shows: [(String, InstrumentOptics)] = [0.0, 1].flatMap { room in
             [("running-\(Int(room))", InstrumentOptics(state: InstrumentState(phase: .running, share: 0.62), darkness: room, accent: Accent(.aurora))),
              ("sweep-\(Int(room))", InstrumentOptics(state: .finished, join: 1, sweep: 0.5, darkness: room, accent: Accent(.aurora))),
+             // A small app is signed before its marks could follow: they still light one after the other.
+             ("quick-\(Int(room))", InstrumentOptics(state: .finished, share: 0.3, sweep: 0, darkness: room, accent: Accent(.aurora))),
              ("done-\(Int(room))", InstrumentOptics(state: .finished, join: 1, jewel: 1, darkness: room, accent: Accent(.aurora)))]
         }
         var seen: [String: [UInt8]] = [:]
@@ -169,6 +171,7 @@ final class PrismOpticsTests: XCTestCase {
             XCTAssertLessThan(lit[1600], 120, "room \(room): on a dark dial")
             XCTAssertLessThan(waiting[3800], lit[3800] - 60, "room \(room): marks that wait are plainly different")
             XCTAssertGreaterThan(waiting[3800], waiting[1600] + 10, "room \(room): and can be seen")
+            XCTAssertLessThan(try ring("quick-\(room)", 0.72, 0.82)[3800], lit[3800] - 60, "room \(room): the end doesn't light every mark at once")
             XCTAssertGreaterThan(try ring("sweep-\(room)", 0.50, 0.57, green: true)[3600], 60, "room \(room): the last light is a strong green")
         }
         for show in ["running", "sweep", "done"] {

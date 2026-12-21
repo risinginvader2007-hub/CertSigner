@@ -61,6 +61,8 @@ struct LibraryTimelineTile: View {
                 .fixedSize()
             }
         }
+        // The words change at once, so the room they take does too: a second line never lies over the date meanwhile.
+        .transaction(value: words) { $0.animation = nil }
         .frame(minHeight: headHeight, maxHeight: large ? nil : headHeight, alignment: .top)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words.spoken)
