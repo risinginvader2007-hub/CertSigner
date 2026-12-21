@@ -250,6 +250,8 @@ in the README.
   password `test`, explicit mismatching profile `ABCDE12345.com.other.app` vs app `com.husk.test`)
   → `xcodebuild test -scheme SigningTests` on a simulator with `TEST_RUNNER_CS_FIXTURES` → checks
   the signed IPA's PlugIns. The log is `tee`d and every result grepped.
+  Everything runs as three jobs at once (`tests`, `screens`, `taps`), each with its own artifacts
+  (`test-logs-<part>`, `prism-screenshots-<part>`); chosen tests (`-f only=`) share one job (`chosen`).
 - **Tap tests (`UITests/`, target `CertSignerUITests`):** the real app on made-up data
   (`Sources/App/DemoWorld.swift`, debug only): the certificate, the stack, every way of signing. Filmed
   (`RECORD=1` in `run-tests.sh`). `-f only="CertSignerUITests/<test>"` runs one.

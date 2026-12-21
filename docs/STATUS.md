@@ -1,31 +1,23 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-12-16** (Prism 2.0 on branch `prism-2`, iOS 26 and later; not released, not merged. `main` is still build 118).
+Last updated: **2026-12-21** (Line on branch `prism-2`, iOS 26 and later; not released, not merged. `main` is still build 118).
 
-## Prism 2.0 (branch `prism-2`, unreleased)
+## Line (branch `prism-2`, unreleased)
 
 | | |
 |---|---|
-| What it is | Every screen rebuilt in the approved Round 8 design, the certificate drawn in Metal, covers made from app icons, new motion, and the fixes of the pre-build correction report. Needs iOS 26; iOS 27 is the main target |
-| What it isn't | Signing, certificates, Keychain, entitlements and stored data are unchanged from build 118 except for the fixes listed in Git |
-| App icon | The production icon. New concepts are parked by the owner |
-| Older iPhones | Build 118 stays published; the updater and the web installer never offer 2.0 below iOS 26 |
-| Automatic checks | All on `5f6d6ad`, the last change to the app: iOS 26.5 (run 49752942482) and iOS 27.2 (run 49752901862), each 168 tests + 12 screenshot tests, no failures; signing in Strict and Compatibility and the updater's signing of the published build inspected on both |
-| Private test build | 121 (run 49763164794, commit `696d390`: the same app code, only the build workflow differs), Xcode 27.2 like the iOS 27 tests. Not published. Builds 119 and 120 are the same code built with Xcode 26.6; don't use them |
+| What it is | The whole app rebuilt natively in the approved Line design (v10.2 with corrections A17 to A19). Replaces Prism 2.0, which was never released. Needs iOS 26; iOS 27 is the main target |
+| New for the user | Stop dates in Library, several sources at once, Quick Sign with the bolt, one-time certificate choice, one signing screen from every place |
+| Safer than 118 | An expired certificate never becomes default, damaged lists are kept aside, source addresses never reach the log whole, answers from sources are limited, one install offer per app |
+| What it isn't | Signing, entitlements, Keychain access, bundle ID and icon are unchanged from build 118 |
+| Older iPhones | Build 118 stays published; the updater and the web installer never offer this below iOS 26 |
+| Automatic checks | All on `436f62a`: iOS 27.2 (run 50814908671, Xcode 27.3) and iOS 26.5 (run 50814948218, Xcode 26.6), each 223 unit and integration, 17 screenshot and 24 tap tests, no failures; signing in Strict and Compatibility and the updater's signing of the published build inspected on both |
+| Private test build | Build 125 (Build IPA run 50827166346, `436f62a`, Xcode 27.3, app only, encrypted artifact). Not published |
 
-Verified in the simulator only. **Nothing in 2.0 has run on an iPhone yet**; the checklist is in
-`docs/FEATURE_INVENTORY.md`. Only a device can answer:
-
-1. Frame pacing at 120 Hz, GPU time of the certificate, heat and battery (no figure is claimed anywhere).
-2. The tilt light: sensor, its feel, and that it stops under sheets, in the background and in Low Power Mode.
-3. Opening a certificate and swiping back half way, at full speed.
-4. Haptics, and Liquid Glass over the real ground.
-5. Updating from build 118 with real certificates, apps and settings in place (compared in code only).
-6. The relay, a real install and the in-app updater against a published 2.0 build.
-
-Known: covers take about 2 s each in a debug build in the simulator; a release build on a device has
-not been timed. They are made once per icon, off the main thread, and the page is usable meanwhile.
+Verified on simulators only. **Nothing of Line has run on an iPhone yet**; the checklist is in
+`docs/FEATURE_INVENTORY.md`. Only a device can answer: frame pacing at 120 Hz, GPU time, heat and battery;
+the tilt light; swiping back half way; haptics; an update over build 118 with real data; a real install.
 
 ## Released: snapshot of build 118
 
