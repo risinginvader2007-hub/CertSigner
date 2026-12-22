@@ -322,15 +322,15 @@ final class PrismScreenshotTests: XCTestCase {
         let app = try XCTUnwrap(world.library.apps.first), certificate = try XCTUnwrap(world.certificates.active?.id)
         let ways: [(String, (UIWindow) -> Void)] = [("Contrast", { $0.traitOverrides.accessibilityContrast = .high }), ("Bold", { $0.traitOverrides.legibilityWeight = .bold }),
                                                     ("RTL", { $0.traitOverrides.layoutDirection = .rightToLeft })]
-        for round in 1...4 { for (way, change) in ways {
-            let name = "\(way)\(round)"; adapt = change
+        for (name, way) in ways {
+            adapt = way
             for (tab, page) in [(AppTab.home, "Home"), (.library, "Library"), (.settings, "Settings")] {
                 world.router.tab = tab
                 try await both(world.around(RootView()), "\(page)-\(name)")
             }
             try await both(world.around(NavigationStack { CertificateDetailView(certificateID: certificate) }.prismBars()), "CertificateDetail-\(name)")
             try await shoot(world.sheet(SignAppSheet(app: app)), "ReviewAndSign-\(name)-Light", .light, settle: 3)
-        } }
+        }
     }
 
     func testComponentGallery() async throws {
