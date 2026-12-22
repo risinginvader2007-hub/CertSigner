@@ -1,7 +1,7 @@
 # CertSigner status
 
 Living document: update it whenever something is verified, shipped or found broken.
-Last updated: **2026-12-21** (Line on branch `prism-2`, iOS 26 and later; not released, not merged. `main` is still build 118).
+Last updated: **2026-12-22** (Line on branch `prism-2`, iOS 26 and later; not released, not merged. `main` is still build 118).
 
 ## Line (branch `prism-2`, unreleased)
 
@@ -12,10 +12,15 @@ Last updated: **2026-12-21** (Line on branch `prism-2`, iOS 26 and later; not re
 | Safer than 118 | An expired certificate never becomes default, damaged lists are kept aside, source addresses never reach the log whole, answers from sources are limited, one install offer per app |
 | What it isn't | Signing, entitlements, Keychain access, bundle ID and icon are unchanged from build 118 |
 | Older iPhones | Build 118 stays published; the updater and the web installer never offer this below iOS 26 |
-| Automatic checks | All on `436f62a`: iOS 27.2 (run 50814908671, Xcode 27.3) and iOS 26.5 (run 50814948218, Xcode 26.6), each 223 unit and integration, 17 screenshot and 24 tap tests, no failures; signing in Strict and Compatibility and the updater's signing of the published build inspected on both |
-| Private test build | Build 125 (Build IPA run 50827166346, `436f62a`, Xcode 27.3, app only, encrypted artifact). Not published |
+| Corrected since build 125 | The signing instrument is the same dark, lit object in Light and Dark; changing the look is one movement without a doubled choice; an app signed almost at once ends like any other; Library's header no longer lays words over each other |
+| Automatic checks | All on `01400a5`: iOS 27.2 (run 50887688921, Xcode 27.3) and iOS 26.5 (run 50887763385, Xcode 26.6), each 229 unit and integration, 17 screenshot and 28 tap tests, no failures; signing in Strict and Compatibility and the updater's signing of the published build inspected on both |
+| Private test build | Build 126 (Build IPA run 50887873249, `01400a5`, Xcode 27.3, app only, encrypted artifact). Not published |
 
-Verified on simulators only. **Nothing of Line has run on an iPhone yet**; the checklist is in
+One iOS 26 run (50887763385) held two blank pictures of Home in Dark that its tests didn't notice. Not seen again in five more
+rounds of that test on the same app code (runs 51003604128 and 51006747792), so most likely the simulator, not proven. Since
+`6e04863` a page that wasn't drawn fails the screenshot tests.
+
+Build 125 ran on the owner's iPhone 16 Pro Max (2026-12-21); **build 126 has run on simulators only**. The checklist is in
 `docs/FEATURE_INVENTORY.md`. Only a device can answer: frame pacing at 120 Hz, GPU time, heat and battery;
 the tilt light; swiping back half way; haptics; an update over build 118 with real data; a real install.
 

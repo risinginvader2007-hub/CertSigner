@@ -100,7 +100,7 @@ tested on a device is tracked in [`STATUS.md`](STATUS.md).
 - [x] Signing: Signing mode (sliding control), Install after signing, Delete original IPA, Remove extensions by default, Keep bundle ID by default
 - [x] Install: Close install sheet automatically toggle; Install Method & Server → method sliding control, Semi-Local fallback toggle, backloop.dev update, public cert status, My Certificate (hostname, PEM files, save/remove), tips
 - [x] This iPhone: UDID field, paste, Clear; says whether the default certificate includes it
-- [x] Appearance: Theme sliding control (System / Light / Dark, one cross-dissolve), Accent picker with Solid / Blended switch (16 blends), custom blends (two colour pickers, long-press delete), motion-responsive lighting toggle, Light (Low / Normal / High sliding control, stored separately for light and dark), App icon picker (Ocean / Sunset / Mint / Midnight, no system alert where supported)
+- [x] Appearance: Theme sliding control (System / Light / Dark, one movement of the whole screen), Accent picker with Solid / Blended switch (16 blends), custom blends (two colour pickers, long-press delete), motion-responsive lighting toggle, Light (Low / Normal / High sliding control, stored separately for light and dark), App icon picker (Ocean / Sunset / Mint / Midnight, no system alert where supported)
 - [x] Storage: used and free space, one bar, five categories with detail screens (sort, swipe delete, Delete All), Clear Cache, Remove Unused IPAs, Clear Log with "Freed …" toasts, largest and oldest
 - [x] Diagnostics: Export Log File (ShareLink, preparing state), Clear Log
 - [x] About: version, Updates row (status → update sheet), Check for updates automatically, Source on GitHub link
@@ -142,7 +142,7 @@ design are in Git (this file before 2026-12-15).
 4a. Tap the certificate at its corners, on the lens, on the empty parts: it opens every time.
 4b. Home with two or more certificates: tap one behind; it is drawn out, the others close up, and it is laid in front with one light tick. An expired one opens its page instead. Tap quickly between them. With Reduce Motion they cross-fade.
 4c. Start signing from Import IPA, Quick Sign, Re-sign (Home, Library, an app's page), a source's Get and a certificate's Sign an App: the signing screen comes up by itself every time, with the app's icon in the lens, the steps lighting in order and one success tick. Hide it and open it again from the row.
-5. Settings → Appearance: System / Light / Dark change the whole screen in one fade, no flash. The same from Control Center.
+5. Settings → Appearance: System / Light / Dark change the whole screen in one movement: one choice at a time, no flash, no control left in the old look. Also tapped quickly one after the other. The same from Control Center.
 6. Accents and a custom blend (create, long-press to delete); Light Low / Normal / High; the app icon.
 7. A long signing run: marks light one by one, "Signing" moves with the log lines and shows no percentage; the ring joins only when the app is saved. Hide it, use the app, open it again.
 8. Library: drag a finger across the stop dates. The page must not move, the number follows, the light ticks are even. Then scroll Library, a big source and Search: no stutter.
