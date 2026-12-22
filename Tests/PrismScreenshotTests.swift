@@ -513,21 +513,47 @@ final class PrismScreenshotTests: XCTestCase {
             UserDefaults.standard.removeObject(forKey: SettingsKeys.appearance)
         }
         try await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000)) // stores load, covers are made, entrances settle
-        try save(window, name)
+        try await savePage(window, name)
         guard end, let scroll = Self.pageScroll(in: window), scroll.contentSize.height > scroll.bounds.height else { return }
         Self.scrollToEnd(scroll)
         try await Task.sleep(nanoseconds: 500_000_000)
         Self.scrollToEnd(scroll) // lazy rows have their real heights now
         try await Task.sleep(nanoseconds: 300_000_000)
-        try save(window, name + "-End")
+        try await savePage(window, name + "-End")
     }
 
-    private func save(_ window: UIWindow, _ name: String) throws {
+    /// No page of the app is pure black, not even its dark ground, so a picture that mostly is shows a page that wasn't
+    /// drawn. The log says whether the page was there and whether it is drawn a moment later; either way the test fails.
+    private func savePage(_ window: UIWindow, _ name: String) async throws {
+        let share = try save(window, name)
+        guard share > 0.5 else { return }
+        let scroll = Self.pageScroll(in: window)
+        print("BLANK \(name): \(share) black, page \(scroll.map { "\($0.contentSize), alpha \($0.alpha), \($0.subviews.count) parts" } ?? "missing"), look \(AppearanceSwitch.shared.isChanging ? "changing" : "at rest")")
+        for n in 1...3 {
+            try await Task.sleep(for: .milliseconds(600))
+            print("BLANK \(name), again \(n): \(try save(window, "\(name)-Again\(n)")) black")
+        }
+        XCTFail("\(name): the page was not drawn")
+    }
+
+    /// The share of the picture that is pure black.
+    @discardableResult
+    private func save(_ window: UIWindow, _ name: String) throws -> Double {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         // JPEG: the ground's fine grain makes every PNG 6 MB, and these are only looked at.
         try XCTUnwrap(image.jpegData(compressionQuality: 0.93)).write(to: output.appendingPathComponent("Prism-\(name).jpg"))
+        let width = 60, height = 130
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        var black = 0
+        for at in stride(from: 0, to: bytes.count, by: 4) where bytes[at] == 0 && bytes[at + 1] == 0 && bytes[at + 2] == 0 { black += 1 }
+        return Double(black) / Double(width * height)
     }
 
     private static func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
